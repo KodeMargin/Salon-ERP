@@ -50,7 +50,7 @@ Stack: Next.js 16.4 (App Router, `cacheComponents` on) · Neon Postgres · Neon 
 - [x] Keep: `src/lib/db.ts` (pg pool), `src/lib/auth/server.ts`, `/api/auth/[...path]`.
 - [x] Add dependencies: `@date-fns/tz` + `date-fns` (time zones), `zod` (input validation at trust boundaries), `resend`.
 - [x] shadcn/ui: add the components you need (`button` exists). Bring back the Aura demo styling from git. (Palette + Cormorant/Inter in `globals.css`; old app lives in `../Demo`.)
-- [ ] Link the Vercel project, connect Neon env vars (`vercel env pull`), deploy an empty app.
+- [x] Link the Vercel project, connect Neon env vars (`vercel env pull`), deploy an empty app. (Repo `KodeMargin/Salon-ERP`, Vercel `kode-margin/salon-erp`, prod `salon-erp-nine.vercel.app`. Env vars were copied by hand from `.env.local`.)
 - [ ] Set up a Neon branch for preview deployments (one branch per preview).
 
 ### Day 2 — Schema, RLS, migrations
