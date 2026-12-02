@@ -1,0 +1,184 @@
+# Aura Salon — Implementation To-Do
+
+Source: [aura-salon-mvp-spec.md](aura-salon-mvp-spec.md). **Supabase is replaced by Neon** throughout.
+Stack: Next.js 16.4 (App Router, `cacheComponents` on) · Neon Postgres · Neon Auth · Neon object storage · Vercel · Resend.
+
+> Before writing Next.js code, read the matching guide in `node_modules/next/dist/docs/` (this version has breaking changes, e.g. `proxy.ts` replaces `middleware.ts`).
+
+---
+
+## 0. Supabase → Neon mapping (read first)
+
+| Spec says (Supabase) | Use instead (Neon) | Notes |
+|---|---|---|
+| Supabase Postgres | Neon Postgres (project `bold-mode-56117531`) | `btree_gist`, `pgcrypto` are available ✔ |
+| Supabase Auth (`auth.users`, `auth.uid()`) | **Neon Auth** (managed Better Auth), already wired in `src/lib/auth/server.ts` | Users live in `neon_auth."user"` (id is `uuid`). Get the user with `auth.getSession()` |
+| `platform_admins` table | `neon_auth."user".role = 'admin'` (Better Auth admin plugin, already in schema) | Drop the table from the schema |
+| Impersonation (FR-05) | Better Auth admin plugin `impersonateUser` (`session.impersonatedBy` exists) | Built in, no custom code |
+| Password reset (FR-09) | Neon Auth email & password + configure its email provider (SMTP through Resend) | Otherwise reset emails come from a default sender |
+| RLS with `auth.uid()` | RLS with a session variable: `current_setting('app.user_id', true)::uuid` and a non-owner `app_user` role | See §2. The table owner bypasses RLS, so you have to `SET LOCAL ROLE` |
+| Service-role key (public pages) | Default pooled `DATABASE_URL` connection (owner role), always filtered by `tenant_id` | Only on the server, never `NEXT_PUBLIC_` |
+| Supabase Storage (logo, staff photo) | Neon bucket (`neon.ts` → `buckets`) with `public_read` | Or just a URL field in v1 (the spec only stores `logo_url`) |
+| `pg_cron` | **Vercel Schedules** → `/api/cron/reminders` | `pg_cron` exists on Neon but needs a compute that never suspends |
+| Supabase daily backups (NFR-08) | Neon point-in-time restore window + snapshot schedule | Check the restore window for your plan |
+| Supabase migrations / CLI | `db/migrations/NNN_*.sql` + the existing `db/migrate.mjs` (unpooled URL) | Add a `schema_migrations` table that records which files ran |
+| Preview DBs | Neon branches (`neon.ts` already sets a 7-day TTL on new branches) | One branch per PR/preview |
+
+---
+
+## 1. Spec gaps and decisions (settle these before Day 2)
+
+- [ ] **Slug vs. reserved routes**: `/{slug}` will catch `/app`, `/admin`, `/login`, `/privacy`, `/terms`, `/invite`, `/api`, `/reset-password`. Keep a reserved-slug list and check it in the create-tenant script and in a DB `check`.
+- [ ] **Cross-tenant foreign keys**: `bookings.staff_id` / `service_id` / `customer_id` can point at another tenant's rows. Add `unique (tenant_id, id)` on parent tables and composite FKs `(tenant_id, staff_id) → staff(tenant_id, id)` and the same for the others. The same goes for `staff_services` and `staff_hours`.
+- [ ] **Buffer isn't enforced by the DB**: the exclusion constraint only covers `[start_at, end_at)`. Pick one:
+  - (a) accept that buffer is app-only (two bookings racing at the same moment could break the buffer but can never overlap), or
+  - (b) add a stored column `block_end_at = end_at + buffer` and run the constraint on that. **Recommend (a) for the MVP.**
+- [ ] **Customer matching "by email or phone"**: only email has a unique index. Normalise phone numbers to E.164, match on email first and phone second, and add a partial unique index on `(tenant_id, phone)`.
+- [ ] **GDPR delete (FR-47)**: `bookings.customer_id` is `not null`, so anonymise the customer instead of deleting it: name becomes `'Deleted customer'`, email/phone/notes are set to `null`, and `anonymised_at` is set. Also clear `bookings.customer_note`.
+- [ ] **Reminder window**: the `now()+23h45..24h15` window misses bookings whenever a cron run is skipped. Instead use `start_at between now() and now()+24h and reminder_sent_at is null and created_at < start_at - interval '24 hours'`. Claim the rows with `UPDATE … SET reminder_sent_at = now() … RETURNING` so they can't be sent twice.
+- [ ] **"Any available" race**: if the insert for the auto-picked staff member fails with `23P01`, retry with the next candidate before you show "slot taken".
+- [ ] **Staff invites**: keep your own `invites` table (hashed token, tenant, email, staff_id, expires_at). Neon Auth's organization plugin exists, but it would mean mapping tenants to orgs. Skip it.
+- [ ] **Rate limiting (FR-36)**: use a Vercel Firewall rate-limit rule on the booking POST path, plus a honeypot field. Fall back to a small Postgres counter table only if the Firewall isn't enough.
+- [ ] **Old Aura demo UI** (Day 1 "reuse UI"): the Vite app was deleted in the working tree (`../src/...`). Get the pieces you need back with `git show HEAD:src/<file>` before committing the deletion.
+
+---
+
+## 2. To-do by day
+
+### Day 1 — Repo & infra
+- [x] Remove scaffold demos you don't need: `notes` table, `/api/notes*`, `/api/ai`, `/api/hello`, `hello.ts`, `src/lib/realtime.ts`, `aiGateway`/`functions`/`realtime` in `neon.ts`, and the matching parts of `scripts/smoke.mjs`. (Neon `hello` function deleted too; `/api/files` kept as the storage demo.)
+- [x] Keep: `src/lib/db.ts` (pg pool), `src/lib/auth/server.ts`, `/api/auth/[...path]`.
+- [x] Add dependencies: `@date-fns/tz` + `date-fns` (time zones), `zod` (input validation at trust boundaries), `resend`.
+- [x] shadcn/ui: add the components you need (`button` exists). Bring back the Aura demo styling from git. (Palette + Cormorant/Inter in `globals.css`; old app lives in `../Demo`.)
+- [ ] Link the Vercel project, connect Neon env vars (`vercel env pull`), deploy an empty app.
+- [ ] Set up a Neon branch for preview deployments (one branch per preview).
+
+### Day 2 — Schema, RLS, migrations
+- [ ] Turn `db/migrate.mjs` into a numbered-migrations runner (`schema_migrations` table, one transaction per file).
+- [ ] `001_schema.sql`: the §5 schema with these changes:
+  - [ ] `references auth.users(id)` → `references neon_auth."user"(id) on delete cascade` (uuid)
+  - [ ] drop `platform_admins`
+  - [ ] composite tenant FKs (see §1)
+  - [ ] `invites` table
+  - [ ] `customers (tenant_id, phone)` partial unique index
+  - [ ] slug check that also rejects reserved words
+  - [ ] keep the `no_overlap` exclusion constraint exactly as written
+- [ ] `002_rls.sql`:
+  - [ ] `create role app_user nologin;` grant it select/insert/update/delete on public tables; grant `app_user` to the owner role
+  - [ ] `is_member(t)` / `is_owner(t)` / `my_staff_id(t)` use `current_setting('app.user_id', true)::uuid`
+  - [ ] `enable row level security` + policies on **every** business table (read: member, write: owner, bookings: owner all + staff select own + staff update status on own)
+- [ ] `src/lib/db.ts`: add `withUser(userId, fn)`. It opens a transaction, then runs `SET LOCAL ROLE app_user`, then `select set_config('app.user_id', $1, true)`, runs `fn(client)`, and commits. Every `/app` query goes through it.
+- [ ] Public pages and cron use `pool` directly (bypasses RLS), and **always** filter with `where tenant_id = $1`.
+- [ ] Skeleton for `scripts/create-tenant.ts` (reads JSON, inserts the tenant, nothing else yet).
+- [ ] Check: run a query as user A against tenant B → 0 rows.
+
+### Day 3 — Auth & tenant context
+- [ ] `/login`, `/reset-password` pages using the Neon Auth client (email + password).
+- [ ] Neon Auth config: enable email & password, set trusted domains (localhost + prod domain), set the email provider (Resend SMTP).
+- [ ] `/invite/[token]`: verify the hashed token → sign up or sign in → insert `tenant_members (role='staff', staff_id)` → mark the invite used.
+- [ ] `/app` layout: require a session, load the membership (tenant + role + staff_id), redirect to login otherwise. If the user belongs to more than one tenant, use the first (a switcher can come later).
+- [ ] `getTenantContext()` server helper (wrap it in React `cache`) that returns `{ user, tenant, role, staffId }`.
+- [ ] Route guards: owner-only pages, plus `/admin` limited to `user.role === 'admin'`.
+
+### Day 4 — Settings (FR-12–15, FR-16 S)
+- [ ] `/app/settings` tabs: profile (name, logo, colour, address, phone, Instagram, about), timezone (IANA select from `Intl.supportedValuesOf('timeZone')`), currency (`Intl.supportedValuesOf('currency')`).
+- [ ] Business hours editor per weekday (0 = Sunday), with closed days.
+- [ ] Booking rules: slot interval, min notice, max advance days, buffer.
+- [ ] Closures list (date + reason) (S).
+- [ ] Logo upload to a public Neon bucket, or a URL field (decide; the URL field is enough for v1).
+- [ ] Server actions validate with zod and call `withUser`.
+
+### Day 5 — Services (FR-18–20)
+- [ ] `/app/services` CRUD: name, category, duration, price, description, active, `price_from` (S).
+- [ ] Sort order (up/down buttons, not drag) and grouping by category.
+- [ ] Format prices with `Intl.NumberFormat(locale, { style: 'currency', currency })` (NFR-10). Put it in one helper.
+
+### Day 6 — Staff (FR-22–25)
+- [ ] `/app/staff` list + `/app/staff/[id]`: name, photo, bio, email, active, sort.
+- [ ] Service assignment (checkbox list → `staff_services`).
+- [ ] Weekly hours with several ranges per day (e.g. 9–13, 14–18).
+- [ ] Time off: date range or single slot, entered in salon local time and stored in UTC.
+- [ ] "Invite to log in" button → creates an `invites` row and emails the link.
+
+### Day 7 — Availability engine (§6) ⚠ hardest part
+- [ ] `src/lib/availability.ts`: a **pure** function `getSlots({ tenant, service, staff[], businessHours, staffHours, timeOff, bookings, closures, date, now })` that returns `{ startUtc, staffIds[] }[]`.
+- [ ] Keep the DB loader separate (`loadAvailabilityInput(tenantId, serviceId, staffId|'any', date)`). Load in one round trip per table for the day ±1 (for tz edges).
+- [ ] Turn local times into UTC per date with `TZDate` (`@date-fns/tz`). Never use the server's local time.
+- [ ] Steps: staff_hours ∩ business_hours → subtract time off → subtract bookings ± buffer → walk the windows by interval → apply min-notice / max-advance cut-offs (max-advance counted from "today" in salon tz).
+- [ ] "Any": union of all staff; at booking time assign the staff member with the fewest bookings that day.
+- [ ] Tests with `node --test` (built in, Node 24 runs TS directly): DST spring-forward and fall-back days, split shift, booking touching a window edge, buffer, partial time-off overlap, "any" assignment, min-notice cut-off, closure day, max-advance edge.
+- [ ] Check NFR-05: 10 staff, one day, under 500 ms (log the timing once).
+
+### Day 8 — Public booking page (FR-27–29)
+- [ ] `/[slug]` page: resolve the tenant by slug (404 if not found; "temporarily unavailable" if `paused`/`cancelled`), header with logo and brand colour (CSS variable), services grouped by category.
+- [ ] `/[slug]/book` stepper (state kept in the URL search params): staff (or "Any") → date (`<input type="date">` or a 14-day strip) → slots → details → confirm.
+- [ ] Slots route handler / server action. It must not be cached (check the `cacheComponents` docs for dynamic data).
+- [ ] Mobile-first at 360 px.
+
+### Day 9 — Booking submit (FR-30–31, FR-36, FR-44)
+- [ ] Form: name, phone, email, note, plus a honeypot field. zod validation.
+- [ ] Server: recompute that exact slot → find or create the customer (email first, then normalised phone) → insert the booking with a price snapshot and `manage_token_hash = sha256(token)` where `token = randomBytes(32)`.
+- [ ] Catch `23P01` → "This slot was just taken — please pick another." Retry with the next staff member when the choice was "any".
+- [ ] Confirmation screen.
+- [ ] Vercel Firewall rate-limit rule on the booking POST.
+
+### Day 10 — Emails & manage page (FR-32–33, FR-54–57, FR-34 S)
+- [ ] Resend: verify the `kodemargin.com` sending domain (SPF, DKIM, DMARC). From `"{Salon} <bookings@kodemargin.com>"`, reply-to set to the salon email.
+- [ ] Templates (plain HTML strings are enough): customer confirmation, owner new booking, owner cancellation, customer reschedule/cancel, reminder.
+- [ ] `.ics` attachment / download (S). The VEVENT text is about 15 lines, no library needed.
+- [ ] `/[slug]/booking/[id]?t=`: compare the token hash with a constant-time check → view / cancel / reschedule, respecting min notice. Rotate the token on reschedule.
+- [ ] Send emails after the DB commit. A failed email never rolls back the booking (log it).
+
+### Day 11 — Calendar (FR-37, FR-41)
+- [ ] `/app/calendar` day and week view, one column per staff member, rendered in salon tz (CSS grid, no calendar library).
+- [ ] Booking detail drawer: customer, service, notes, status buttons (`completed` / `no_show` / `cancelled`).
+- [ ] Staff role: only their own column (RLS already enforces this; the UI hides the rest).
+
+### Day 12 — Bookings management (FR-38–40, FR-42, FR-43 S)
+- [ ] `/app/bookings` list with filters (date range, staff, status) in search params.
+- [ ] Manual booking (`source='manual'`): runs the availability check and shows a warning, with an override checkbox. The exclusion constraint still blocks a real overlap.
+- [ ] Reschedule (edit form; drag can wait) and cancel → customer email.
+- [ ] Internal notes (S).
+- [ ] Staff can update the status of their own bookings only (RLS update policy).
+
+### Day 13 — Customers & dashboard (FR-45–47, FR-50–51, FR-48/52 S)
+- [ ] `/app/customers` list + search (`ilike` on name/email/phone).
+- [ ] `/app/customers/[id]`: visit history, total spent (sum of completed), no-show count, notes.
+- [ ] GDPR anonymise action (see §1), with a confirm dialog.
+- [ ] CSV export (S): a route handler that streams `text/csv`.
+- [ ] `/app` dashboard: today's bookings; this week's count, revenue (completed), no-shows; top services over 30 days (S). One SQL query per widget.
+
+### Day 14 — Cron, admin, onboarding script, legal (FR-03–05, FR-56, §9)
+- [ ] `/api/cron/reminders` + Vercel Schedule every 15 min. Protect it with a `CRON_SECRET` header. Use the claim query from §1.
+- [ ] `/admin/tenants`: list, create, change `subscription_status`, impersonate (Better Auth admin `impersonateUser` → `/app`, with a banner and a "stop impersonating" button).
+- [ ] Make yourself admin: set `neon_auth."user".role = 'admin'` for your user.
+- [ ] Finish `scripts/create-tenant.ts`: parse the `"tue-sat": "09:00-18:00"` hours format, services, staff with service names → ids, `seed_demo_bookings` (~10 bookings over the next 7 days, not overlapping), `owner_email` → invite. Run everything in one transaction.
+- [ ] `/privacy` and `/terms` pages (static).
+
+### Day 15 — QA & launch
+- [ ] Mobile QA at 360 px; Lighthouse mobile ≥ 85 on `/[slug]`.
+- [ ] DST check: a tenant in `America/Chicago` on a DST-change date, end to end.
+- [ ] Two-tenant isolation test (owner A can't read B; staff only sees their own bookings).
+- [ ] Double-booking test: two parallel submits → one succeeds, the other gets the friendly error.
+- [ ] Email deliverability: confirmation, owner alert, reminder and cancel all land in the inbox (Gmail + Outlook).
+- [ ] Production: Neon production branch, restore window / snapshot schedule set, Vercel production env, error tracking (Vercel runtime logs; add Sentry only if they're not enough).
+- [ ] Create 2 preview tenants from real leads.
+
+**Every day:** 30–60 min of outreach.
+
+---
+
+## 3. Definition of Done (from spec §13, Neon edition)
+
+- [ ] All **M** requirements built and tested by hand on mobile + desktop
+- [ ] Availability engine tests pass (`node --test`), including DST
+- [ ] Two tenants created; neither can see the other's data (RLS via `app_user` role)
+- [ ] A double-booking attempt returns the friendly error (`23P01`)
+- [ ] Confirmation, owner alert, reminder and cancel emails arrive (not in spam)
+- [ ] A preview tenant can be created from JSON in < 30 min
+- [ ] Privacy and terms pages live
+- [ ] Deployed on Vercel with the Neon production branch and backups (PITR / snapshots) set up
+
+## 4. Deferred (spec §11), don't build
+
+SMS/WhatsApp, deposits, Google Calendar sync, cancellation-policy enforcement, review emails, embed widget, POS, payroll, loyalty, marketing, multi-branch, custom domains, mobile app, magic link (FR-10), staff price overrides (FR-26), realtime calendar updates.
