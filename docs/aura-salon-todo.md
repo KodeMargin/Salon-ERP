@@ -28,18 +28,24 @@ Stack: Next.js 16.4 (App Router, `cacheComponents` on) · Neon Postgres · Neon 
 
 ## 1. Spec gaps and decisions (settle these before Day 2)
 
-- [ ] **Slug vs. reserved routes**: `/{slug}` will catch `/app`, `/admin`, `/login`, `/privacy`, `/terms`, `/invite`, `/api`, `/reset-password`. Keep a reserved-slug list and check it in the create-tenant script and in a DB `check`.
-- [ ] **Cross-tenant foreign keys**: `bookings.staff_id` / `service_id` / `customer_id` can point at another tenant's rows. Add `unique (tenant_id, id)` on parent tables and composite FKs `(tenant_id, staff_id) → staff(tenant_id, id)` and the same for the others. The same goes for `staff_services` and `staff_hours`.
-- [ ] **Buffer isn't enforced by the DB**: the exclusion constraint only covers `[start_at, end_at)`. Pick one:
-  - (a) accept that buffer is app-only (two bookings racing at the same moment could break the buffer but can never overlap), or
-  - (b) add a stored column `block_end_at = end_at + buffer` and run the constraint on that. **Recommend (a) for the MVP.**
-- [ ] **Customer matching "by email or phone"**: only email has a unique index. Normalise phone numbers to E.164, match on email first and phone second, and add a partial unique index on `(tenant_id, phone)`.
-- [ ] **GDPR delete (FR-47)**: `bookings.customer_id` is `not null`, so anonymise the customer instead of deleting it: name becomes `'Deleted customer'`, email/phone/notes are set to `null`, and `anonymised_at` is set. Also clear `bookings.customer_note`.
-- [ ] **Reminder window**: the `now()+23h45..24h15` window misses bookings whenever a cron run is skipped. Instead use `start_at between now() and now()+24h and reminder_sent_at is null and created_at < start_at - interval '24 hours'`. Claim the rows with `UPDATE … SET reminder_sent_at = now() … RETURNING` so they can't be sent twice.
-- [ ] **"Any available" race**: if the insert for the auto-picked staff member fails with `23P01`, retry with the next candidate before you show "slot taken".
-- [ ] **Staff invites**: keep your own `invites` table (hashed token, tenant, email, staff_id, expires_at). Neon Auth's organization plugin exists, but it would mean mapping tenants to orgs. Skip it.
-- [ ] **Rate limiting (FR-36)**: use a Vercel Firewall rate-limit rule on the booking POST path, plus a honeypot field. Fall back to a small Postgres counter table only if the Firewall isn't enough.
-- [ ] **Old Aura demo UI** (Day 1 "reuse UI"): the Vite app was deleted in the working tree (`../src/...`). Get the pieces you need back with `git show HEAD:src/<file>` before committing the deletion.
+All settled on 2026-12-03. Each item is built on the day shown.
+
+- [x] **Slug vs. reserved routes** *(Day 2)*: static routes win over `[slug]` in Next.js, so a tenant slugged `login` would have an unreachable booking page. Reserved list: `app, admin, login, invite, api, privacy, terms, reset-password, _next, favicon.ico, robots.txt, sitemap.xml`. Check it in the create-tenant script and in a DB `check`.
+- [x] **Cross-tenant foreign keys** *(Day 2)*: `bookings.staff_id` / `service_id` / `customer_id` can point at another tenant's rows. Add `unique (tenant_id, id)` on parent tables and composite FKs `(tenant_id, staff_id) → staff(tenant_id, id)` and the same for the others. The same goes for `staff_services` and `staff_hours`.
+- [x] **Buffer isn't enforced by the DB** *(Day 7/9)*: **decided (a)**, buffer is app-only. Two bookings racing at the same moment could break the buffer but can never overlap.
+- [x] **Phone numbers: always international (E.164), worldwide** *(Day 2 + Day 9)*:
+  - Store only E.164 (`+94771234567`), never national formats like `0771234567`. Use `toE164()` / `formatPhone()` from `src/lib/country.ts` (`libphonenumber-js`).
+  - Phone inputs: a country select (flag + calling code) plus the number; `toE164(number, country)` turns it into E.164, or rejects it.
+  - DB: `check (phone ~ '^\+[1-9][0-9]{6,14}$')` on every phone column, plus a partial unique index on `customers (tenant_id, phone)`.
+  - Customer matching: email first, then E.164 phone.
+  - Country data (`countries` in `src/lib/country.ts`): name via `Intl.DisplayNames`, calling code, emoji flag, default currency (`country-to-currency`). Use the default currency to prefill the tenant's currency.
+  - No city list: the address stays a free-text field (worldwide city datasets are 17 MB and still incomplete).
+- [x] **GDPR delete (FR-47)** *(Day 2 column + Day 13)*: `bookings.customer_id` is `not null`, so anonymise the customer instead of deleting it: name becomes `'Deleted customer'`, email/phone/notes are set to `null`, and `anonymised_at` is set. Also clear `bookings.customer_note`.
+- [x] **Reminder window** *(Day 14)*: the `now()+23h45..24h15` window misses bookings whenever a cron run is skipped. Instead use `start_at between now() and now()+24h and reminder_sent_at is null and created_at < start_at - interval '24 hours'`. Claim the rows with `UPDATE … SET reminder_sent_at = now() … RETURNING` so they can't be sent twice.
+- [x] **"Any available" race** *(Day 9)*: if the insert for the auto-picked staff member fails with `23P01`, retry with the next candidate before you show "slot taken".
+- [x] **Staff invites** *(Day 2 + Day 3)*: keep your own `invites` table (hashed token, tenant, email, staff_id, expires_at). Neon Auth's organization plugin exists, but it would mean mapping tenants to orgs. Skip it.
+- [x] **Rate limiting (FR-36)** *(Day 9)*: use a Vercel Firewall rate-limit rule on the booking POST path, plus a honeypot field. Fall back to a small Postgres counter table only if the Firewall isn't enough (check the Vercel plan's rate-limit rules on Day 9).
+- [x] **Old Aura demo UI**: the old Vite app lives in `../Demo`, and the Next app now has its own repo (`KodeMargin/Salon-ERP`).
 
 ---
 
@@ -153,7 +159,7 @@ Stack: Next.js 16.4 (App Router, `cacheComponents` on) · Neon Postgres · Neon 
 - [ ] `/admin/tenants`: list, create, change `subscription_status`, impersonate (Better Auth admin `impersonateUser` → `/app`, with a banner and a "stop impersonating" button).
 - [ ] Make yourself admin: set `neon_auth."user".role = 'admin'` for your user.
 - [ ] Finish `scripts/create-tenant.ts`: parse the `"tue-sat": "09:00-18:00"` hours format, services, staff with service names → ids, `seed_demo_bookings` (~10 bookings over the next 7 days, not overlapping), `owner_email` → invite. Run everything in one transaction.
-- [ ] `/privacy` and `/terms` pages (static).
+- [ ] `/privacy` and `/terms` pages (static). Include the credit for the flag font: "Flag emoji by Twemoji (Twitter, Inc.), CC-BY 4.0".
 
 ### Day 15 — QA & launch
 - [ ] Mobile QA at 360 px; Lighthouse mobile ≥ 85 on `/[slug]`.
