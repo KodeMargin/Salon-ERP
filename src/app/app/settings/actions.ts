@@ -6,22 +6,18 @@ import type { FormState } from "@/components/action-form";
 import { requireOwner } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
+import { firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
 
 const timezones = Intl.supportedValuesOf("timeZone");
 const currencies = Intl.supportedValuesOf("currency");
 
-/** Trimmed, at most `max` chars, "" → null. */
-const optional = (max: number) => z.string().trim().max(max).transform((s) => s || null);
-const firstIssue = (e: z.ZodError) => e.issues[0].message;
-
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Enter the salon name.").max(100),
-  // Rendered as <img src> on the public page: https only, so no javascript:/data: URLs.
-  logoUrl: optional(500).refine((s) => !s || (URL.canParse(s) && s.startsWith("https://")), "The logo must be an https:// link."),
+  logoUrl: httpsUrl("The logo must be an https:// link."),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a brand colour."),
   phone: z.string().trim().max(30),
   phoneCountry: z.string(),
-  email: z.string().trim().toLowerCase().max(200).pipe(z.union([z.literal(""), z.email("Enter a valid email.")])).transform((s) => s || null),
+  email: optionalEmail,
   address: optional(300),
   instagram: optional(100)
     .transform((s) => s && s.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/\/$/, ""))

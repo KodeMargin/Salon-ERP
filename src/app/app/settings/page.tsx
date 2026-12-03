@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { requireOwner } from "@/lib/auth/server";
 import { countries, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
+import { formatDate, WEEK } from "@/lib/format";
 import { addClosure, deleteClosure, saveHours, saveProfile, saveRules } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
@@ -15,11 +16,7 @@ const countryOptions = [
   { value: "", label: "International (+…)" },
   ...countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.name} ${c.callingCode}` })),
 ];
-// Monday first; the value stored is 0 = Sunday … 6 = Saturday.
-const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
-const formatDate = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 export default async function SettingsPage() {
   const { user, tenant } = await requireOwner();

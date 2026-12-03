@@ -5,9 +5,7 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requireOwner } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
-
-const optional = (max: number) => z.string().trim().max(max).transform((s) => s || null);
-const checkbox = z.string().optional().transform(Boolean); // unticked boxes aren't sent
+import { checkbox, optional } from "@/lib/validation";
 
 const serviceSchema = z.object({
   id: z.union([z.literal(""), z.uuid()]).optional(),

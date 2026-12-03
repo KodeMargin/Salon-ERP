@@ -14,6 +14,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
         {role === "owner" && (
           <>
             <Link href="/app/services" className="text-sm underline-offset-4 hover:underline">Services</Link>
+            <Link href="/app/staff" className="text-sm underline-offset-4 hover:underline">Staff</Link>
             <Link href="/app/settings" className="text-sm underline-offset-4 hover:underline">Settings</Link>
           </>
         )}

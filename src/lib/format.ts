@@ -10,6 +10,13 @@ export function formatPrice(amount: number | string, currency: string, from = fa
   return from ? `from ${s}` : s;
 }
 
+/** "2026-12-08" (a date, no zone) → "Tue, 8 Dec 2026". */
+export const formatDate = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** Weekdays Monday first; the value stored is 0 = Sunday … 6 = Saturday. */
+export const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
+
 /** 45 → "45 min", 90 → "1 h 30 min", 120 → "2 h". */
 export function formatDuration(min: number) {
   const h = Math.floor(min / 60), m = min % 60;

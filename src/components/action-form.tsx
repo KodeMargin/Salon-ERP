@@ -36,7 +36,7 @@ export function ActionForm({
     >
       {children}
       {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-      {state?.ok && !pending && <p role="status" className="text-sm text-muted-foreground">{state.ok}</p>}
+      {state?.ok && !pending && <p role="status" className="text-sm text-muted-foreground wrap-anywhere">{/* long invite links */}{state.ok}</p>}
       <Button type="submit" disabled={pending}>{pending ? "Please wait…" : submit}</Button>
     </form>
   );

@@ -108,11 +108,13 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - Checked: insert / move / delete SQL run on `dev` as `app_user` (rolled back): sort numbering, staff can read but not write, delete with a booking → `23503`. `next build` passes. **Not yet clicked through in a browser** (dev still has no tenant).
 
 ### Day 6 — Staff (FR-22–25)
-- [ ] `/app/staff` list + `/app/staff/[id]`: name, photo, bio, email, active, sort.
-- [ ] Service assignment (checkbox list → `staff_services`).
-- [ ] Weekly hours with several ranges per day (e.g. 9–13, 14–18).
-- [ ] Time off: date range or single slot, entered in salon local time and stored in UTC.
-- [ ] "Invite to log in" button → creates an `invites` row and emails the link.
+- [x] `/app/staff` list (↑/↓ sort, service count, "has a login", add with name + email → redirects to the detail page) + `/app/staff/[id]` tabs. Profile: name, photo (https URL, like the logo), bio, email, active. Delete is refused with `23503` when the staff member has bookings (untick "Active" instead).
+- [x] Service assignment (checkbox list → `staff_services`, delete + insert). The composite FK rejects another salon's service.
+- [x] Weekly hours: a "works" checkbox + **two** ranges per day (second one optional, for split shifts; `ponytail:` note). Validated: end > start, no overlap. A staff member with no hours yet is prefilled from the business hours.
+- [x] Time off: from date (+ optional time) → to date (blank = same day) (+ optional time). Blank times = whole days (`00:00` → `24:00`). Postgres converts to UTC with `'…'::timestamp at time zone tenants.timezone` (DST-aware, no JS date code). The list shows upcoming entries in salon time.
+- [x] "Invite to log in": replaces any open invite for that staff member with a new one (7 days, sha256-hashed token) and **shows the link** for the owner to send. Emailing it waits for the Resend domain (Day 10).
+- Shared zod helpers moved to `src/lib/validation.ts`; `formatDate` / `WEEK` moved to `src/lib/format.ts`.
+- Checked: every Day 6 statement run on `dev` as `app_user` (rolled back). That covers sort numbering, the split shift, time off on the Chicago DST day (25 h), invite replacement, the cross-tenant service (23503), staff can read but not write, owner B deletes 0 rows, and delete with a booking (23503). `next build` passes. **Not yet clicked through in a browser** (dev still has no tenant).
 
 ### Day 7 — Availability engine (§6) ⚠ hardest part
 - [ ] `src/lib/availability.ts`: a **pure** function `getSlots({ tenant, service, staff[], businessHours, staffHours, timeOff, bookings, closures, date, now })` that returns `{ startUtc, staffIds[] }[]`.
@@ -138,7 +140,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 
 ### Day 10 — Emails & manage page (FR-32–33, FR-54–57, FR-34 S)
 - [ ] Resend: verify the `kodemargin.com` sending domain (SPF, DKIM, DMARC). From `"{Salon} <bookings@kodemargin.com>"`, reply-to set to the salon email.
-- [ ] Templates (plain HTML strings are enough): customer confirmation, owner new booking, owner cancellation, customer reschedule/cancel, reminder.
+- [ ] Templates (plain HTML strings are enough): customer confirmation, owner new booking, owner cancellation, customer reschedule/cancel, reminder, **staff invite** (`inviteStaff` in `src/app/app/staff/actions.ts` only shows the link for now).
 - [ ] `.ics` attachment / download (S). The VEVENT text is about 15 lines, no library needed.
 - [ ] `/[slug]/booking/[id]?t=`: compare the token hash with a constant-time check → view / cancel / reschedule, respecting min notice. Rotate the token on reschedule.
 - [ ] Send emails after the DB commit. A failed email never rolls back the booking (log it).
