@@ -10,11 +10,19 @@ export const auth = createNeonAuth({
   cookies: { secret: process.env.NEON_AUTH_COOKIE_SECRET! },
 });
 
-export async function currentUser() {
+/** One session read per request. */
+export const getSession = cache(async () => {
   await connection(); // stop prerender here; otherwise the SDK logs the cookies() abort as an error
-  const { data: session } = await auth.getSession();
-  return session?.user ?? null;
+  const { data } = await auth.getSession();
+  return data;
+});
+
+export async function currentUser() {
+  return (await getSession())?.user ?? null;
 }
+
+/** Set while a platform admin is logged in as a salon owner (FR-05). */
+export const impersonatedBy = async () => ((await getSession())?.session as { impersonatedBy?: string | null } | undefined)?.impersonatedBy ?? null;
 
 export const unauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
 

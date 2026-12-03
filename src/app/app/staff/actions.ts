@@ -2,12 +2,13 @@
 
 import { randomBytes } from "node:crypto";
 import { refresh } from "next/cache";
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requireOwner, sha256 } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
+import { appUrl, invite, send } from "@/lib/email";
 import { WEEK } from "@/lib/format";
 import { checkbox, firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
 
@@ -193,7 +194,8 @@ export async function inviteStaff(id: string): Promise<FormState> {
   });
   if (!email) return { error: "Add an email address for this staff member first." };
   refresh();
-  // ponytail: owner sends the link by hand until the Resend domain is verified (Day 10), then email it.
-  const origin = (await headers()).get("origin");
-  return { ok: `Send this link to ${email}. It works once and expires in 7 days: ${origin}/invite/${token}` };
+  const link = `${appUrl()}/invite/${token}`;
+  after(() => send({ name: tenant.name, email: null }, invite(email, tenant.name, "staff", link)));
+  // The link is shown too, for when the email lands in spam or Resend isn't set up yet.
+  return { ok: `Invite emailed to ${email}. You can also send them this link (works once, expires in 7 days): ${link}` };
 }

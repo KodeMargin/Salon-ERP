@@ -1,0 +1,40 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { brandStyle, getPublicTenant } from "./data";
+
+export async function generateMetadata({ params }: LayoutProps<"/[slug]">): Promise<Metadata> {
+  const t = await getPublicTenant((await params).slug);
+  return t ? { title: `${t.name} · Book online`, description: t.about ?? `Book an appointment at ${t.name}.` } : {};
+}
+
+async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["params"]; children: React.ReactNode }) {
+  const t = await getPublicTenant((await params).slug);
+  if (!t) notFound();
+  return (
+    <div style={brandStyle(t.brand_color)} className="flex flex-1 flex-col">
+      <header className="border-b-4 border-primary bg-background">
+        <Link href={`/${t.slug}`} className="mx-auto flex max-w-xl items-center gap-3 p-4">
+          {/* eslint-disable-next-line @next/next/no-img-element -- any https host, set per salon */}
+          {t.logo_url && <img src={t.logo_url} alt="" width={48} height={48} className="size-12 rounded-full object-cover" />}
+          <span className="font-heading text-3xl font-semibold">{t.name}</span>
+        </Link>
+      </header>
+      <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
+      <footer className="flex justify-center gap-4 p-4 text-xs text-muted-foreground">
+        <Link href="/privacy" className="hover:underline">Privacy</Link>
+        <Link href="/terms" className="hover:underline">Terms</Link>
+        <span>Booking by Aura</span>
+      </footer>
+    </div>
+  );
+}
+
+export default function PublicLayout({ params, children }: LayoutProps<"/[slug]">) {
+  return (
+    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+      <Branded params={params}>{children}</Branded>
+    </Suspense>
+  );
+}

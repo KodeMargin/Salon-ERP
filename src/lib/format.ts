@@ -14,6 +14,17 @@ export function formatPrice(amount: number | string, currency: string, from = fa
 export const formatDate = (d: string) =>
   new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
+/** "2026-12-08" → "Tue 8 Dec" (date strips). */
+export const formatDay = (d: string) =>
+  new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+/** An instant shown in the salon's zone: "9:30 AM". */
+export const formatTime = (d: Date, tz: string) => d.toLocaleTimeString("en", { timeZone: tz, hour: "numeric", minute: "2-digit" });
+
+/** An instant shown in the salon's zone: "Tue, 8 Dec 2026, 9:30 AM". */
+export const formatDateTime = (d: Date, tz: string) =>
+  d.toLocaleString("en", { timeZone: tz, weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
+
 /** Weekdays Monday first; the value stored is 0 = Sunday … 6 = Saturday. */
 export const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 
