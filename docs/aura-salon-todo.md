@@ -77,7 +77,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Public pages and cron use `pool` directly (bypasses RLS), and **always** filter with `where tenant_id = $1`. (Comment on `pool` in `db.ts`.)
 - [x] Skeleton for `scripts/create-tenant.ts` (reads JSON, zod-validates, normalises phone to E.164, inserts the tenant). `npm run create-tenant -- file.json`. Reserved slugs are rejected by the DB check.
 - [x] Check: `npm run db:check` (`db/check-rls.mjs`, rolled back, leaves no data): A sees 0 rows of B, can't write to B, staff sees/updates only own bookings, non-member sees nothing, cross-tenant FK / overlap / reserved slug / non-E.164 phone all rejected. Passes on `dev`.
-- [ ] Run on production: `neon snapshots create --branch production --name pre-001` → `npm run db:migrate:prod`.
+- [x] Run on production: `neon snapshots create --branch production --name pre-001` → `npm run db:migrate:prod`. `db:check` passes on production too.
 
 ### Day 3 — Auth & tenant context
 - [ ] `/login`, `/reset-password` pages using the Neon Auth client (email + password).
