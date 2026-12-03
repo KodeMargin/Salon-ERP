@@ -91,12 +91,14 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - Gotchas: server-side auth errors are normalised (`invalid_credentials`; "user exists" becomes `validation_failed`/422, so match the message). Pages that read the DB before any request API need `await connection()` or Cache Components tries to prerender them.
 
 ### Day 4 — Settings (FR-12–15, FR-16 S)
-- [ ] `/app/settings` tabs: profile (name, logo, colour, address, phone, Instagram, about), timezone (IANA select from `Intl.supportedValuesOf('timeZone')`), currency (`Intl.supportedValuesOf('currency')`).
-- [ ] Business hours editor per weekday (0 = Sunday), with closed days.
-- [ ] Booking rules: slot interval, min notice, max advance days, buffer.
-- [ ] Closures list (date + reason) (S).
-- [ ] Logo upload to a public Neon bucket, or a URL field (decide; the URL field is enough for v1).
-- [ ] Server actions validate with zod and call `withUser`.
+- [x] `/app/settings` (owner only, "Settings" link in the header) tabs: profile (name, logo, colour, address, phone, email, Instagram, about), timezone (IANA select from `Intl.supportedValuesOf('timeZone')`, plus the current value if it's an alias), currency (`Intl.supportedValuesOf('currency')`).
+- [x] Business hours editor per weekday (0 = Sunday, shown Monday first), with closed days. One range per day (`ponytail:` note); saved as delete + insert in one transaction.
+- [x] Booking rules: slot interval (5–60 min select), min notice (minutes), max advance days (1–365), buffer (0–240 min).
+- [x] Closures list (date + reason) with add/remove (S).
+- [x] Logo: **decided** https URL field for v1 (https only, since it ends up in `<img src>`). Upload can come later.
+- [x] Server actions in `src/app/app/settings/actions.ts`: `requireOwner()` → zod → `withUser` → `refresh()`. Phone goes through `toE164` (country select + number). Instagram is stored as a bare handle (`@`/URL stripped).
+- [x] `ActionForm` now dispatches by hand in `onSubmit`, so a validation error no longer wipes the form. It also shows an `ok` message.
+- Checked: SQL run on `dev` as `app_user` with throwaway fixtures (rolled back), staff can't update `tenants`, `next build` passes. **Not yet clicked through in a browser**: dev has no tenant yet (the Day 14 create-tenant script creates one).
 
 ### Day 5 — Services (FR-18–20)
 - [ ] `/app/services` CRUD: name, category, duration, price, description, active, `price_from` (S).
