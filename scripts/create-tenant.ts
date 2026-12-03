@@ -159,7 +159,8 @@ async function main() {
     }
     if (t.owner_email) {
       await q(
-        `insert into invites (tenant_id, email, role, token_hash, expires_at) values ($1, $2, 'owner', $3, now() + interval '7 days')`,
+        `insert into invites (tenant_id, email, role_id, token_hash, expires_at)
+         select $1, $2, id, $3, now() + interval '7 days' from roles where tenant_id = $1 and is_owner`,
         [id, t.owner_email, createHash("sha256").update(token).digest("hex")],
       );
     }
@@ -174,7 +175,7 @@ async function main() {
   }
   if (t.owner_email) {
     const link = `${appUrl()}/invite/${token}`;
-    await send({ name: "Aura", email: null }, invite(t.owner_email, t.name, "owner", link));
+    await send({ name: "Aura", email: null }, invite(t.owner_email, t.name, "Owner", link));
     console.log(`owner invite for ${t.owner_email} (works once, 7 days): ${link}`);
   }
 }

@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
@@ -28,7 +28,7 @@ const profileSchema = z.object({
 });
 
 export async function saveProfile(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("settings:update");
   const input = profileSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const p = input.data;
@@ -52,7 +52,7 @@ export async function saveProfile(_: FormState, form: FormData): Promise<FormSta
 const time = z.string().regex(/^\d{2}:\d{2}$/, "Enter opening hours as HH:MM.");
 
 export async function saveHours(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("settings:update");
   const days: { weekday: number; open: string; close: string }[] = [];
   for (let weekday = 0; weekday <= 6; weekday++) {
     if (!form.get(`open_${weekday}`)) continue; // closed
@@ -85,7 +85,7 @@ const rulesSchema = z.object({
 });
 
 export async function saveRules(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("settings:update");
   const input = rulesSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const r = input.data;
@@ -105,7 +105,7 @@ const closureSchema = z.object({
 });
 
 export async function addClosure(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("settings:update");
   const input = closureSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   await withUser(user.id, (c) =>
@@ -116,7 +116,7 @@ export async function addClosure(_: FormState, form: FormData): Promise<FormStat
 }
 
 export async function deleteClosure(id: string) {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("settings:update");
   if (!z.uuid().safeParse(id).success) return;
   await withUser(user.id, (c) => c.query("delete from closures where id = $1 and tenant_id = $2", [id, tenant.id]));
   refresh();

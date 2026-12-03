@@ -13,7 +13,7 @@ async function Invite({ params }: { params: PageProps<"/invite/[token]">["params
   if (!invite) return <p role="alert">This invite link is invalid, expired or already used. Ask the salon for a new one.</p>;
 
   const user = await currentUser();
-  const title = <p className="mb-4 text-sm">You&apos;ve been invited to join <strong>{invite.tenant_name}</strong> as {invite.role === "owner" ? "the owner" : "staff"}.</p>;
+  const title = <p className="mb-4 text-sm">You&apos;ve been invited to join <strong>{invite.tenant_name}</strong> as {invite.is_owner ? "the owner" : invite.role}.</p>;
 
   if (user && user.email.toLowerCase() !== invite.email.toLowerCase())
     return (

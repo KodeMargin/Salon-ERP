@@ -129,10 +129,11 @@ export const ownerAlert = (b: BookingDetails, what: "New booking" | "Booking can
 
 // ---- invites ----
 
-export const invite = (to: string, salon: string, role: "owner" | "staff", link: string): Mail => ({
+/** role: the role's name; the Owner role is always called "Owner". */
+export const invite = (to: string, salon: string, role: string, link: string): Mail => ({
   to,
   subject: `You're invited to ${salon} on Aura`,
-  html: layout(`Join ${salon}`, `<p>${role === "owner" ? "Your salon is ready." : `${esc(salon)} added you as staff.`} Set a password to see your bookings. The link works once and expires in 7 days.</p>`)
+  html: layout(`Join ${salon}`, `<p>${role === "Owner" ? "Your salon is ready." : `${esc(salon)} added you to the team as ${esc(role)}.`} Set a password to sign in. The link works once and expires in 7 days.</p>`)
     + button(link, "Accept invite"),
 });
 

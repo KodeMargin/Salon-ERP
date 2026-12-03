@@ -1,4 +1,4 @@
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 
 /** Quoted CSV cell; a leading = + - @ gets a ' so spreadsheet apps don't run it as a formula (E.164 phones are safe). */
@@ -9,7 +9,7 @@ const cell = (v: unknown) => {
 
 /** FR-48: customers as CSV. */
 export async function GET() {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("customers:export");
   // ponytail: built in memory; stream with a cursor if a salon ever has 100k+ customers.
   const rows = await withUser(user.id, async (c) => (await c.query(
     `select c.name, c.email, c.phone, c.notes, c.created_at,

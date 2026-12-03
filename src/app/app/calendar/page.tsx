@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { z } from "zod";
 import { buttonVariants } from "@/components/ui/button";
-import { getTenantContext } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDay } from "@/lib/format";
@@ -12,10 +12,11 @@ const PPM = 1.2; // pixels per minute in the day view
 const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
 type Row = { id: string; staff_id: string; status: string; d: string; s: string; e: string; len: number; customer: string; service: string };
 
-/** FR-37: day view (a column per staff member) and week view, in the salon's time zone. Staff see only their own. */
+/** FR-37: day view (a column per staff member) and week view, in the salon's time zone. Without bookings:view, only your own. */
 export default async function CalendarPage({ searchParams }: PageProps<"/app/calendar">) {
-  const ctx = await getTenantContext();
-  const { user, tenant, role, staffId } = ctx;
+  const ctx = await requirePermission("bookings:view", "my-bookings:view");
+  const { user, tenant, can, staffId } = ctx;
+  const all = can("bookings:view");
   const sp = await searchParams;
   const today = localDate(new Date(), tenant.timezone);
   const view = sp.view === "week" ? "week" : "day";
@@ -44,7 +45,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
       c.query("select to_char(min(open_time), 'HH24:MI') open, to_char(max(close_time), 'HH24:MI') close from business_hours where tenant_id = $1 and weekday = $2",
         [tenant.id, new Date(`${date}T00:00:00Z`).getUTCDay()]),
     ]);
-    return { bookings, staff: role === "owner" ? staff : staff.filter((s) => s.id === staffId), hours };
+    return { bookings, staff: all ? staff : staff.filter((s) => s.id === staffId), hours };
   });
   const names = new Map(staff.map((s) => [s.id, s.name]));
 
@@ -68,7 +69,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
         <Link href={href({ date: addDays(date, step) })} className={buttonVariants({ variant: "outline", size: "sm" })} aria-label="Next">→</Link>
         <Link href={href({ view: "day" })} className={buttonVariants({ variant: view === "day" ? "default" : "ghost", size: "sm" })}>Day</Link>
         <Link href={href({ view: "week" })} className={buttonVariants({ variant: view === "week" ? "default" : "ghost", size: "sm" })}>Week</Link>
-        {role === "owner" && <Link href="/app/bookings/new" className={buttonVariants({ size: "sm" })}>New booking</Link>}
+        {can("bookings:create") && <Link href="/app/bookings/new" className={buttonVariants({ size: "sm" })}>New booking</Link>}
       </div>
       <p className="text-sm text-muted-foreground">Times in {tenant.timezone.replaceAll("_", " ")}.</p>
 
@@ -112,7 +113,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                   <Link key={b.id} href={href({ booking: b.id })} scroll={false}
                     className={cn("rounded-md p-1 text-xs hover:bg-muted", b.status !== "confirmed" && "text-muted-foreground", b.id === bookingId && "ring-2 ring-ring")}>
                     <span className="font-medium">{b.s}</span> {b.customer}
-                    <span className="block text-muted-foreground">{b.service}{role === "owner" && ` · ${names.get(b.staff_id)}`}</span>
+                    <span className="block text-muted-foreground">{b.service}{all && ` · ${names.get(b.staff_id)}`}</span>
                   </Link>
                 ))}
               </section>

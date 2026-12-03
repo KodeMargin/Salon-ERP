@@ -16,7 +16,8 @@ export default async function TenantsPage() {
   const { rows } = await pool.query(
     `select t.id, t.slug, t.name, t.subscription_status, t.created_at,
             (select string_agg(u.email, ', ') from tenant_members m join neon_auth."user" u on u.id = m.user_id
-              where m.tenant_id = t.id and m.role = 'owner') owners,
+               join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
+              where m.tenant_id = t.id and r.is_owner) owners,
             (select count(*) from bookings b where b.tenant_id = t.id) bookings
        from tenants t order by t.created_at desc`,
   );

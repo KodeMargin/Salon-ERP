@@ -13,7 +13,7 @@ export const STATUS_LABEL: Record<string, string> = { confirmed: "Confirmed", co
 
 /** Booking detail drawer (FR-37/41): plain server-rendered aside, opened by ?booking=id, closed by a link. */
 export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: TenantContext; closeHref: string }) {
-  const { user, tenant, role } = ctx;
+  const { user, tenant, can, staffId } = ctx;
   const data = await withUser(user.id, async (c) => {
     const [{ rows: [b] }, { rows: staff }] = await Promise.all([
       c.query(
@@ -30,6 +30,8 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
     return { b, staff };
   });
   const { b, staff } = data;
+  // Mirrors setStatus(): any booking with bookings:update, your own with my-bookings:update.
+  const canStatus = can("bookings:update") || (can("my-bookings:update") && b?.staff_id === staffId);
 
   return (
     <aside className="fixed inset-y-0 right-0 z-20 grid w-full max-w-md content-start gap-4 overflow-y-auto border-l bg-background p-4 shadow-xl">
@@ -41,7 +43,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
         <>
           <section className="grid gap-1">
             <p className="flex items-center gap-2 text-lg font-medium">
-              {role === "owner" ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
+              {can("customers:view") ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
               <Badge variant={b.status === "confirmed" ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>
             </p>
             {b.phone && <a href={`tel:${b.phone}`} className="text-sm hover:underline">{formatPhone(b.phone)}</a>}
@@ -57,16 +59,16 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
           <section className="flex flex-wrap gap-2">
             {b.status === "confirmed" ? (
               <>
-                <ActionForm action={setStatus.bind(null, b.id, "completed")} submit="Completed"><></></ActionForm>
-                <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="No-show"><></></ActionForm>
-                {role === "owner" && <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Cancel booking"><></></ActionForm>}
+                {canStatus && <ActionForm action={setStatus.bind(null, b.id, "completed")} submit="Completed"><></></ActionForm>}
+                {canStatus && <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="No-show"><></></ActionForm>}
+                {can("bookings:cancel") && <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Cancel booking"><></></ActionForm>}
               </>
-            ) : (b.status !== "cancelled" || role === "owner") && (
+            ) : (b.status === "cancelled" ? can("bookings:cancel") : canStatus) && (
               <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Back to confirmed"><></></ActionForm>
             )}
           </section>
 
-          {role === "owner" && (
+          {can("bookings:update") && (
             <>
               <ActionForm action={saveNote.bind(null, b.id)} submit="Save note">
                 <label className="grid gap-2 text-sm font-medium">

@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { countries, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDate, WEEK } from "@/lib/format";
@@ -19,7 +19,8 @@ const countryOptions = [
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can } = await requirePermission("settings:view");
+  const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
   const { t, hours, closures } = await withUser(user.id, async (c) => {
     const [t, hours, closures] = await Promise.all([
       c.query("select * from tenants where id = $1", [tenant.id]),
@@ -47,6 +48,7 @@ export default async function SettingsPage() {
         </TabsList>
 
         <TabsContent value="profile" className="pt-4">
+          <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveProfile} submit="Save profile">
             <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
             <Field label="Logo URL" name="logoUrl" type="url" placeholder="https://…" defaultValue={t.logo_url ?? ""} />
@@ -65,9 +67,11 @@ export default async function SettingsPage() {
             <SelectField label="Time zone" name="timezone" options={tzOptions} defaultValue={t.timezone} />
             <SelectField label="Currency" name="currency" options={currencyOptions} defaultValue={t.currency.trim()} />
           </ActionForm>
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="hours" className="pt-4">
+          <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveHours} submit="Save hours">
             <p className="text-muted-foreground">Times are in {t.timezone.replaceAll("_", " ")}. Untick a day to close it.</p>
             {WEEK.map(([d, name]) => {
@@ -84,18 +88,22 @@ export default async function SettingsPage() {
               );
             })}
           </ActionForm>
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="rules" className="pt-4">
+          <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveRules} submit="Save booking rules">
             <SelectField label="Slot interval" name="slotInterval" options={SLOT_INTERVALS} defaultValue={String(t.slot_interval_min)} />
             <Field label="Minimum notice (minutes)" name="minNotice" type="number" min={0} max={10080} step={15} defaultValue={t.min_notice_min} required />
             <Field label="Bookable up to (days ahead)" name="maxAdvance" type="number" min={1} max={365} defaultValue={t.max_advance_days} required />
             <Field label="Buffer between bookings (minutes)" name="buffer" type="number" min={0} max={240} step={5} defaultValue={t.buffer_min} required />
           </ActionForm>
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="closures" className="grid gap-6 pt-4">
+          <fieldset disabled={readOnly} className="contents">
           {closures.length ? (
             <ul className="grid gap-2">
               {closures.map((c) => (
@@ -116,6 +124,7 @@ export default async function SettingsPage() {
             <Field label="Date" name="date" type="date" required />
             <Field label="Reason (optional)" name="reason" placeholder="Public holiday" maxLength={200} />
           </ActionForm>
+          </fieldset>
         </TabsContent>
       </Tabs>
     </div>

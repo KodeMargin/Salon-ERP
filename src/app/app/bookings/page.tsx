@@ -4,7 +4,7 @@ import { SelectField } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { getTenantContext } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -14,8 +14,8 @@ const dateInput = "h-8 rounded-lg border border-input bg-transparent px-2";
 
 /** FR-38: list with date range, staff and status filters, all in the URL. */
 export default async function BookingsPage({ searchParams }: PageProps<"/app/bookings">) {
-  const ctx = await getTenantContext();
-  const { user, tenant, role } = ctx;
+  const ctx = await requirePermission("bookings:view", "my-bookings:view");
+  const { user, tenant, can } = ctx;
   const sp = await searchParams;
   const today = localDate(new Date(), tenant.timezone);
   const from = z.iso.date().safeParse(sp.from).data ?? today;
@@ -47,12 +47,12 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
     <div className="grid gap-4">
       <div className="flex items-center gap-2">
         <h1 className="mr-auto font-heading text-3xl">Bookings</h1>
-        {role === "owner" && <Link href="/app/bookings/new" className={buttonVariants()}>New booking</Link>}
+        {can("bookings:create") && <Link href="/app/bookings/new" className={buttonVariants()}>New booking</Link>}
       </div>
       <form className="flex flex-wrap items-end gap-2 text-sm">
         <label className="grid gap-1">From <input type="date" name="from" defaultValue={from} className={dateInput} /></label>
         <label className="grid gap-1">To <input type="date" name="to" defaultValue={to} className={dateInput} /></label>
-        {role === "owner" && (
+        {can("bookings:view") && (
           <div className="w-40"><SelectField label="Staff" name="staff" defaultValue={staffId ?? ""} options={[{ value: "", label: "All staff" }, ...staff.map((s) => ({ value: s.id, label: s.name }))]} /></div>
         )}
         <div className="w-36"><SelectField label="Status" name="status" defaultValue={status ?? ""} options={[{ value: "", label: "Any status" }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} /></div>

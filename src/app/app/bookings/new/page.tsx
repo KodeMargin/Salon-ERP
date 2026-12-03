@@ -1,6 +1,6 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { localDate } from "@/lib/availability";
 import { countries } from "@/lib/country";
 import { withUser } from "@/lib/db";
@@ -14,7 +14,7 @@ const countryOptions = [
 
 /** FR-39: walk-in or phone booking. */
 export default async function NewBookingPage() {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("bookings:create");
   const { services, staff, country } = await withUser(user.id, async (c) => {
     const [{ rows: services }, { rows: staff }, { rows: [t] }] = await Promise.all([
       c.query("select id, name, duration_min, is_active from services where tenant_id = $1 order by category nulls last, sort_order, name", [tenant.id]),

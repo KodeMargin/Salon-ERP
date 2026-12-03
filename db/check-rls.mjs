@@ -2,6 +2,7 @@
 // that is rolled back, so it leaves nothing behind. Usage: npm run db:check
 import assert from "node:assert/strict";
 import pg from "pg";
+import { ALL_PERMISSIONS } from "../src/lib/auth/permissions.ts";
 
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED });
 await c.connect();
@@ -27,9 +28,13 @@ async function fails(code, sql, params) {
 
 try {
   await c.query("begin");
+  // The AMS PermissionSeedingTests: code catalog and DB catalog must be the same list.
+  assert.deepEqual((await c.query("select name from permissions order by name")).rows.map((r) => r.name), [...ALL_PERMISSIONS].sort());
+  ok("permission catalog matches src/lib/auth/permissions.ts");
   const user = (name) =>
     one(`insert into neon_auth."user" (name, email, "emailVerified") values ($1, $1 || '@rls.test', false) returning id`, [name]).then((r) => r.id);
-  const [ownerA, ownerB, staffUser] = [await user("owner-a"), await user("owner-b"), await user("staff-a")];
+  const [ownerA, ownerB, staffUser, deskUser, teamUser] =
+    [await user("owner-a"), await user("owner-b"), await user("staff-a"), await user("desk-a"), await user("team-a")];
 
   const tenant = (slug) => one("insert into tenants (slug, name) values ($1, $1) returning id", [slug]).then((r) => r.id);
   const [A, B] = [await tenant("rls-test-a"), await tenant("rls-test-b")];
@@ -37,11 +42,22 @@ try {
   const stf = (t, n) => one("insert into staff (tenant_id, name) values ($1, $2) returning id", [t, n]).then((r) => r.id);
   const [svcA, svcB, s1, s2, sB] = [await svc(A), await svc(B), await stf(A, "s1"), await stf(A, "s2"), await stf(B, "sB")];
   const cust = (await one("insert into customers (tenant_id, name) values ($1, 'Cust') returning id", [A])).id;
+  assert.deepEqual((await c.query("select name from roles where tenant_id = $1 order by name", [A])).rows.map((r) => r.name),
+    ["Manager", "Owner", "Receptionist", "Stylist"]);
+  ok("new salon gets the default roles");
+  const roleId = async (t, name) => (await one("select id from roles where tenant_id = $1 and name = $2", [t, name])).id;
+  const teamRole = (await one("insert into roles (tenant_id, name) values ($1, 'Team admin') returning id", [A])).id;
   await c.query(
-    `insert into tenant_members (tenant_id, user_id, role, staff_id) values
-       ($1, $2, 'owner', null), ($3, $4, 'owner', null), ($1, $5, 'staff', $6)`,
-    [A, ownerA, B, ownerB, staffUser, s1],
+    "insert into role_permissions (tenant_id, role_id, permission) select $1, $2, unnest($3::text[])",
+    [A, teamRole, ["members:view", "members:update", "roles:view", "roles:manage"]]);
+  await c.query(
+    `insert into tenant_members (tenant_id, user_id, role_id, staff_id) values
+       ($1, $2, $3, null), ($4, $5, $6, null), ($1, $7, $8, $9), ($1, $10, $11, null), ($1, $12, $13, null)`,
+    [A, ownerA, await roleId(A, "Owner"), B, ownerB, await roleId(B, "Owner"), staffUser, await roleId(A, "Stylist"), s1,
+     deskUser, await roleId(A, "Receptionist"), teamUser, teamRole],
   );
+  await fails("23503", "insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'everything:all')", [A, teamRole]);
+  ok("unknown permission rejected (FK to the catalog)");
   const booking = `insert into bookings (tenant_id, customer_id, staff_id, service_id, start_at, end_at, price)
                    values ($1, $2, $3, $4, $5, $5::timestamptz + interval '30 min', 0)`;
   await c.query(booking, [A, cust, s1, svcA, "2030-01-01T10:00Z"]);
@@ -79,6 +95,41 @@ try {
   await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
   assert.equal((await c.query("select 1 from invites")).rowCount, 0);
   ok("staff can't write settings tables");
+  assert.equal((await c.query("select 1 from customers")).rowCount, 1);
+  await fails("42501", "insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'bookings:view')", [A, await roleId(A, "Stylist")]);
+  ok("stylist sees customers booked with them, can't grant themselves permissions");
+
+  await asOwner();
+  await as(deskUser);
+  assert.equal((await c.query("select 1 from bookings")).rowCount, 2);
+  assert.equal((await c.query("update bookings set internal_note = 'x' where staff_id = $1", [s2])).rowCount, 1);
+  await c.query(booking, [A, cust, s2, svcA, "2030-01-03T10:00Z"]);
+  ok("receptionist sees, edits and creates every booking");
+  await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
+  assert.equal((await c.query("update tenants set name = 'x' where id = $1", [A])).rowCount, 0);
+  ok("receptionist can't write services or settings");
+
+  await asOwner();
+  await as(teamUser);
+  await fails("42501", "update tenant_members set role_id = $2 where user_id = $1", [teamUser, await roleId(A, "Owner")]);
+  assert.equal((await c.query("update tenant_members set role_id = $2 where user_id = $1", [ownerA, teamRole])).rowCount, 0);
+  assert.equal((await c.query("update roles set name = 'x' where tenant_id = $1 and is_owner", [A])).rowCount, 0);
+  await fails("42501", "insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'bookings:view')", [A, await roleId(A, "Owner")]);
+  assert.equal((await c.query("delete from roles where tenant_id = $1 and name = 'Manager'", [A])).rowCount, 0);
+  ok("team manager can't grant, take away or edit the Owner role, nor delete a built-in role");
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'reports:view')", [A, teamRole]);
+  await c.query("delete from role_permissions where role_id = $1 and permission = 'members:update'", [teamRole]);
+  assert.deepEqual(
+    (await c.query("select permission, action, actor from role_permission_audit where role_id = $1 and actor is not null order by id", [teamRole])).rows,
+    [{ permission: "reports:view", action: "granted", actor: teamUser }, { permission: "members:update", action: "revoked", actor: teamUser }]);
+  ok("every grant and revoke is audited with its actor");
+  assert.equal((await c.query("update tenant_members set role_id = $2 where user_id = $1", [deskUser, await roleId(A, "Manager")])).rowCount, 0);
+  ok("a revoked permission stops working at once (no stale sessions to expire)");
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'members:update')", [A, teamRole]);
+  assert.equal((await c.query("update tenant_members set role_id = $2 where user_id = $1", [deskUser, await roleId(A, "Stylist")])).rowCount, 1);
+  assert.equal((await c.query("select count(*)::int n from member_profiles($1)", [A])).rows[0].n, 4);
+  assert.equal((await c.query("select count(*)::int n from member_profiles($1)", [B])).rows[0].n, 0);
+  ok("team manager changes other roles, sees only their salon's member profiles");
 
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");

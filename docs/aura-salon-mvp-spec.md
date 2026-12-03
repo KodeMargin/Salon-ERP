@@ -50,9 +50,21 @@
 | Role | Who | Can do |
 |---|---|---|
 | **Platform Admin** | You (KodeMargin) | Create / pause tenants, impersonate owner for support, view all tenants |
-| **Owner** | Salon owner / manager | Everything inside their salon: settings, services, staff, bookings, customers, dashboard |
-| **Staff** | Stylists | View own schedule, mark own bookings completed / no-show |
+| **Salon team** | Owner, managers, front desk, stylists | What their salon role allows (below) |
 | **Customer** | Salon's clients | Book, cancel, reschedule via public page and email links — **no account** |
+
+**Salon roles & permissions** (same model as AMS.API). Permissions are `resource:action` strings in a global `permissions` catalog (`src/lib/auth/permissions.ts`, checked against the table by `npm run db:check`). Each salon has its own roles; `role_permissions` links them, and every grant or revoke lands in `role_permission_audit` with who did it. Every team member has one role. Enforced twice: `requirePermission("x:y")` on every page, action and route (the `[Authorize(Policy = …)]` equivalent) and Postgres RLS via `has_perm()` (`db/migrations/004_permissions.sql`). Permissions are read live per request, so a change applies on the next click.
+
+| Area | Permissions |
+|---|---|
+| Bookings | `bookings:view` (everyone's), `bookings:create`, `bookings:update` (reschedule, status, notes), `bookings:cancel` |
+| Own bookings | `my-bookings:view`, `my-bookings:update` (mark completed / no-show) — the AMS `portal:*` idea |
+| Customers | `customers:view`, `customers:update`, `customers:delete` (GDPR erasure), `customers:export` |
+| Services / Staff | `services:view`, `services:manage`, `staff:view`, `staff:manage` |
+| Settings / Reports | `settings:view`, `settings:update`, `reports:view` (salon-wide dashboard totals) |
+| Team | `members:view`, `members:invite`, `members:update` (change role), `members:remove`, `roles:view`, `roles:manage` |
+
+Built-in roles per salon (can't be renamed or deleted; their permissions can be edited): **Owner** (everything, can't be edited, only owners grant it, a salon always keeps one), **Manager**, **Receptionist**, **Stylist** (own bookings). Guards: nobody can remove `roles:manage` from their own role, or change their own role unless they are an owner.
 
 ---
 

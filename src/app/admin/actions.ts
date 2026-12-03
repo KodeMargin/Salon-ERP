@@ -7,7 +7,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { auth, requireAdmin, sha256 } from "@/lib/auth/server";
-import { pool } from "@/lib/db";
+import { pool, transaction } from "@/lib/db";
 import { appUrl, invite, send } from "@/lib/email";
 import { firstIssue, optionalEmail } from "@/lib/validation";
 
@@ -33,15 +33,17 @@ export async function createTenant(_: FormState, form: FormData): Promise<FormSt
   const t = input.data;
   const token = randomBytes(32).toString("base64url");
   try {
-    const { rows } = await pool.query(
-      `with t as (insert into tenants (slug, name, timezone, currency) values ($1, $2, $3, $4) returning id)
-       insert into invites (tenant_id, email, role, token_hash, expires_at)
-       select id, $5, 'owner', $6, now() + interval '7 days' from t where $5::text is not null
-       returning id`,
-      [t.slug, t.name, t.timezone, t.currency, t.ownerEmail, sha256(token)],
-    );
+    // Two statements: the insert trigger seeds the salon's roles, and a CTE wouldn't see them.
+    await transaction(async (c) => {
+      const { rows: [{ id }] } = await c.query(
+        "insert into tenants (slug, name, timezone, currency) values ($1, $2, $3, $4) returning id", [t.slug, t.name, t.timezone, t.currency]);
+      if (t.ownerEmail) await c.query(
+        `insert into invites (tenant_id, email, role_id, token_hash, expires_at)
+         select $1, $2, id, $3, now() + interval '7 days' from roles where tenant_id = $1 and is_owner`,
+        [id, t.ownerEmail, sha256(token)]);
+    });
     refresh();
-    if (!rows.length) return { ok: `Created /${t.slug}.` };
+    if (!t.ownerEmail) return { ok: `Created /${t.slug}.` };
   } catch (e) {
     const code = (e as { code?: string }).code;
     if (code === "23505") return { error: "That slug is taken." };
@@ -49,7 +51,7 @@ export async function createTenant(_: FormState, form: FormData): Promise<FormSt
     throw e;
   }
   const link = `${appUrl()}/invite/${token}`;
-  after(() => send({ name: "Aura", email: null }, invite(t.ownerEmail!, t.name, "owner", link)));
+  after(() => send({ name: "Aura", email: null }, invite(t.ownerEmail!, t.name, "Owner", link)));
   return { ok: `Created /${t.slug} and emailed ${t.ownerEmail} an invite. Link (works once, 7 days): ${link}` };
 }
 
@@ -67,7 +69,8 @@ export async function impersonate(tenantId: string): Promise<FormState> {
   await requireAdmin();
   if (!z.uuid().safeParse(tenantId).success) return { error: "Unknown salon." };
   const { rows } = await pool.query(
-    "select user_id from tenant_members where tenant_id = $1 and role = 'owner' order by user_id limit 1", [tenantId]);
+    `select m.user_id from tenant_members m join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
+      where m.tenant_id = $1 and r.is_owner order by m.user_id limit 1`, [tenantId]);
   if (!rows[0]) return { error: "This salon has no owner login yet." };
   const { error } = await admin.impersonateUser({ userId: rows[0].user_id });
   if (error) return { error: error.message ?? "Couldn't log in as the owner." };

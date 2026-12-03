@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { ActionForm, Field } from "@/components/action-form";
+import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDate, WEEK } from "@/lib/format";
-import { addTimeOff, deleteStaff, deleteTimeOff, inviteStaff, saveStaff, saveStaffHours, saveStaffServices } from "../actions";
+import { inviteMember } from "../../team/actions";
+import { addTimeOff, deleteStaff, deleteTimeOff, saveStaff, saveStaffHours, saveStaffServices } from "../actions";
 
 const check = "size-4 accent-primary";
 const timeInput = "h-8 rounded-lg border border-input px-2";
@@ -26,13 +27,14 @@ function formatTimeOff(start: string, end: string) {
 }
 
 export default async function StaffMemberPage({ params }: PageProps<"/app/staff/[id]">) {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can, role: me } = await requirePermission("staff:view");
+  const readOnly = !can("staff:manage"); // a disabled <fieldset> disables every control in it
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
 
   const data = await withUser(user.id, async (c) => {
     const q = (sql: string, args: unknown[] = [tenant.id, id]) => c.query(sql, args).then((r) => r.rows);
-    const [[s], services, hours, businessHours, timeOff, [invite]] = await Promise.all([
+    const [[s], services, hours, businessHours, timeOff, [invite], roles] = await Promise.all([
       q(`select s.*, exists (select 1 from tenant_members m where m.tenant_id = s.tenant_id and m.staff_id = s.id) has_login
            from staff s where s.tenant_id = $1 and s.id = $2`),
       q(`select v.id, v.name, v.category, v.is_active, ss.staff_id is not null assigned
@@ -47,10 +49,12 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
       q(`select to_char(expires_at at time zone $3, 'YYYY-MM-DD') expires from invites
           where tenant_id = $1 and staff_id = $2 and used_at is null and expires_at > now()
           order by expires_at desc limit 1`, [tenant.id, id, tenant.timezone]),
+      q("select id, name, is_owner from roles where tenant_id = $1 order by is_owner desc, name", [tenant.id]),
     ]);
-    return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite };
+    return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles };
   });
   const { s, services, timeOff, invite } = data;
+  const roleOptions = data.roles.filter((r) => me.isOwner || !r.is_owner).map((r) => ({ value: r.id, label: r.name }));
   if (!s) notFound();
   // A new staff member starts from the salon's opening hours.
   const byDay = Map.groupBy(data.hours.length ? data.hours : data.businessHours, (r) => r.weekday);
@@ -70,6 +74,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
         </TabsList>
 
         <TabsContent value="profile" className="grid gap-8 pt-4">
+          <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveStaff.bind(null, s.id)} submit="Save profile">
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
             <Field label="Email" name="email" type="email" defaultValue={s.email ?? ""} />
@@ -83,31 +88,42 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
               Active (bookable, shown on the booking page)
             </label>
           </ActionForm>
+          </fieldset>
 
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Login</h2>
             {s.has_login ? (
-              <p className="text-sm text-muted-foreground">{s.name} has a login and sees their own bookings.</p>
-            ) : (
-              <ActionForm action={inviteStaff.bind(null, s.id)} submit={invite ? "Create a new invite link" : "Invite to log in"}>
+              <p className="text-sm text-muted-foreground">
+                {s.name} has a login and sees their own bookings.{" "}
+                {can("members:update") && <Link href="/app/team" className="underline">Change their role on the Team page.</Link>}
+              </p>
+            ) : can("members:invite") ? (
+              <ActionForm action={inviteMember} submit={invite ? "Create a new invite link" : "Invite to log in"}>
                 <p className="text-sm text-muted-foreground">
                   {invite
                     ? `An invite is open until ${formatDate(invite.expires)}. A new link replaces it.`
-                    : `Give ${s.name} a login to see their own bookings.${s.email ? "" : " Add their email first."}`}
+                    : `Give ${s.name} a login. The role decides what they can see and do.`}
                 </p>
+                <input type="hidden" name="staffId" value={s.id} />
+                <Field label="Email" name="email" type="email" defaultValue={s.email ?? ""} required maxLength={200} />
+                <SelectField label="Role" name="roleId" defaultValue={data.roles.find((r) => r.name === "Stylist")?.id} options={roleOptions} />
               </ActionForm>
+            ) : (
+              <p className="text-sm text-muted-foreground">No login yet. Someone who manages the team can invite {s.name}.</p>
             )}
           </section>
-
+          <fieldset disabled={readOnly} className="contents">
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Delete</h2>
             <ActionForm action={deleteStaff.bind(null, s.id)} submit="Delete staff member">
               <p className="text-sm text-muted-foreground">Removes {s.name} with their hours and time off. Staff with bookings can only be made inactive.</p>
             </ActionForm>
           </section>
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="services" className="pt-4">
+          <fieldset disabled={readOnly} className="contents">
           {services.length ? (
             <ActionForm action={saveStaffServices.bind(null, s.id)} submit="Save services">
               <p className="text-muted-foreground">Services {s.name} can do.</p>
@@ -122,9 +138,11 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           ) : (
             <p className="text-muted-foreground">No services yet. <Link href="/app/services" className="underline">Add services</Link> first.</p>
           )}
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="hours" className="pt-4">
+          <fieldset disabled={readOnly} className="contents">
           {/* ponytail: two ranges per day covers split shifts; a third would be dropped on save. */}
           <ActionForm action={saveStaffHours.bind(null, s.id)} submit="Save hours">
             <p className="text-muted-foreground">
@@ -149,9 +167,11 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
               );
             })}
           </ActionForm>
+          </fieldset>
         </TabsContent>
 
         <TabsContent value="time-off" className="grid gap-6 pt-4">
+          <fieldset disabled={readOnly} className="contents">
           {timeOff.length ? (
             <ul className="grid gap-2">
               {timeOff.map((o) => (
@@ -178,6 +198,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
             </div>
             <Field label="Reason (optional)" name="reason" placeholder="Lunch, leave, appointment…" maxLength={200} />
           </ActionForm>
+          </fieldset>
         </TabsContent>
       </Tabs>
     </div>

@@ -7,9 +7,10 @@ import { withUser } from "@/lib/db";
 import { formatDate, formatPrice, formatTime } from "@/lib/format";
 import { STATUS_LABEL } from "./bookings/panel";
 
-/** FR-50–52. RLS scopes every query, so staff see the same widgets for their own bookings. */
+/** FR-50–52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view. */
 export default async function Dashboard() {
-  const { user, tenant, role } = await getTenantContext();
+  const { user, tenant, can } = await getTenantContext();
+  const all = can("bookings:view");
   const today = localDate(new Date(), tenant.timezone);
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const range = (from: string, to: string) => [tenant.id, from, to, tenant.timezone];
@@ -42,9 +43,9 @@ export default async function Dashboard() {
     <div className="mx-auto grid max-w-3xl gap-6">
       <div className="flex flex-wrap items-center gap-2">
         <h1 className="mr-auto font-heading text-3xl">Today · {formatDate(today)}</h1>
-        <Link href="/app/calendar" className={buttonVariants({ variant: "outline" })}>Calendar</Link>
-        {role === "owner" && <Link href="/app/bookings/new" className={buttonVariants()}>New booking</Link>}
-        {role === "owner" && <Link href={`/${tenant.slug}`} className={buttonVariants({ variant: "ghost" })}>Booking page ↗</Link>}
+        {(all || can("my-bookings:view")) && <Link href="/app/calendar" className={buttonVariants({ variant: "outline" })}>Calendar</Link>}
+        {can("bookings:create") && <Link href="/app/bookings/new" className={buttonVariants()}>New booking</Link>}
+        {all && <Link href={`/${tenant.slug}`} className={buttonVariants({ variant: "ghost" })}>Booking page ↗</Link>}
       </div>
 
       <section className="grid gap-2">
@@ -55,7 +56,7 @@ export default async function Dashboard() {
                 <Link href={`/app/calendar?date=${today}&booking=${b.id}`} className="flex flex-wrap items-center gap-2 rounded-lg border p-2 hover:bg-muted">
                   <span className="w-20 font-medium">{formatTime(b.start_at, tenant.timezone)}</span>
                   <span>{b.customer}</span>
-                  <span className="text-sm text-muted-foreground">{b.service}{role === "owner" && ` · ${b.staff}`}</span>
+                  <span className="text-sm text-muted-foreground">{b.service}{all && ` · ${b.staff}`}</span>
                   {b.status !== "confirmed" && <Badge variant="secondary" className="ml-auto">{STATUS_LABEL[b.status]}</Badge>}
                 </Link>
               </li>
@@ -64,6 +65,7 @@ export default async function Dashboard() {
         )}
       </section>
 
+      {can("reports:view") && <>
       <section className="grid gap-2">
         <h2 className="font-heading text-xl">This week</h2>
         <dl className="grid grid-cols-3 gap-2 text-center">
@@ -83,6 +85,7 @@ export default async function Dashboard() {
           </ol>
         )}
       </section>
+      </>}
     </div>
   );
 }

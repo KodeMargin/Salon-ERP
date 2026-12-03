@@ -1,14 +1,11 @@
 "use server";
 
-import { randomBytes } from "node:crypto";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requireOwner, sha256 } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
-import { appUrl, invite, send } from "@/lib/email";
 import { WEEK } from "@/lib/format";
 import { checkbox, firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
 
@@ -17,7 +14,7 @@ const unknown = { error: "Unknown staff member." };
 const name = z.string().trim().min(1, "Enter the staff member’s name.").max(100);
 
 export async function addStaff(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   const input = z.object({ name, email: optionalEmail }).safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const id = await withUser(user.id, async (c) => {
@@ -40,7 +37,7 @@ const staffSchema = z.object({
 });
 
 export async function saveStaff(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;
   const input = staffSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -56,7 +53,7 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
 }
 
 export async function deleteStaff(id: string): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;
   try {
     // hours, services, time off and invites cascade; a linked login keeps its membership without staff_id
@@ -70,7 +67,7 @@ export async function deleteStaff(id: string): Promise<FormState> {
 
 /** Swap with the neighbour, then renumber 0..n (handles default-0 ties). */
 export async function moveStaff(id: string, dir: "up" | "down") {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query("select id from staff where tenant_id = $1 order by sort_order, name, id", [tenant.id]);
@@ -88,7 +85,7 @@ export async function moveStaff(id: string, dir: "up" | "down") {
 }
 
 export async function saveStaffServices(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;
   const services = z.array(z.uuid()).safeParse(form.getAll("service"));
   if (!services.success) return { error: "Unknown service." };
@@ -108,7 +105,7 @@ const hhmm = /^\d{2}:\d{2}$/;
 
 /** Up to two ranges per working day (e.g. 09:00–13:00 and 14:00–18:00). */
 export async function saveStaffHours(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;
   const rows: [number, string, string][] = [];
   for (const [d, day] of WEEK) {
@@ -148,7 +145,7 @@ const timeOffSchema = z.object({
 
 /** Entered in salon local time; Postgres turns it into UTC with the salon's zone (DST-aware). */
 export async function addTimeOff(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;
   const input = timeOffSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -170,32 +167,8 @@ export async function addTimeOff(id: string, _: FormState, form: FormData): Prom
 }
 
 export async function deleteTimeOff(id: string) {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from staff_time_off where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
-}
-
-/** Replaces any open invite for this staff member and returns a fresh one-time link (valid 7 days). */
-export async function inviteStaff(id: string): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
-  if (!isUuid(id)) return unknown;
-  const token = randomBytes(32).toString("base64url");
-  const email = await withUser(user.id, async (c) => {
-    const { rows } = await c.query("select email from staff where tenant_id = $1 and id = $2", [tenant.id, id]);
-    if (!rows[0]?.email) return null;
-    await c.query("delete from invites where tenant_id = $1 and staff_id = $2 and used_at is null", [tenant.id, id]);
-    await c.query(
-      `insert into invites (tenant_id, email, role, staff_id, token_hash, expires_at)
-       values ($1, $2, 'staff', $3, $4, now() + interval '7 days')`,
-      [tenant.id, rows[0].email, id, sha256(token)],
-    );
-    return rows[0].email as string;
-  });
-  if (!email) return { error: "Add an email address for this staff member first." };
-  refresh();
-  const link = `${appUrl()}/invite/${token}`;
-  after(() => send({ name: tenant.name, email: null }, invite(email, tenant.name, "staff", link)));
-  // The link is shown too, for when the email lands in spam or Resend isn't set up yet.
-  return { ok: `Invite emailed to ${email}. You can also send them this link (works once, expires in 7 days): ${link}` };
 }

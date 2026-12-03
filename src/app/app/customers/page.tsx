@@ -2,14 +2,14 @@ import Link from "next/link";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 
 /** FR-45: list + search on name, email or phone. */
 export default async function CustomersPage({ searchParams }: PageProps<"/app/customers">) {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can } = await requirePermission("customers:view");
   const raw = (await searchParams).q;
   const q = typeof raw === "string" ? raw.trim().slice(0, 100) : "";
   const digits = q.replace(/[^\d+]/g, ""); // phones are E.164: "077 123" searches "77123" (trunk 0 dropped below)
@@ -32,7 +32,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
     <div className="grid gap-4">
       <div className="flex items-center gap-2">
         <h1 className="mr-auto font-heading text-3xl">Customers</h1>
-        <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>
+        {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </div>
       <form className="flex max-w-md gap-2">
         <Input name="q" type="search" placeholder="Name, email or phone" defaultValue={q} aria-label="Search customers" />

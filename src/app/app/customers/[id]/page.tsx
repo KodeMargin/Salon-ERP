@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -13,7 +13,7 @@ import { anonymiseCustomer, saveCustomerNotes } from "../actions";
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure. */
 export default async function CustomerPage({ params }: PageProps<"/app/customers/[id]">) {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can } = await requirePermission("customers:view");
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const { c, bookings } = await withUser(user.id, async (db) => {
@@ -52,12 +52,14 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
       </dl>
 
       {!c.anonymised_at && (
+        <fieldset disabled={!can("customers:update")} className="contents">
         <ActionForm action={saveCustomerNotes.bind(null, c.id)} submit="Save notes">
           <label className="grid gap-2 text-sm font-medium">
             Notes (allergies, preferences…)
             <Textarea name="notes" rows={3} maxLength={2000} defaultValue={c.notes ?? ""} className="font-normal" />
           </label>
         </ActionForm>
+        </fieldset>
       )}
 
       <section className="grid gap-2">
@@ -76,7 +78,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
         </ul>
       </section>
 
-      {!c.anonymised_at && (
+      {!c.anonymised_at && can("customers:delete") && (
         <section className="grid gap-2 rounded-lg border border-destructive/40 p-4">
           <h2 className="font-heading text-xl">Delete personal data</h2>
           <ActionForm action={anonymiseCustomer.bind(null, c.id)} submit="Delete personal data">

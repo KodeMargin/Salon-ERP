@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { localToUtc } from "@/lib/availability";
 import { candidatesAt, findOrCreateCustomer, insertBooking, loadAvailability, newManageToken, notify, type Rules } from "@/lib/booking";
-import { getTenantContext, requireOwner } from "@/lib/auth/server";
+import { getTenantContext, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
@@ -43,23 +43,27 @@ const when = z.object({
   override: checkbox,
 });
 
-/** FR-41: owner sets any status; staff mark their own bookings done / no-show (RLS limits them to their own rows). */
+/**
+ * FR-41. Cancelling or un-cancelling needs bookings:cancel. Any other status change needs bookings:update,
+ * or my-bookings:update for a booking on your own staff profile.
+ */
 export async function setStatus(id: string, status: "confirmed" | "completed" | "no_show" | "cancelled"): Promise<FormState> {
-  const { user, tenant, role } = await getTenantContext();
+  const { user, tenant, can, staffId } = await getTenantContext();
   // Bound args come from the client: check them like form fields.
   if (!isUuid(id) || !["confirmed", "completed", "no_show", "cancelled"].includes(status)) return { error: "Unknown booking." };
-  if (role !== "owner" && status === "cancelled") return { error: "Ask the salon owner to cancel bookings." };
+  if (status === "cancelled" && !can("bookings:cancel")) return { error: "You don’t have permission to cancel bookings." };
   let notifyCustomer = false;
   try {
-    // Staff can't touch a cancelled booking (cancelling and un-cancelling are the owner's); RLS limits them to their own.
+    // $6 is null without my-bookings:update, and staff_id = null is never true. RLS limits what's visible on top.
     const { rows } = await withUser(user.id, (c) => c.query(
       `with old as (select status from bookings where tenant_id = $1 and id = $2)
        update bookings set status = $3, cancelled_at = case when $3 = 'cancelled' then now() end
-        where tenant_id = $1 and id = $2 and ($4 or status <> 'cancelled')
+        where tenant_id = $1 and id = $2
+          and case when $3 = 'cancelled' or status = 'cancelled' then $4 else $5 or staff_id = $6::uuid end
         returning start_at > now() future, (select status from old) was`,
-      [tenant.id, id, status, role === "owner"],
+      [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null],
     ));
-    if (!rows.length) return { error: role === "owner" ? "Unknown booking." : "Only the salon owner can change a cancelled booking." };
+    if (!rows.length) return { error: "You can’t change this booking’s status." };
     notifyCustomer = status === "cancelled" && rows[0].was === "confirmed" && rows[0].future;
   } catch (e) {
     if (conflict(e)) return { error: "That time has been booked since. Move this booking instead." };
@@ -72,7 +76,7 @@ export async function setStatus(id: string, status: "confirmed" | "completed" | 
 
 /** FR-43 */
 export async function saveNote(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("bookings:update");
   if (!isUuid(id)) return { error: "Unknown booking." };
   const note = optional(1000).safeParse(form.get("note") ?? "");
   if (!note.success) return { error: "Notes can be at most 1000 characters." };
@@ -81,9 +85,9 @@ export async function saveNote(id: string, _: FormState, form: FormData): Promis
   return { ok: "Note saved." };
 }
 
-/** FR-40: owner moves a booking (time and/or staff); the customer gets the new time and a new manage link. */
+/** FR-40 (bookings:update): the salon moves a booking (time and/or staff); the customer gets the new time and a new manage link. */
 export async function moveBooking(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("bookings:update");
   if (!isUuid(id)) return { error: "Unknown booking." };
   const input = when.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -128,7 +132,7 @@ const manual = when.extend({
 
 /** FR-39: walk-in / phone booking. Warns when the staff member isn't free; the DB still refuses a real overlap. */
 export async function createManualBooking(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("bookings:create");
   const input = manual.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const m = input.data;

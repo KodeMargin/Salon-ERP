@@ -4,14 +4,14 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { optional } from "@/lib/validation";
 
 const unknown = { error: "Unknown customer." };
 
 export async function saveCustomerNotes(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const notes = optional(2000).safeParse(form.get("notes") ?? "");
   if (!notes.success) return { error: "Notes can be at most 2000 characters." };
@@ -25,7 +25,7 @@ export async function saveCustomerNotes(id: string, _: FormState, form: FormData
  * personal field cleared, plus the free-text notes on their bookings and their manage links. Visit history stays as numbers.
  */
 export async function anonymiseCustomer(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("customers:delete");
   if (!z.uuid().safeParse(id).success) return unknown;
   if (form.get("confirm") !== "yes") return { error: "Tick the box to confirm. This can't be undone." };
   await withUser(user.id, async (c) => {
