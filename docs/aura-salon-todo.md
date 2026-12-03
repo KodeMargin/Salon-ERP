@@ -80,12 +80,15 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Run on production: `neon snapshots create --branch production --name pre-001` → `npm run db:migrate:prod`. `db:check` passes on production too.
 
 ### Day 3 — Auth & tenant context
-- [ ] `/login`, `/reset-password` pages using the Neon Auth client (email + password).
-- [ ] Neon Auth config: enable email & password, set trusted domains (localhost + prod domain), set the email provider (Resend SMTP).
-- [ ] `/invite/[token]`: verify the hashed token → sign up or sign in → insert `tenant_members (role='staff', staff_id)` → mark the invite used.
-- [ ] `/app` layout: require a session, load the membership (tenant + role + staff_id), redirect to login otherwise. If the user belongs to more than one tenant, use the first (a switcher can come later).
-- [ ] `getTenantContext()` server helper (wrap it in React `cache`) that returns `{ user, tenant, role, staffId }`.
-- [ ] Route guards: owner-only pages, plus `/admin` limited to `user.role === 'admin'`.
+- [x] `/login`, `/reset-password` pages: server actions calling `auth.signIn.email` / `requestPasswordReset` / `resetPassword` (no Better Auth UI). Shared `ActionForm` in `src/components/action-form.tsx`.
+- [ ] Neon Auth config:
+  - [x] email & password on (both branches), localhost allowed, `https://salon-erp-nine.vercel.app` trusted on production
+  - [ ] email provider → Resend SMTP (`smtp.resend.com:465`, user `resend`, password = API key) once `kodemargin.com` is verified (Day 10). Until then reset emails come from Neon's shared sender.
+- [x] `/invite/[token]`: hashed-token lookup → sign up (or sign in if the account exists) → one statement marks the invite used and upserts `tenant_members` (an existing owner stays owner) → `/app`. Works for owner invites too.
+- [x] `/app` layout: session read inside `<Suspense>` (Cache Components), first membership wins (`ponytail:` note).
+- [x] `getTenantContext()` in `src/lib/auth/server.ts` (React `cache`, reads membership through `withUser`) → `{ user, tenant, role, staffId }`. No membership → `/login?error=no-salon`.
+- [x] Route guards: `src/proxy.ts` (matcher `/app`, `/admin`) redirects signed-out users; `requireOwner()` / `requireAdmin()` (404 for non-admins) do the real check.
+- Gotchas: server-side auth errors are normalised (`invalid_credentials`; "user exists" becomes `validation_failed`/422, so match the message). Pages that read the DB before any request API need `await connection()` or Cache Components tries to prerender them.
 
 ### Day 4 — Settings (FR-12–15, FR-16 S)
 - [ ] `/app/settings` tabs: profile (name, logo, colour, address, phone, Instagram, about), timezone (IANA select from `Intl.supportedValuesOf('timeZone')`), currency (`Intl.supportedValuesOf('currency')`).
