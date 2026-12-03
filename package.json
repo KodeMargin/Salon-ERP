@@ -11,6 +11,8 @@
     "test": "node --test \"src/**/*.test.*\"",
     "db:migrate": "node --env-file-if-exists=.env.local db/migrate.mjs",
     "db:migrate:prod": "node --env-file=.env.prod db/migrate.mjs",
+    "db:check": "node --env-file-if-exists=.env.local db/check-rls.mjs",
+    "create-tenant": "node --env-file-if-exists=.env.local scripts/create-tenant.ts",
     "smoke": "node --env-file-if-exists=.env.local scripts/smoke.mjs"
   },
   "dependencies": {

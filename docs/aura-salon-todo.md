@@ -60,23 +60,24 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [ ] Set up a Neon branch for preview deployments (one branch per preview).
 
 ### Day 2 — Schema, RLS, migrations
-- [ ] Turn `db/migrate.mjs` into a numbered-migrations runner (`schema_migrations` table, one transaction per file).
-- [ ] `001_schema.sql`: the §5 schema with these changes:
-  - [ ] `references auth.users(id)` → `references neon_auth."user"(id) on delete cascade` (uuid)
-  - [ ] drop `platform_admins`
-  - [ ] composite tenant FKs (see §1)
-  - [ ] `invites` table
-  - [ ] `customers (tenant_id, phone)` partial unique index
-  - [ ] slug check that also rejects reserved words
-  - [ ] keep the `no_overlap` exclusion constraint exactly as written
-- [ ] `002_rls.sql`:
-  - [ ] `create role app_user nologin;` grant it select/insert/update/delete on public tables; grant `app_user` to the owner role
-  - [ ] `is_member(t)` / `is_owner(t)` / `my_staff_id(t)` use `current_setting('app.user_id', true)::uuid`
-  - [ ] `enable row level security` + policies on **every** business table (read: member, write: owner, bookings: owner all + staff select own + staff update status on own)
-- [ ] `src/lib/db.ts`: add `withUser(userId, fn)`. It opens a transaction, then runs `SET LOCAL ROLE app_user`, then `select set_config('app.user_id', $1, true)`, runs `fn(client)`, and commits. Every `/app` query goes through it.
-- [ ] Public pages and cron use `pool` directly (bypasses RLS), and **always** filter with `where tenant_id = $1`.
-- [ ] Skeleton for `scripts/create-tenant.ts` (reads JSON, inserts the tenant, nothing else yet).
-- [ ] Check: run a query as user A against tenant B → 0 rows.
+- [x] Turn `db/migrate.mjs` into a numbered-migrations runner (`schema_migrations` table, one transaction per file). `db/schema.sql` removed.
+- [x] `001_schema.sql`: the §5 schema with these changes:
+  - [x] `references auth.users(id)` → `references neon_auth."user"(id) on delete cascade` (uuid)
+  - [x] drop `platform_admins`
+  - [x] composite tenant FKs (see §1). `tenant_members.staff_id` uses `on delete set null (staff_id)` so the PK's `tenant_id` survives.
+  - [x] `invites` table (with `role`, so the Day 14 owner invite fits too)
+  - [x] `customers (tenant_id, phone)` partial unique index + E.164 check on `tenants.phone` / `customers.phone`
+  - [x] slug check that also rejects reserved words
+  - [x] keep the `no_overlap` exclusion constraint exactly as written
+- [x] `002_rls.sql`:
+  - [x] `create role app_user nologin;` grant it select/insert/update/delete on the business tables (explicit list, no default privileges, so a new table fails closed); grant `app_user` to the owner role
+  - [x] `is_member(t)` / `is_owner(t)` / `my_staff_id(t)` use `current_app_user()` = `nullif(current_setting('app.user_id', true), '')::uuid` (the setting reverts to `''`, not null, after a transaction)
+  - [x] `enable row level security` + policies on **every** business table (read: member, write: owner, bookings: owner all + staff select own + staff update own). `invites`: owner only. `tenants`: no insert/delete for `app_user` (admin path only). Staff update isn't limited to the `status` column (app-only, see the `ponytail:` note).
+- [x] `src/lib/db.ts`: add `withUser(userId, fn)`. One transaction; `set_config('role', 'app_user', true)` + `set_config('app.user_id', $1, true)` in a single query; runs `fn(client)`; commits. Every `/app` query goes through it. Checked over the pooled connection: settings are gone after commit.
+- [x] Public pages and cron use `pool` directly (bypasses RLS), and **always** filter with `where tenant_id = $1`. (Comment on `pool` in `db.ts`.)
+- [x] Skeleton for `scripts/create-tenant.ts` (reads JSON, zod-validates, normalises phone to E.164, inserts the tenant). `npm run create-tenant -- file.json`. Reserved slugs are rejected by the DB check.
+- [x] Check: `npm run db:check` (`db/check-rls.mjs`, rolled back, leaves no data): A sees 0 rows of B, can't write to B, staff sees/updates only own bookings, non-member sees nothing, cross-tenant FK / overlap / reserved slug / non-E.164 phone all rejected. Passes on `dev`.
+- [ ] Run on production: `neon snapshots create --branch production --name pre-001` → `npm run db:migrate:prod`.
 
 ### Day 3 — Auth & tenant context
 - [ ] `/login`, `/reset-password` pages using the Neon Auth client (email + password).

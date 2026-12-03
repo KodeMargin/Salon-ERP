@@ -26,16 +26,18 @@ neon psql dev -- -c "select count(*) from tenants"
 
 ## 3. Aluth migration ekak add karanna *(Day 2 idan)*
 
-Day 2 eke `db/migrate.mjs` eka numbered migrations runner ekak karanawa. Ita passe:
+`db/migrate.mjs` eka `db/migrations/` eke run nokarapu files, number piliwelata, ekin eka transaction ekaka run karanawa (`schema_migrations` table eke record wenawa).
 
 ```bash
 # 1. aluth file ekak hadanna (number eka ilaga eka)
 touch db/migrations/003_add_closures.sql
 # 2. SQL eka liyanna, ita passe dev eke run karanna
 npm run db:migrate
+# 3. tenant isolation check eka (data ithuru karanne nehe)
+npm run db:check
 ```
 
-Dan `npm run db:migrate` run karanne `db/schema.sql` eka witharai.
+Aluth table ekak hadanawa nam: `grant ... to app_user` + `enable row level security` + policies ekama migration eke danna. Nathnam `/app` eken "permission denied" enawa.
 
 ## 4. Dev saha prod schema wenas monawada?
 
