@@ -11,7 +11,12 @@ async function Shell({ children }: { children: React.ReactNode }) {
     <>
       <header className="flex items-center gap-4 border-b px-4 py-3">
         <Link href="/app" className="font-heading text-2xl font-semibold">{tenant.name}</Link>
-        {role === "owner" && <Link href="/app/settings" className="text-sm underline-offset-4 hover:underline">Settings</Link>}
+        {role === "owner" && (
+          <>
+            <Link href="/app/services" className="text-sm underline-offset-4 hover:underline">Services</Link>
+            <Link href="/app/settings" className="text-sm underline-offset-4 hover:underline">Settings</Link>
+          </>
+        )}
         <span className="ml-auto text-sm text-muted-foreground">{user.name} · {role}</span>
         <form action={signOut}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>
       </header>

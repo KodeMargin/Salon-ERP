@@ -1,0 +1,17 @@
+// ponytail: fixed "en" locale; add tenants.locale if a salon wants local number formats.
+const priceFormats = new Map<string, Intl.NumberFormat>();
+
+/** 25 → "$25", 12.5 → "$12.50", from → "from $25" (NFR-10: always the salon's currency). */
+export function formatPrice(amount: number | string, currency: string, from = false) {
+  const code = currency.trim(); // tenants.currency is char(3)
+  let f = priceFormats.get(code);
+  if (!f) priceFormats.set(code, (f = new Intl.NumberFormat("en", { style: "currency", currency: code, trailingZeroDisplay: "stripIfInteger" })));
+  const s = f.format(Number(amount)); // pg returns numeric as a string
+  return from ? `from ${s}` : s;
+}
+
+/** 45 → "45 min", 90 → "1 h 30 min", 120 → "2 h". */
+export function formatDuration(min: number) {
+  const h = Math.floor(min / 60), m = min % 60;
+  return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(" ");
+}

@@ -1,0 +1,112 @@
+import { ActionForm, Field } from "@/components/action-form";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { requireOwner } from "@/lib/auth/server";
+import { withUser } from "@/lib/db";
+import { formatDuration, formatPrice } from "@/lib/format";
+import { deleteService, moveService, saveService } from "./actions";
+
+type Service = {
+  id: string; name: string; category: string | null; description: string | null;
+  duration_min: number; price: string; price_from: boolean; is_active: boolean;
+};
+
+const check = "size-4 accent-primary";
+
+/** Same fields for "add" and "edit"; `p` prefixes ids so many forms can share the page. */
+function ServiceFields({ s, p }: { s?: Service; p: string }) {
+  return (
+    <>
+      {s && <input type="hidden" name="id" value={s.id} />}
+      <Field label="Name" id={`${p}-name`} name="name" defaultValue={s?.name} required maxLength={100} />
+      <Field label="Category" id={`${p}-category`} name="category" list="categories" placeholder="Hair, Nails, Skin…" defaultValue={s?.category ?? ""} maxLength={50} />
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Duration (minutes)" id={`${p}-duration`} name="duration" type="number" min={5} max={720} step={5} defaultValue={s?.duration_min ?? 30} required />
+        <Field label="Price" id={`${p}-price`} name="price" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={s?.price ?? ""} required />
+      </div>
+      <label className="grid gap-2 text-sm font-medium">
+        Description (optional)
+        <Textarea name="description" rows={2} maxLength={1000} defaultValue={s?.description ?? ""} className="font-normal" />
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="priceFrom" defaultChecked={s?.price_from} className={check} />
+        Price varies (shows “from” before the price)
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" name="isActive" defaultChecked={s?.is_active ?? true} className={check} />
+        Bookable (shown on the booking page)
+      </label>
+    </>
+  );
+}
+
+export default async function ServicesPage() {
+  const { user, tenant } = await requireOwner();
+  const services = await withUser(user.id, async (c) => {
+    // ponytail: categories sort alphabetically; add a category order if salons ask for one.
+    const { rows } = await c.query<Service>(
+      `select id, name, category, description, duration_min, price, price_from, is_active
+         from services where tenant_id = $1 order by category nulls last, sort_order, name, id`,
+      [tenant.id],
+    );
+    return rows;
+  });
+  const groups = Map.groupBy(services, (s) => s.category);
+
+  return (
+    <div className="mx-auto grid max-w-2xl gap-6">
+      <h1 className="font-heading text-3xl">Services</h1>
+      <datalist id="categories">
+        {[...groups.keys()].filter(Boolean).map((c) => <option key={c} value={c!} />)}
+      </datalist>
+
+      {services.length === 0 && <p className="text-muted-foreground">No services yet. Add the first one below.</p>}
+
+      {[...groups].map(([category, list]) => (
+        <section key={category ?? ""} className="grid gap-2">
+          <h2 className="font-heading text-xl">{category ?? "No category"}</h2>
+          <ul className="grid gap-2">
+            {list.map((s, i) => (
+              <li key={s.id} className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-lg border p-3">
+                <details>
+                  <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="font-medium">{s.name}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {formatDuration(s.duration_min)} · {formatPrice(s.price, tenant.currency, s.price_from)}
+                    </span>
+                    {!s.is_active && <Badge variant="secondary">Hidden</Badge>}
+                  </summary>
+                  <div className="grid gap-4 pt-4">
+                    <ActionForm action={saveService} submit="Save service">
+                      <ServiceFields s={s} p={s.id} />
+                    </ActionForm>
+                    <ActionForm action={deleteService.bind(null, s.id)} submit="Delete service">
+                      <span className="sr-only">Delete {s.name}</span>
+                    </ActionForm>
+                  </div>
+                </details>
+                <div className="flex gap-1">
+                  <form action={moveService.bind(null, s.id, "up")}>
+                    <Button type="submit" variant="ghost" size="sm" disabled={i === 0} aria-label={`Move ${s.name} up`}>↑</Button>
+                  </form>
+                  <form action={moveService.bind(null, s.id, "down")}>
+                    <Button type="submit" variant="ghost" size="sm" disabled={i === list.length - 1} aria-label={`Move ${s.name} down`}>↓</Button>
+                  </form>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+
+      <section className="grid gap-4 rounded-lg border p-4">
+        <h2 className="font-heading text-xl">Add a service</h2>
+        {/* key: remount (clear the fields) once the new service is in the list */}
+        <ActionForm key={services.length} action={saveService} submit="Add service">
+          <ServiceFields p="new" />
+        </ActionForm>
+      </section>
+    </div>
+  );
+}

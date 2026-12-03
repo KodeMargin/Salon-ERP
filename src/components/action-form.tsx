@@ -45,7 +45,7 @@ export function ActionForm({
 export function Field({ label, ...props }: { label: string } & React.ComponentProps<"input"> & { name: string }) {
   return (
     <div className="grid gap-2">
-      <Label htmlFor={props.name}>{label}</Label>
+      <Label htmlFor={props.id ?? props.name}>{label}</Label>
       <Input id={props.name} {...props} />
     </div>
   );

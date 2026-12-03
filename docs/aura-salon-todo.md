@@ -101,9 +101,11 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - Checked: SQL run on `dev` as `app_user` with throwaway fixtures (rolled back), staff can't update `tenants`, `next build` passes. **Not yet clicked through in a browser**: dev has no tenant yet (the Day 14 create-tenant script creates one).
 
 ### Day 5 — Services (FR-18–20)
-- [ ] `/app/services` CRUD: name, category, duration, price, description, active, `price_from` (S).
-- [ ] Sort order (up/down buttons, not drag) and grouping by category.
-- [ ] Format prices with `Intl.NumberFormat(locale, { style: 'currency', currency })` (NFR-10). Put it in one helper.
+- [x] `/app/services` CRUD (owner only, "Services" link in the header): name, category (free text + `<datalist>` of existing ones), duration (5–720 min), price (string → `numeric`, max 2 decimals), description, bookable, `price_from` (S). Each row is a native `<details>` with its edit form; add form at the bottom.
+- [x] Delete is refused with a friendly message when the service has bookings (`23503`, FK has no cascade): untick "Bookable" instead.
+- [x] Sort order: ↑/↓ buttons swap with the neighbour **within the category**, then renumber that category 0..n (handles the default-0 ties). Categories sort alphabetically, uncategorised last (`ponytail:` note).
+- [x] `formatPrice(amount, currency, from)` / `formatDuration(min)` in `src/lib/format.ts` (fixed `en` locale, `stripIfInteger`: `$25`, `from $12.50`, `LKR 1,500`). Reuse on the public page (Day 8).
+- Checked: insert / move / delete SQL run on `dev` as `app_user` (rolled back): sort numbering, staff can read but not write, delete with a booking → `23503`. `next build` passes. **Not yet clicked through in a browser** (dev still has no tenant).
 
 ### Day 6 — Staff (FR-22–25)
 - [ ] `/app/staff` list + `/app/staff/[id]`: name, photo, bio, email, active, sort.
