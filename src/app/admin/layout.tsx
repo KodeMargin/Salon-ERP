@@ -1,27 +1,38 @@
+import { Plus } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/shell/app-shell";
+import { ADMIN_NAV } from "@/components/shell/nav";
+import { UserMenu } from "@/components/shell/user-menu";
+import { buttonVariants } from "@/components/ui/button";
 import { requireAdmin } from "@/lib/auth/server";
 import { signOut } from "@/app/login/actions";
 
 async function Guard({ children }: { children: React.ReactNode }) {
-  const admin = await requireAdmin();
+  const [admin, jar] = await Promise.all([requireAdmin(), cookies()]);
   return (
-    <>
-      <header className="flex items-center gap-4 border-b px-4 py-3">
-        <Link href="/admin/tenants" className="font-heading text-2xl font-semibold">Aura admin</Link>
-        <span className="ml-auto text-sm text-muted-foreground">{admin.email}</span>
-        <form action={signOut}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>
-      </header>
+    <AppShell
+      nav="admin"
+      hrefs={ADMIN_NAV.map((i) => i.href)}
+      brand={{ title: "Aura", subtitle: "Platform admin", href: "/admin" }}
+      greeting={`Hi ${admin.name?.split(" ")[0] || "there"}!`}
+      search={{ action: "/admin/tenants", placeholder: "Search salons…" }}
+      collapsed={jar.get("sidebar")?.value === "collapsed"}
+      dark={jar.get("theme")?.value === "dark"}
+      actions={<Link href="/admin/tenants/new" className={buttonVariants({ className: "h-10 px-5 shadow-md shadow-primary/25" })}><Plus /> <span className="max-sm:sr-only">New salon</span></Link>}
+      userMenu={<UserMenu name={admin.name} email={admin.email} detail="Platform admin" signOut={signOut} />}
+    >
       {children}
-    </>
+    </AppShell>
   );
 }
 
-export default function AdminLayout({ children }: LayoutProps<"/admin">) {
+export default function AdminLayout({ children, modal }: LayoutProps<"/admin">) {
   return (
-    <Suspense>
+    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
       <Guard>{children}</Guard>
+      {modal}
     </Suspense>
   );
 }

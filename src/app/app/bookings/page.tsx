@@ -1,16 +1,17 @@
 import Link from "next/link";
+import { PageHeader, Panel, Segmented } from "@/components/page-header";
 import { z } from "zod";
 import { SelectField } from "@/components/action-form";
-import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { BookingPanel, STATUS_LABEL } from "./panel";
+import { StatusPill } from "./status";
 
-const dateInput = "h-8 rounded-lg border border-input bg-transparent px-2";
+const dateInput = "h-9 rounded-lg border border-input bg-card px-3";
 
 /** FR-38: list with date range, staff and status filters, all in the URL. */
 export default async function BookingsPage({ searchParams }: PageProps<"/app/bookings">) {
@@ -44,11 +45,13 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
   const href = (p: Record<string, string>) => `/app/bookings?${new URLSearchParams({ ...query, ...p })}`;
 
   return (
-    <div className="grid gap-4">
-      <div className="flex items-center gap-2">
-        <h1 className="mr-auto font-heading text-3xl">Bookings</h1>
-        {can("bookings:create") && <Link href="/app/bookings/new" className={buttonVariants()}>New booking</Link>}
-      </div>
+    <Panel className="grid gap-4">
+      <PageHeader title="Bookings">
+        <Segmented label="Mode" options={[
+          { href: "/app/bookings", label: "List mode", active: true },
+          { href: "/app/calendar", label: "Calendar mode", active: false },
+        ]} />
+      </PageHeader>
       <form className="flex flex-wrap items-end gap-2 text-sm">
         <label className="grid gap-1">From <input type="date" name="from" defaultValue={from} className={dateInput} /></label>
         <label className="grid gap-1">To <input type="date" name="to" defaultValue={to} className={dateInput} /></label>
@@ -71,7 +74,7 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
                 <TableCell>{b.customer}</TableCell>
                 <TableCell>{b.service}</TableCell>
                 <TableCell>{b.staff}</TableCell>
-                <TableCell><Badge variant={b.status === "confirmed" ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge></TableCell>
+                <TableCell><StatusPill status={b.status} /></TableCell>
                 <TableCell className="text-right">{formatPrice(b.price, tenant.currency, b.price_from)}</TableCell>
               </TableRow>
             ))}
@@ -81,6 +84,6 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
       {rows.length === 500 && <p className="text-sm text-muted-foreground">Showing the first 500. Narrow the dates to see the rest.</p>}
 
       {bookingId && <BookingPanel id={bookingId} ctx={ctx} closeHref={`/app/bookings?${new URLSearchParams(query)}`} />}
-    </div>
+    </Panel>
   );
 }

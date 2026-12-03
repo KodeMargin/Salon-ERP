@@ -1,6 +1,6 @@
 import { createNeonAuth } from "@neon/auth/next/server";
 import { createHash } from "node:crypto";
-import { notFound, redirect } from "next/navigation";
+import { forbidden, notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { withUser } from "@/lib/db";
@@ -71,12 +71,12 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
 });
 
 /**
- * The [Authorize(Policy = "x:y")] of every /app page, action and route: passes with any one of `perms`.
+ * The [Authorize(Policy = "x:y")] of every /app page, action and route: passes with any one of `perms`, else 403.
  * RLS (db/migrations/004_permissions.sql) enforces the same permissions on the data.
  */
 export async function requirePermission(...perms: [Permission, ...Permission[]]) {
   const ctx = await getTenantContext();
-  if (!perms.some(ctx.can)) redirect("/app");
+  if (!perms.some(ctx.can)) forbidden();
   return ctx;
 }
 

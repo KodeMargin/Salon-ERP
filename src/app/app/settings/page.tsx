@@ -1,4 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
+import { PageHeader, Panel } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -37,8 +38,8 @@ export default async function SettingsPage() {
   const tzOptions = [...new Set([t.timezone, ...Intl.supportedValuesOf("timeZone")])].sort().map((z) => ({ value: z, label: z.replaceAll("_", " ") }));
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
-      <h1 className="font-heading text-3xl">Settings</h1>
+    <Panel className="grid max-w-2xl gap-6">
+      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules and closures." />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -127,6 +128,6 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
       </Tabs>
-    </div>
+    </Panel>
   );
 }

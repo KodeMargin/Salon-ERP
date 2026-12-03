@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader, Panel } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
@@ -60,11 +61,8 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
   const byDay = Map.groupBy(data.hours.length ? data.hours : data.businessHours, (r) => r.weekday);
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
-      <div>
-        <Link href="/app/staff" className="text-sm text-muted-foreground hover:underline">← Staff</Link>
-        <h1 className="font-heading text-3xl">{s.name}</h1>
-      </div>
+    <Panel className="grid max-w-2xl gap-6">
+      <PageHeader title={s.name} back={{ href: "/app/staff", label: "Staff" }} />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -201,6 +199,6 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           </fieldset>
         </TabsContent>
       </Tabs>
-    </div>
+    </Panel>
   );
 }

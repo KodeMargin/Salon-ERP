@@ -448,12 +448,30 @@ The hardest part of the MVP. Implement as a pure, unit-tested TypeScript functio
 | `/app/customers`, `/app/customers/{id}` | Customer list & profile |
 | `/app/services` | Service CRUD |
 | `/app/staff`, `/app/staff/{id}` | Staff CRUD, hours, time off, services |
+| `/app/team` | People, invites, roles and their permissions |
 | `/app/settings` | Profile, hours, booking rules, closures |
 
+Shell: sidebar (collapses to icons, drawer on mobile) + header (New booking, user menu). Sidebar items come from `APP_NAV` in `src/components/shell/nav.ts`, each shown when the user holds any of its permissions; pages still call `requirePermission()` (403 page otherwise) and RLS guards the data.
+
 ### Platform Admin (`/admin`)
+Login sends `role = 'admin'` users here. Same shell, `ADMIN_NAV`.
+
 | Route | Screen |
 |---|---|
-| `/admin/tenants` | List, create, pause, impersonate |
+| `/admin` | Overview: salons by status, new salons, bookings made, newest salons |
+| `/admin/tenants` | List with search and status filter |
+| `/admin/tenants/new` | Create salon, optionally invite its owner |
+| `/admin/tenants/{id}` | Profile, counts, subscription status, billing (fees, trial end, paid until, payments), people and invites, invite owner, open as owner (impersonate) |
+| `/admin/billing` | MRR, collected this month, overdue and trials ending; salon billing sorted by urgency; payment ledger; record payment |
+| `/admin/reports` | Last 30 days mix; 12-month bookings, new salons and payments; busiest salons |
+| `/admin/calendar` | Month grid of salons joining, trials ending, renewals due, payments; next 30 days list |
+| `/admin/users` | Every login, filter by salon member / admin / no salon / banned; detail page: reset password, sign out everywhere, ban, make admin |
+| `/admin/admins` | Platform admins; add (promote or invite) and remove (never yourself or the last one) |
+| `/admin/roles` | Default Manager / Receptionist / Stylist permissions for new salons (`role_templates`) |
+| `/admin/audit` | Admin actions (`admin_audit`) and salon role changes |
+| `/admin/settings` | Platform name, support email, billing currency, new-salon defaults (fees, trial days, time zone, currency) |
+
+Billing is manual: a subscription payment extends `paid_until` by its months and moves a trial or paused salon to active. Every admin write is logged to `admin_audit`. The platform tables (migration 005) are not granted to `app_user`.
 
 ---
 

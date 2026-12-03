@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader, Panel } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -29,11 +30,10 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
   });
 
   return (
-    <div className="grid gap-4">
-      <div className="flex items-center gap-2">
-        <h1 className="mr-auto font-heading text-3xl">Customers</h1>
+    <Panel className="grid gap-4">
+      <PageHeader title="Customers">
         {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
-      </div>
+      </PageHeader>
       <form className="flex max-w-md gap-2">
         <Input name="q" type="search" placeholder="Name, email or phone" defaultValue={q} aria-label="Search customers" />
         <Button type="submit" variant="outline">Search</Button>
@@ -58,6 +58,6 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
         </Table>
       )}
       {rows.length === 200 && <p className="text-sm text-muted-foreground">Showing the first 200. Search to narrow it down.</p>}
-    </div>
+    </Panel>
   );
 }

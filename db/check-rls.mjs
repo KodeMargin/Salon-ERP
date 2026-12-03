@@ -108,6 +108,8 @@ try {
   await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
   assert.equal((await c.query("update tenants set name = 'x' where id = $1", [A])).rowCount, 0);
   ok("receptionist can't write services or settings");
+  for (const t of ["platform_settings", "platform_payments", "role_templates", "admin_audit"]) await fails("42501", `select 1 from ${t}`);
+  ok("salon logins can't read platform tables");
 
   await asOwner();
   await as(teamUser);

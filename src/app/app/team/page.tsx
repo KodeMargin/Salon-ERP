@@ -1,4 +1,5 @@
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { PageHeader, Panel } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
@@ -64,8 +65,8 @@ export default async function TeamPage() {
   const defaultRole = roles.find((r) => r.name === "Stylist")?.id ?? roleOptions.at(-1)?.value;
 
   return (
-    <div className="mx-auto grid max-w-3xl gap-8">
-      <h1 className="font-heading text-3xl">Team</h1>
+    <Panel className="grid max-w-3xl gap-8">
+      <PageHeader title="Team" description="People who can sign in to this salon, and what their roles allow." />
 
       {can("members:view") && (
         <section className="grid gap-3">
@@ -177,6 +178,6 @@ export default async function TeamPage() {
           )}
         </section>
       )}
-    </div>
+    </Panel>
   );
 }

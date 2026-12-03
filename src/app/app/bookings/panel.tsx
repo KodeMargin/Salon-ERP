@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { TenantContext } from "@/lib/auth/server";
@@ -9,7 +8,9 @@ import { withUser } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
 import { moveBooking, saveNote, setStatus } from "./actions";
 
-export const STATUS_LABEL: Record<string, string> = { confirmed: "Confirmed", completed: "Completed", no_show: "No-show", cancelled: "Cancelled" };
+import { StatusPill } from "./status";
+
+export { STATUS_LABEL } from "./status";
 
 /** Booking detail drawer (FR-37/41): plain server-rendered aside, opened by ?booking=id, closed by a link. */
 export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: TenantContext; closeHref: string }) {
@@ -34,9 +35,9 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
   const canStatus = can("bookings:update") || (can("my-bookings:update") && b?.staff_id === staffId);
 
   return (
-    <aside className="fixed inset-y-0 right-0 z-20 grid w-full max-w-md content-start gap-4 overflow-y-auto border-l bg-background p-4 shadow-xl">
+    <aside className="fixed inset-y-2 right-2 z-40 grid w-[calc(100%-1rem)] max-w-md content-start gap-4 overflow-y-auto rounded-3xl bg-card p-5 shadow-2xl ring-1 ring-foreground/5">
       <div className="flex items-center justify-between">
-        <h2 className="font-heading text-2xl">Booking</h2>
+        <h2 className="font-heading text-xl font-semibold text-primary">Booking details</h2>
         <Link href={closeHref} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })} aria-label="Close">✕</Link>
       </div>
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
@@ -44,7 +45,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
           <section className="grid gap-1">
             <p className="flex items-center gap-2 text-lg font-medium">
               {can("customers:view") ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
-              <Badge variant={b.status === "confirmed" ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>
+              <StatusPill status={b.status} />
             </p>
             {b.phone && <a href={`tel:${b.phone}`} className="text-sm hover:underline">{formatPhone(b.phone)}</a>}
             {b.email && <a href={`mailto:${b.email}`} className="text-sm hover:underline">{b.email}</a>}

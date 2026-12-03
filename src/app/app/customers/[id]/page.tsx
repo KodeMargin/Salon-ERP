@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader, Panel } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
@@ -34,16 +35,14 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
   const noShows = bookings.filter((b) => b.status === "no_show").length;
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
-      <div>
-        <Link href="/app/customers" className="text-sm text-muted-foreground hover:underline">← Customers</Link>
-        <h1 className="font-heading text-3xl">{c.name}</h1>
-        <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+    <Panel className="grid max-w-2xl gap-6">
+      <PageHeader title={c.name} back={{ href: "/app/customers", label: "Customers" }} description={
+        <p className="flex flex-wrap gap-x-3">
           {c.email && <a href={`mailto:${c.email}`} className="hover:underline">{c.email}</a>}
           {c.phone && <a href={`tel:${c.phone}`} className="hover:underline">{formatPhone(c.phone)}</a>}
           {c.anonymised_at && <span>Personal data deleted on {formatDateTime(c.anonymised_at, tenant.timezone)}</span>}
         </p>
-      </div>
+      } />
 
       <dl className="grid grid-cols-3 gap-2 text-center">
         {[["Visits", completed.length], ["Total spent", formatPrice(spent, tenant.currency)], ["No-shows", noShows]].map(([k, v]) => (
@@ -91,6 +90,6 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
           </ActionForm>
         </section>
       )}
-    </div>
+    </Panel>
   );
 }

@@ -1,4 +1,5 @@
 import { ActionForm, Field } from "@/components/action-form";
+import { PageHeader, Panel } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -55,9 +56,9 @@ export default async function ServicesPage() {
   const groups = Map.groupBy(services, (s) => s.category);
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
+    <Panel className="grid max-w-2xl gap-6">
       <fieldset disabled={!can("services:manage")} className="contents">
-      <h1 className="font-heading text-3xl">Services</h1>
+      <PageHeader title="Services" description="What customers can book, with duration and price." />
       <datalist id="categories">
         {[...groups.keys()].filter(Boolean).map((c) => <option key={c} value={c!} />)}
       </datalist>
@@ -109,6 +110,6 @@ export default async function ServicesPage() {
         </ActionForm>
       </section>
       </fieldset>
-    </div>
+    </Panel>
   );
 }

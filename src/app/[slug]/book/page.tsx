@@ -111,7 +111,7 @@ export default async function BookPage({ params, searchParams }: PageProps<"/[sl
             <Field label="Name" name="name" autoComplete="name" required maxLength={100} />
             <Field label="Email" name="email" type="email" autoComplete="email" required maxLength={200} />
             <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-              <SelectField label="Country" name="phoneCountry" options={countryOptions} defaultValue={defaultCountry} autoComplete="tel-country-code" />
+              <SelectField label="Country" name="phoneCountry" options={countryOptions} defaultValue={defaultCountry} />
               <Field label="Phone" name="phone" type="tel" autoComplete="tel-national" required maxLength={30} />
             </div>
             <div className="grid gap-2">

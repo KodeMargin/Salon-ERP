@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader, Panel } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,9 @@ export default async function StaffPage() {
   });
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
+    <Panel className="grid max-w-2xl gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
-      <h1 className="font-heading text-3xl">Staff</h1>
+      <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
       {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one below.</p>}
 
       <ul className="grid gap-2">
@@ -53,6 +54,6 @@ export default async function StaffPage() {
         </ActionForm>
       </section>
       </fieldset>
-    </div>
+    </Panel>
   );
 }

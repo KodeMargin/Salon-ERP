@@ -1,48 +1,59 @@
+import { Plus } from "lucide-react";
+import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
-import { Button } from "@/components/ui/button";
+import { AppShell } from "@/components/shell/app-shell";
+import { APP_NAV, visibleHrefs } from "@/components/shell/nav";
+import { UserMenu } from "@/components/shell/user-menu";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { getTenantContext, impersonatedBy } from "@/lib/auth/server";
 import { signOut } from "@/app/login/actions";
 import { stopImpersonating } from "@/app/admin/actions";
 
-const nav = "text-sm underline-offset-4 hover:underline";
-
 // The session read sits inside the boundary, per the Cache Components auth guide.
 async function Shell({ children }: { children: React.ReactNode }) {
-  const [{ tenant, user, role, can }, admin] = await Promise.all([getTenantContext(), impersonatedBy()]);
+  const [{ tenant, user, role, can }, admin, jar] = await Promise.all([getTenantContext(), impersonatedBy(), cookies()]);
+  const bookingPage = can("bookings:view") ? { href: `/${tenant.slug}`, label: "Booking page" } : undefined;
+  const offline = tenant.subscriptionStatus === "paused" || tenant.subscriptionStatus === "cancelled";
+
   return (
-    <>
-      {admin && (
-        <div className="flex items-center justify-center gap-3 bg-destructive/10 px-4 py-1 text-sm">
-          Logged in as {user.email} (support).
-          <form action={stopImpersonating}><Button type="submit" size="xs" variant="outline">Stop impersonating</Button></form>
-        </div>
+    <AppShell
+      nav="app"
+      hrefs={visibleHrefs(APP_NAV, can)}
+      brand={{ title: tenant.name, subtitle: `/${tenant.slug}`, href: "/app" }}
+      greeting={`Hi ${user.name.split(" ")[0] || "there"}!`}
+      search={can("customers:view") ? { action: "/app/customers", placeholder: "Search customers…" } : undefined}
+      external={bookingPage}
+      collapsed={jar.get("sidebar")?.value === "collapsed"}
+      dark={jar.get("theme")?.value === "dark"}
+      actions={can("bookings:create") && (
+        <Link href="/app/bookings/new" className={buttonVariants({ className: "h-10 px-5 shadow-md shadow-primary/25" })}><Plus /> <span className="max-sm:sr-only">New booking</span></Link>
       )}
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-4 py-3">
-        <Link href="/app" className="font-heading text-2xl font-semibold">{tenant.name}</Link>
-        {(can("bookings:view") || can("my-bookings:view")) && (
-          <>
-            <Link href="/app/calendar" className={nav}>Calendar</Link>
-            <Link href="/app/bookings" className={nav}>Bookings</Link>
-          </>
+      userMenu={<UserMenu name={user.name} email={user.email} detail={`${role.name} · ${tenant.name}`} link={bookingPage} signOut={signOut} />}
+      banners={<>
+        {admin && (
+          <div className="flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-900">
+            Logged in as {user.email} (support).
+            <form action={stopImpersonating}><Button type="submit" size="xs" variant="outline">Stop impersonating</Button></form>
+          </div>
         )}
-        {can("customers:view") && <Link href="/app/customers" className={nav}>Customers</Link>}
-        {can("services:view") && <Link href="/app/services" className={nav}>Services</Link>}
-        {can("staff:view") && <Link href="/app/staff" className={nav}>Staff</Link>}
-        {(can("members:view") || can("roles:view")) && <Link href="/app/team" className={nav}>Team</Link>}
-        {can("settings:view") && <Link href="/app/settings" className={nav}>Settings</Link>}
-        <span className="ml-auto text-sm text-muted-foreground">{user.name} · {role.name}</span>
-        <form action={signOut}><Button type="submit" variant="ghost" size="sm">Sign out</Button></form>
-      </header>
-      <main className="flex-1 p-4">{children}</main>
-    </>
+        {offline && (
+          <div role="status" className="rounded-2xl bg-amber-100 px-4 py-2 text-center text-sm text-amber-950">
+            This salon&apos;s subscription is {tenant.subscriptionStatus}. The booking page is offline for customers.
+          </div>
+        )}
+      </>}
+    >
+      {children}
+    </AppShell>
   );
 }
 
-export default function AppLayout({ children }: LayoutProps<"/app">) {
+export default function AppLayout({ children, modal }: LayoutProps<"/app">) {
   return (
     <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
       <Shell>{children}</Shell>
+      {modal}
     </Suspense>
   );
 }

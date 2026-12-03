@@ -1,10 +1,14 @@
 "use client";
 
-import { startTransition, useActionState, type ReactNode } from "react";
+import { startTransition, useActionState, useContext, useEffect, useId, type ReactNode } from "react";
+import { DialogDone } from "@/components/form-dialog";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export type FormState = { error?: string; sent?: boolean; ok?: string } | undefined;
 type State = FormState;
@@ -14,14 +18,19 @@ export function ActionForm({
   action,
   submit,
   sentMessage,
+  variant,
   children,
 }: {
   action: (state: State, form: FormData) => Promise<State>;
   submit: string;
   sentMessage?: string;
+  variant?: "default" | "outline" | "destructive" | "secondary";
   children: ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
+  // Inside a FormDialog, success closes the dialog; the refreshed page shows the change.
+  const done = useContext(DialogDone);
+  useEffect(() => { if (state?.ok && done) done(); }, [state, done]);
   if (state?.sent && sentMessage) return <p role="status" className="text-sm">{sentMessage}</p>;
   return (
     <form
@@ -37,7 +46,7 @@ export function ActionForm({
       {children}
       {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       {state?.ok && !pending && <p role="status" className="text-sm text-muted-foreground wrap-anywhere">{/* long invite links */}{state.ok}</p>}
-      <Button type="submit" disabled={pending}>{pending ? "Please wait…" : submit}</Button>
+      <Button type="submit" variant={variant} disabled={pending}>{pending ? "Please wait…" : submit}</Button>
     </form>
   );
 }
@@ -51,20 +60,60 @@ export function Field({ label, ...props }: { label: string } & React.ComponentPr
   );
 }
 
-const selectClass =
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30";
+type Option = { value: string; label: string };
 
-export function SelectField({
-  label,
-  options,
-  ...props
-}: { label: string; name: string; options: { value: string; label: string }[] } & React.ComponentProps<"select">) {
+/**
+ * Themed dropdown (no native <select>). Long lists (time zones, currencies, countries) get a type-to-search combobox.
+ * Submits through a hidden input called `name`, so plain forms and server actions read it like a select.
+ */
+export function SelectField({ label, name, options, defaultValue, hideLabel, className, disabled, required }: {
+  label: string;
+  name: string;
+  options: Option[];
+  defaultValue?: string;
+  hideLabel?: boolean;
+  className?: string;
+  disabled?: boolean;
+  required?: boolean;
+}) {
+  const id = useId();
+  // Like a native select: nothing chosen means the first option.
+  const initial = options.find((o) => o.value === defaultValue) ?? options[0];
+  const trigger = "h-9 w-full rounded-lg border-input bg-card px-3 text-sm";
+
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={props.name}>{label}</Label>
-      <select id={props.name} className={selectClass} {...props}>
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </select>
+    <div className={cn("grid gap-2", className)}>
+      <Label id={`${id}-label`} className={hideLabel ? "sr-only" : undefined}>{label}</Label>
+      {options.length > 15 ? (
+        <Combobox
+          name={name}
+          items={options}
+          defaultValue={initial}
+          itemToStringLabel={(o: Option) => o.label}
+          itemToStringValue={(o: Option) => o.value}
+          isItemEqualToValue={(a: Option, b: Option) => a.value === b.value}
+          disabled={disabled}
+          required={required}
+          autoHighlight
+        >
+          <ComboboxInput aria-labelledby={`${id}-label`} placeholder="Type to search…" className={cn(trigger, "px-0")} />
+          <ComboboxContent className="rounded-xl p-1">
+            <ComboboxEmpty>No matches.</ComboboxEmpty>
+            <ComboboxList>
+              {(o: Option) => <ComboboxItem key={o.value} value={o}>{o.label}</ComboboxItem>}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      ) : (
+        <Select name={name} items={options} defaultValue={initial?.value} disabled={disabled} required={required}>
+          <SelectTrigger aria-labelledby={`${id}-label`} className={trigger}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent className="rounded-xl p-1" alignItemWithTrigger={false}>
+            {options.map((o) => <SelectItem key={o.value} value={o.value} className="py-1.5">{o.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      )}
     </div>
   );
 }
