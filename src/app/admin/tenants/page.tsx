@@ -12,7 +12,7 @@ const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: 
 
 /** FR-03/04/05: every salon, create, change subscription status, log in as owner. */
 export default async function TenantsPage() {
-  const admin = await requireAdmin();
+  await requireAdmin();
   const { rows } = await pool.query(
     `select t.id, t.slug, t.name, t.subscription_status, t.created_at,
             (select string_agg(u.email, ', ') from tenant_members m join neon_auth."user" u on u.id = m.user_id
@@ -23,7 +23,7 @@ export default async function TenantsPage() {
 
   return (
     <main className="mx-auto grid w-full max-w-5xl gap-6 p-4">
-      <h1 className="font-heading text-3xl">Salons <span className="text-base text-muted-foreground">· admin {admin.email}</span></h1>
+      <h1 className="font-heading text-3xl">Salons</h1>
       <Table>
         <TableHeader>
           <TableRow><TableHead>Salon</TableHead><TableHead>Owner</TableHead><TableHead className="text-right">Bookings</TableHead><TableHead>Status</TableHead><TableHead /></TableRow>

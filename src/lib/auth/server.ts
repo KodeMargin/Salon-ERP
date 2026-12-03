@@ -50,7 +50,7 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
     );
     return rows[0];
   });
-  if (!m) redirect("/login?error=no-salon");
+  if (!m) redirect((user as { role?: string }).role === "admin" ? "/admin" : "/login?error=no-salon"); // platform admins have no salon
   return {
     user: { id: user.id, email: user.email, name: user.name },
     tenant: { id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status },
