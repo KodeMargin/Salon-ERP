@@ -61,7 +61,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
   const byDay = Map.groupBy(data.hours.length ? data.hours : data.businessHours, (r) => r.weekday);
 
   return (
-    <Panel className="grid max-w-2xl gap-6">
+    <Panel className="grid gap-6">
       <PageHeader title={s.name} back={{ href: "/app/staff", label: "Staff" }} />
       <Tabs defaultValue="profile">
         <TabsList>
@@ -71,7 +71,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           <TabsTrigger value="time-off">Time off</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profile" className="grid gap-8 pt-4">
+        <TabsContent value="profile" className="grid items-start gap-8 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveStaff.bind(null, s.id)} submit="Save profile">
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
@@ -88,6 +88,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           </ActionForm>
           </fieldset>
 
+          <div className="grid gap-8">
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Login</h2>
             {s.has_login ? (
@@ -118,6 +119,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
             </ActionForm>
           </section>
           </fieldset>
+          </div>
         </TabsContent>
 
         <TabsContent value="services" className="pt-4">
@@ -125,6 +127,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           {services.length ? (
             <ActionForm action={saveStaffServices.bind(null, s.id)} submit="Save services">
               <p className="text-muted-foreground">Services {s.name} can do.</p>
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {services.map((v) => (
                 <label key={v.id} className="flex items-center gap-2 text-sm">
                   <input type="checkbox" name="service" value={v.id} defaultChecked={v.assigned} className={check} />
@@ -132,6 +135,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
                   <span className="text-muted-foreground">{[v.category, !v.is_active && "hidden"].filter(Boolean).join(" · ")}</span>
                 </label>
               ))}
+              </div>
             </ActionForm>
           ) : (
             <p className="text-muted-foreground">No services yet. <Link href="/app/services" className="underline">Add services</Link> first.</p>
@@ -149,7 +153,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
             {WEEK.map(([d, day]) => {
               const r = byDay.get(d) ?? [];
               return (
-                <fieldset key={d} className="grid items-center gap-2 sm:grid-cols-[7rem_1fr_1fr]">
+                <fieldset key={d} className="grid items-center gap-2 sm:grid-cols-[7rem_auto_auto] sm:justify-start sm:gap-x-8">
                   <label className="flex items-center gap-2">
                     <input type="checkbox" name={`works_${d}`} defaultChecked={r.length > 0} className={check} />
                     {day}
@@ -168,7 +172,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="time-off" className="grid gap-6 pt-4">
+        <TabsContent value="time-off" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
           {timeOff.length ? (
             <ul className="grid gap-2">

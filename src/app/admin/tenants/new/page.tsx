@@ -6,7 +6,7 @@ import { NEW_SALON_HELP, NewSalonForm } from "./form";
 export default async function NewTenantPage() {
   await requireAdmin();
   return (
-    <Panel className="grid max-w-lg gap-6">
+    <Panel className="mx-auto grid w-full max-w-lg gap-6">
       <PageHeader title="New salon" back={{ href: "/admin/tenants", label: "Salons" }} description={NEW_SALON_HELP} />
       <NewSalonForm />
     </Panel>

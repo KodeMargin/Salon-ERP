@@ -15,7 +15,7 @@ const groups = Map.groupBy(Object.entries(PERMISSIONS) as [Permission, (typeof P
 
 function PermissionBoxes({ checked }: { checked: Permission[] }) {
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
       {[...groups].map(([group, perms]) => (
         <fieldset key={group} className="grid gap-1.5">
           <legend className="mb-1 text-sm font-medium">{group}</legend>
@@ -27,7 +27,7 @@ function PermissionBoxes({ checked }: { checked: Permission[] }) {
           ))}
         </fieldset>
       ))}
-      <p className="text-xs text-muted-foreground">Ticking any action on an area also gives its “See …” permission.</p>
+      <p className="col-span-full text-xs text-muted-foreground">Ticking any action on an area also gives its “See …” permission.</p>
     </div>
   );
 }
@@ -65,9 +65,11 @@ export default async function TeamPage() {
   const defaultRole = roles.find((r) => r.name === "Stylist")?.id ?? roleOptions.at(-1)?.value;
 
   return (
-    <Panel className="grid max-w-3xl gap-8">
+    <Panel className="grid gap-8">
       <PageHeader title="Team" description="People who can sign in to this salon, and what their roles allow." />
 
+      {/* Wide screens: people and invites side by side, roles below. */}
+      <div className="grid items-start gap-8 xl:grid-cols-2">
       {can("members:view") && (
         <section className="grid gap-3">
           <h2 className="font-heading text-xl">People</h2>
@@ -123,6 +125,7 @@ export default async function TeamPage() {
           </ActionForm>
         </section>
       )}
+      </div>
 
       {can("roles:view") && (
         <section className="grid gap-3">

@@ -17,6 +17,7 @@ const serviceSchema = z.object({
   price: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter a price like 25 or 12.50."),
   priceFrom: checkbox,
   isActive: checkbox,
+  taxRateId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
 });
 
 export async function saveService(_: FormState, form: FormData): Promise<FormState> {
@@ -24,18 +25,19 @@ export async function saveService(_: FormState, form: FormData): Promise<FormSta
   const input = serviceSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: input.error.issues[0].message };
   const s = input.data;
-  const values = [tenant.id, s.name, s.category, s.description, s.duration, s.price, s.priceFrom, s.isActive];
+  const values = [tenant.id, s.name, s.category, s.description, s.duration, s.price, s.priceFrom, s.isActive, s.taxRateId];
 
   await withUser(user.id, (c) =>
     s.id
       ? c.query(
-          `update services set name = $2, category = $3, description = $4, duration_min = $5, price = $6, price_from = $7, is_active = $8
-            where tenant_id = $1 and id = $9`,
+          `update services set name = $2, category = $3, description = $4, duration_min = $5, price = $6, price_from = $7, is_active = $8,
+                  tax_rate_id = $9
+            where tenant_id = $1 and id = $10`,
           [...values, s.id],
         )
       : c.query(
-          `insert into services (tenant_id, name, category, description, duration_min, price, price_from, is_active, sort_order)
-           select $1, $2, $3, $4, $5, $6, $7, $8, coalesce(max(sort_order) + 1, 0) from services where tenant_id = $1`,
+          `insert into services (tenant_id, name, category, description, duration_min, price, price_from, is_active, tax_rate_id, sort_order)
+           select $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(max(sort_order) + 1, 0) from services where tenant_id = $1`,
           values,
         ),
   );

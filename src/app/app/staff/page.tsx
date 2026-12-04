@@ -21,12 +21,13 @@ export default async function StaffPage() {
   });
 
   return (
-    <Panel className="grid max-w-2xl gap-6">
+    <Panel className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
       <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
-      {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one below.</p>}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one.</p>}
 
-      <ul className="grid gap-2">
+      <ul className={staff.length ? "grid gap-2 xl:grid-cols-2" : "hidden"}>
         {staff.map((s, i) => (
           <li key={s.id} className="flex items-center gap-2 rounded-lg border p-3">
             <Link href={`/app/staff/${s.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
@@ -53,6 +54,7 @@ export default async function StaffPage() {
           <Field label="Email (optional, needed to invite them to log in)" name="email" type="email" />
         </ActionForm>
       </section>
+      </div>
       </fieldset>
     </Panel>
   );

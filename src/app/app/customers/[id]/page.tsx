@@ -35,7 +35,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
   const noShows = bookings.filter((b) => b.status === "no_show").length;
 
   return (
-    <Panel className="grid max-w-2xl gap-6">
+    <Panel className="grid gap-6">
       <PageHeader title={c.name} back={{ href: "/app/customers", label: "Customers" }} description={
         <p className="flex flex-wrap gap-x-3">
           {c.email && <a href={`mailto:${c.email}`} className="hover:underline">{c.email}</a>}
@@ -44,6 +44,9 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
         </p>
       } />
 
+      {/* Wide screens: figures, notes and erasure on the left, the visit history on the right. */}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+      <div className="grid gap-6">
       <dl className="grid grid-cols-3 gap-2 text-center">
         {[["Visits", completed.length], ["Total spent", formatPrice(spent, tenant.currency)], ["No-shows", noShows]].map(([k, v]) => (
           <div key={k} className="rounded-lg border p-3"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="text-xl font-medium">{v}</dd></div>
@@ -60,6 +63,20 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
         </ActionForm>
         </fieldset>
       )}
+      {!c.anonymised_at && can("customers:delete") && (
+        <section className="grid gap-2 rounded-lg border border-destructive/40 p-4">
+          <h2 className="font-heading text-xl">Delete personal data</h2>
+          <ActionForm action={anonymiseCustomer.bind(null, c.id)} submit="Delete personal data">
+            <p className="text-sm text-muted-foreground">
+              For a GDPR erasure request. Removes the name, email, phone, notes and booking notes. Bookings stay in your history as “Deleted customer”. This can&apos;t be undone.
+            </p>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-destructive" /> I understand, delete {c.name}&apos;s data
+            </label>
+          </ActionForm>
+        </section>
+      )}
+      </div>
 
       <section className="grid gap-2">
         <h2 className="font-heading text-xl">History</h2>
@@ -76,20 +93,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
           ))}
         </ul>
       </section>
-
-      {!c.anonymised_at && can("customers:delete") && (
-        <section className="grid gap-2 rounded-lg border border-destructive/40 p-4">
-          <h2 className="font-heading text-xl">Delete personal data</h2>
-          <ActionForm action={anonymiseCustomer.bind(null, c.id)} submit="Delete personal data">
-            <p className="text-sm text-muted-foreground">
-              For a GDPR erasure request. Removes the name, email, phone, notes and booking notes. Bookings stay in your history as “Deleted customer”. This can&apos;t be undone.
-            </p>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-destructive" /> I understand, delete {c.name}&apos;s data
-            </label>
-          </ActionForm>
-        </section>
-      )}
+      </div>
     </Panel>
   );
 }

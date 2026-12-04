@@ -152,6 +152,31 @@ try {
   assert.equal((await c.query("select count(*)::int n from member_profiles($1)", [B])).rows[0].n, 0);
   ok("team manager changes other roles, sees only their salon's member profiles");
 
+  // --- audit log (1.05) ---
+  await asOwner();
+  await as(ownerA);
+  await c.query("update services set price = 30 where id = $1", [svcA]);
+  await c.query("update services set name = 'Cut & style' where id = $1", [svcA]); // not a price change: not logged
+  await c.query("update bookings set status = 'cancelled' where id = (select id from bookings where staff_id = $1 limit 1)", [s2]);
+  await c.query("update customers set notes = 'Likes tea' where id = $1", [cust]);
+  const log = async () => (await c.query("select action, actor, before, after from audit_log where tenant_id = $1 order by id", [A])).rows;
+  assert.deepEqual((await log()).map((r) => [r.action, r.actor]), [
+    ["booking.deleted", null], // the no-show appointment deleted above, as the owner role (no login)
+    ["service.price_changed", ownerA], ["booking.cancelled", ownerA], ["customer.updated", ownerA]]);
+  assert.deepEqual((await log())[3].after, { notes: "Likes tea" });
+  ok("deletes, price changes, cancellations and customer edits are logged with their actor");
+  await fails("42501", "insert into audit_log (tenant_id, action, entity, entity_id) values ($1, 'x', 'x', $1)", [A]);
+  await fails("42501", "select audit($1, 'x', 'x', $1, null, null, null)", [A]);
+  ok("nobody writes the audit log except its triggers");
+  await c.query("update customers set name = 'Deleted customer', notes = null, anonymised_at = now() where id = $1", [cust]);
+  assert.deepEqual((await log()).filter((r) => r.action.startsWith("customer.")).map((r) => [r.action, r.before, r.after]),
+    [["customer.updated", null, null], ["customer.erased", null, null]]);
+  ok("erasing a customer blanks their audit entries");
+  await asOwner();
+  await as(deskUser);
+  assert.equal((await c.query("select 1 from audit_log")).rowCount, 0);
+  ok("the audit log needs audit:view");
+
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");
   assert.equal((await c.query("select 1 from tenants")).rowCount, 0);

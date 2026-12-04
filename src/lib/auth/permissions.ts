@@ -36,6 +36,11 @@ export const PERMISSIONS = {
     label: "Manage roles",
     description: "Create, edit and delete roles. Admin-level: can grant any permission except Owner.",
   },
+  "audit:view": {
+    group: "Audit",
+    label: "See the audit log",
+    description: "Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales: who did what, before and after.",
+  },
 } satisfies Record<string, { group: string; label: string; description: string }>;
 
 export type Permission = keyof typeof PERMISSIONS;

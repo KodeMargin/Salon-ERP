@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **9 done, 35 partial, 40 not started.** §1 schema decisions are done.
+Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **13 done, 31 partial, 40 not started.** §1 schema decisions and §2 foundations are done.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -36,27 +36,19 @@ Many features depend on these tables. Doing them first means live data only has 
 
 ## 2. Foundations
 
-- [~] **1.04 Roles and permissions**: the model is built. Add new permissions as features ship:
-  - `sales:create`, `sales:refund`, `sales:discount`, `sales:discount-over-limit`
-  - `prices:update`, `reports:sales`, `inventory:manage`, `commission:manage`, `cash:close`, `audit:view`
+All in [007_foundations.sql](../db/migrations/007_foundations.sql).
 
-  Follow the four-step checklist at the top of `src/lib/auth/permissions.ts`.
-- [~] **1.05 Audit log** (M): today only platform admins and role changes are logged. Add a salon-level `audit_log` table (actor, action, entity, before/after `jsonb`), filled by triggers when:
-  - a service price changes
-  - a booking is cancelled or deleted
-  - a customer is edited or erased
-  - a sale is voided or refunded
-  - a discount goes over the limit
-
-  Show it at `/app/audit`, behind `audit:view`.
-- [~] **1.08 Business settings** (S): add tax rates (D4) and a receipt template (header and footer text, show logo, tax ID). Hours, closures, time zone, currency and logo are done.
-- [~] **1.12 Messaging layer**: build D5 with email first. SMS and WhatsApp are in §9.
+- [x] **1.04 Roles and permissions**: the model is built, and `audit:view` was added for 1.05. Each later permission is listed on the feature that needs it, so the role editor never shows a permission that does nothing yet. Add each one with the four-step checklist at the top of `src/lib/auth/permissions.ts`.
+- [x] **1.05 Audit log**: a salon-level `audit_log` table (actor, action, entity, before/after `jsonb`). Only triggers write to it. It logs service price changes, cancelled, restored and deleted bookings, customer edits and erasures, and voided or refunded sales (once POS writes sales). Erasing a customer blanks their earlier entries. Shown at `/app/audit`, behind `audit:view` (Owner only by default). Discounts over the limit are logged by 1.44.
+- [x] **1.08 Business settings**: Settings → Tax & receipts holds whether prices include tax, the tax rates, and the receipt template (header, footer, show logo, tax ID). Each service can be given a tax rate.
+- [x] **1.12 Messaging layer**: built as D5, email only. SMS and WhatsApp are in §9.
 
 ## 3. Services
 
 - [~] **1.13 Categories** (S): a `service_categories` table (name, sort order). Copy the existing free-text category values into it. Add up/down buttons for categories. The public page follows the same order.
 - [~] **1.14 Service setup** (S): add `services.buffer_min`, where null means the salon default. The availability engine reads it.
 - [ ] **1.15 Price by stylist level** (M):
+  - Add `prices:update` and split price edits out of `services:manage`.
   - Tables: `staff_levels` (junior, senior, director…), `staff.level_id`, and `service_level_prices` (service, level, price, duration).
   - Price and duration are worked out per staff member, both when booking and in the availability engine.
   - The public page shows "from" when prices differ.
@@ -105,15 +97,15 @@ Many features depend on these tables. Doing them first means live data only has 
 
 ## 6. POS (all new; needs D3 and D4)
 
-- [ ] **1.42 Checkout from appointment** (M): a "Check out" button in the drawer opens a sale filled with the visit's services, staff and prices. Paying it marks the visit completed.
+- [ ] **1.42 Checkout from appointment** (M): add `sales:create`, with the grants and policies on the D3 tables. A "Check out" button in the drawer opens a sale filled with the visit's services, staff and prices. Paying it marks the visit completed.
 - [ ] **1.43 Mixed cart** (M): services, products (§8) and gift cards. Gift cards stay minimal (code and balance), redeemed as a payment method. Full gift cards come with 2.07.
-- [ ] **1.44 Discounts** (M): % or fixed, per line or for the whole bill. Above the salon's limit, someone with `sales:discount-over-limit` must approve, entering their PIN (1.80).
+- [ ] **1.44 Discounts** (M): % or fixed, per line or for the whole bill. Above the salon's limit, someone with `sales:discount-over-limit` must approve, entering their PIN (1.80). Add `sales:discount` and `sales:discount-over-limit`. Log each approval in `audit_log` (1.05), for example with a trigger on an `approved_by` column.
 - [ ] **1.45 Tax calculation** (M): inclusive or exclusive, several rates, rounding per line. Add a `node --test` suite for the money maths, like `availability.test.mjs`.
 - [ ] **1.46 Split payments** (S): cash, card, bank transfer, gift card and other; several methods on one bill. The wallet comes in Phase 2 (2.10).
 - [ ] **1.47 Tips** (S): a tip at checkout, assigned to one staff member or split between several.
 - [ ] **1.48 Refunds and voids** (M):
   - Void before the day is closed; refund after it.
-  - Full or partial (chosen lines), with a reason and the right permission.
+  - Full or partial (chosen lines), with a reason and `sales:refund`.
   - Products go back into stock and the action is logged (1.05).
 - [ ] **1.49 Receipts** (S): a printable page (80 mm print CSS) and email, with the salon's branding. WhatsApp comes after §9.
 - [ ] **1.50 Payment gateway** (L):
@@ -122,7 +114,7 @@ Many features depend on these tables. Doing them first means live data only has 
   - Only gateway tokens are stored, never card data (1.81).
   - Write a shared interface only once the second gateway is being built.
 - [ ] **1.51 Invoices** (S): a gapless number per salon, using a counter row locked inside the transaction (a Postgres sequence leaves gaps). Tax details on the document; reprint.
-- [ ] **1.52 Cash drawer and day close** (M): a `cash_sessions` table (opening float, cash in and out with reasons, counted amount at close, variance). The Z report is the same as 1.77.
+- [ ] **1.52 Cash drawer and day close** (M): add `cash:close`. A `cash_sessions` table (opening float, cash in and out with reasons, counted amount at close, variance). The Z report is the same as 1.77.
 - [ ] **1.53 Outstanding balances** (S): part-paid sales and fees add to the client's balance, shown on their profile. The balance can be paid later.
 
 ## 7. Staff
@@ -130,7 +122,7 @@ Many features depend on these tables. Doing them first means live data only has 
 - [x] **1.55 Working hours and rota**
 - [~] **1.54 Staff profiles** (S): add a phone number (E.164 format) and a level (1.15).
 - [~] **1.56 Time off** (M): staff request their own time off as pending, approved or rejected. Only approved time off blocks the calendar. The owner is notified (1.83).
-- [ ] **1.57 Commission setup** (M):
+- [ ] **1.57 Commission setup** (M), behind `commission:manage`:
   - A rule per staff member, for each service category, service or product: a percentage or a flat amount, with a default rate per staff member.
   - Commission is worked out when a sale line is paid and stored on that line, so later rule changes don't alter past pay.
 - [ ] **1.58 Commission and tips report** (S): per staff member, for any period, with export.
@@ -138,7 +130,7 @@ Many features depend on these tables. Doing them first means live data only has 
 
 ## 8. Inventory
 
-- [ ] **1.60 Product catalogue** (M): SKU, barcode, brand, cost, retail price, supplier, tax rate, and a retail or professional flag.
+- [ ] **1.60 Product catalogue** (M), behind `inventory:manage`: SKU, barcode, brand, cost, retail price, supplier, tax rate, and a retail or professional flag.
 - [ ] **1.61 Stock movements** (M): a `stock_movements` ledger (stock in, sale, refund, adjustment with a reason). Stock on hand is updated in the same transaction as each movement.
 - [ ] **1.62 Retail vs professional use** (S): separate stock on hand for each kind. Professional stock can't be sold at the POS.
 - [ ] **1.63 Low-stock alerts** (S): a reorder level per product, a low-stock list, and an alert in the notifications centre (1.83).
@@ -174,7 +166,7 @@ Many features depend on these tables. Doing them first means live data only has 
 Build these as one page: a filter bar (date range, staff) above report tabs, with one query per report.
 
 - [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales.
-- [ ] **1.71 Sales report** (M): by day, service, product, staff and payment method.
+- [ ] **1.71 Sales report** (M), behind `reports:sales`: by day, service, product, staff and payment method.
 - [ ] **1.72 Staff performance** (S): revenue, services, retail sold and commission for each staff member.
 - [~] **1.73 Appointments report** (S): counts by status, no-show and cancellation rates, online vs desk.
 - [~] **1.74 Client report** (S): new vs returning, and top clients.

@@ -19,7 +19,7 @@ const all = APP_NAV.map((i) => i.href);
 
 test("each role sees exactly its sidebar", () => {
   assert.deepEqual(seen(ROLES.owner), all);
-  assert.deepEqual(seen(ROLES.manager), all);
+  assert.deepEqual(seen(ROLES.manager), all.filter((h) => h !== "/app/audit"));
   assert.deepEqual(seen(ROLES.receptionist), ["/app", "/app/calendar", "/app/bookings", "/app/customers", "/app/services", "/app/staff"]);
   assert.deepEqual(seen(ROLES.stylist), ["/app", "/app/calendar", "/app/bookings"]);
   assert.deepEqual(seen(ROLES.custom), ["/app", "/app/customers"]);

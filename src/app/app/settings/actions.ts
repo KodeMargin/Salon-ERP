@@ -6,7 +6,7 @@ import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
-import { firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
+import { checkbox, firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
 
 const timezones = Intl.supportedValuesOf("timeZone");
 const currencies = Intl.supportedValuesOf("currency");
@@ -120,4 +120,59 @@ export async function deleteClosure(id: string) {
   if (!z.uuid().safeParse(id).success) return;
   await withUser(user.id, (c) => c.query("delete from closures where id = $1 and tenant_id = $2", [id, tenant.id]));
   refresh();
+}
+
+// ============ 1.08 tax (D4) and receipts ============
+
+export async function saveTaxMode(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const inclusive = form.get("pricesIncludeTax") === "yes";
+  await withUser(user.id, (c) => c.query("update tenants set prices_include_tax = $2 where id = $1", [tenant.id, inclusive]));
+  refresh();
+  return { ok: "Tax setting saved." };
+}
+
+const taxRateSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name, e.g. VAT.").max(50),
+  // kept as a string so numeric(5,2) gets it exactly
+  rate: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a rate from 0 to 99.99, e.g. 18 or 7.5."),
+});
+
+export async function addTaxRate(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const input = taxRateSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  await withUser(user.id, (c) =>
+    c.query("insert into tax_rates (tenant_id, name, rate) values ($1, $2, $3)", [tenant.id, input.data.name, input.data.rate]),
+  );
+  refresh();
+  return { ok: "Tax rate added." };
+}
+
+/** Services on this rate go back to no tax (on delete set null). */
+export async function deleteTaxRate(id: string) {
+  const { user, tenant } = await requirePermission("settings:update");
+  if (!z.uuid().safeParse(id).success) return;
+  await withUser(user.id, (c) => c.query("delete from tax_rates where id = $1 and tenant_id = $2", [id, tenant.id]));
+  refresh();
+}
+
+const receiptSchema = z.object({
+  header: optional(500),
+  footer: optional(500),
+  showLogo: checkbox,
+  taxId: optional(50),
+});
+
+export async function saveReceipt(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const input = receiptSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const r = input.data;
+  await withUser(user.id, (c) =>
+    c.query("update tenants set receipt_header = $2, receipt_footer = $3, receipt_show_logo = $4, tax_id = $5 where id = $1",
+      [tenant.id, r.header, r.footer, r.showLogo, r.taxId]),
+  );
+  refresh();
+  return { ok: "Receipt saved." };
 }
