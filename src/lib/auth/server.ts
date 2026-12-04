@@ -14,7 +14,10 @@ export const auth = createNeonAuth({
 /** One session read per request. */
 export const getSession = cache(async () => {
   await connection(); // stop prerender here; otherwise the SDK logs the cookies() abort as an error
-  const { data } = await auth.getSession();
+  const { data, error } = await auth.getSession();
+  // Couldn't reach Neon Auth (network drop, 5xx): that's not a signed-out user. Throw to src/app/error.tsx
+  // (Try again) instead of returning null, which every caller turns into a redirect to /login.
+  if (error && (!error.status || error.status >= 500)) throw new Error(`Session check failed: ${error.message}`);
   return data;
 });
 
