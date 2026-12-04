@@ -29,8 +29,8 @@ export default async function AdminsPage() {
 
       <ul className="grid gap-2">
         {rows.map((a) => (
-          <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted/60 p-3">
-            <span className="grid size-10 place-items-center rounded-full bg-linear-to-br from-[#3b7bff] to-[#1d4ed8] text-sm font-semibold text-white">
+          <li key={a.id} className="flex flex-wrap items-center gap-3 rounded-xl bg-muted/60 p-3">
+            <span className="grid size-10 place-items-center rounded-full bg-card text-lg text-foreground ring-1 ring-foreground/[0.07]">
               {(a.name || a.email).charAt(0).toUpperCase()}
             </span>
             <Link href={`/admin/users/${a.id}`} className="grid hover:underline">

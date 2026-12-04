@@ -1,0 +1,33 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { brandStyle, getPublicTenant } from "../data";
+
+export async function generateMetadata({ params }: LayoutProps<"/[slug]/embed">): Promise<Metadata> {
+  const t = await getPublicTenant((await params).slug);
+  return t ? { title: `${t.name} · Book online`, robots: { index: false } } : {};
+}
+
+/** Inside another site's iframe: no salon header, the host page already has one. */
+async function Branded({ params, children }: { params: LayoutProps<"/[slug]/embed">["params"]; children: React.ReactNode }) {
+  const t = await getPublicTenant((await params).slug);
+  if (!t) notFound();
+  return (
+    <div style={brandStyle(t.brand_color)} className="flex flex-1 flex-col">
+      <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
+      <footer className="flex justify-center gap-4 p-4 text-xs text-muted-foreground">
+        <a href="/privacy" target="_blank" className="hover:underline">Privacy</a>
+        <a href="/terms" target="_blank" className="hover:underline">Terms</a>
+        <a href={`/${t.slug}`} target="_blank" className="hover:underline">Booking by Aura</a>
+      </footer>
+    </div>
+  );
+}
+
+export default function EmbedLayout({ params, children }: LayoutProps<"/[slug]/embed">) {
+  return (
+    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+      <Branded params={params}>{children}</Branded>
+    </Suspense>
+  );
+}

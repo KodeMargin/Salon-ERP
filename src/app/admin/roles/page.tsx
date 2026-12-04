@@ -32,13 +32,13 @@ export default async function RoleTemplatesPage() {
         {TEMPLATE_ROLES.map((role) => (
           <Panel key={role} className="grid content-start gap-4">
             <div>
-              <h2 className="text-lg font-semibold text-primary">{role}</h2>
+              <h2 className="text-lg font-medium">{role}</h2>
               <p className="text-sm text-muted-foreground">{ABOUT[role]}</p>
             </div>
             <ActionForm action={saveRoleTemplate.bind(null, role)} submit={`Save ${role}`}>
               {[...groups].map(([group, perms]) => (
                 <fieldset key={group} className="grid gap-1.5">
-                  <legend className="pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">{group}</legend>
+                  <legend className="pb-1 text-xs font-medium text-muted-foreground">{group}</legend>
                   {perms.map(([key, p]) => (
                     <label key={key} className="flex items-start gap-2 text-sm" title={p.description}>
                       <input type="checkbox" name="permission" value={key} defaultChecked={has(role, key)} className="mt-0.5 size-4 accent-primary" />

@@ -1,4 +1,4 @@
-import { cn } from "cn";
+import { Tag } from "@/components/page-header";
 
 /** Every booking status, in the order of a visit. Must match bookings_status_check (006_schema_decisions.sql). */
 export const STATUS_LABEL: Record<string, string> = {
@@ -11,31 +11,37 @@ export const UPCOMING = ["booked", "confirmed"];
 /** Holds the staff member's time (the no_overlap rule): the visit hasn't ended. */
 export const OPEN = [...UPCOMING, "arrived", "in_service"];
 
-/** Pastel card per status (calendar blocks, schedule rows). */
-export const STATUS_CARD: Record<string, string> = {
-  booked: "bg-sky-100 border-sky-200 hover:bg-sky-200/70",
-  confirmed: "bg-lime-100 border-lime-200 hover:bg-lime-200/70",
-  arrived: "bg-amber-100 border-amber-200 hover:bg-amber-200/70",
-  in_service: "bg-violet-100 border-violet-200 hover:bg-violet-200/70",
-  completed: "bg-indigo-100 border-indigo-200 hover:bg-indigo-200/70",
-  no_show: "bg-orange-100 border-orange-200 hover:bg-orange-200/70",
-  cancelled: "bg-zinc-100 border-zinc-200 hover:bg-zinc-200/70",
+/** One tone per status (globals.css): the dot in lists, the tint of calendar cards. */
+const TONE: Record<string, string> = {
+  booked: "tone-slate", confirmed: "tone-sage", arrived: "tone-sand", in_service: "tone-rose",
+  completed: "tone-stone", no_show: "tone-clay", cancelled: "tone-grey",
 };
 
-const PILL: Record<string, string> = {
-  booked: "bg-sky-600 text-white",
-  confirmed: "bg-lime-600 text-white",
-  arrived: "bg-amber-500 text-white",
-  in_service: "bg-violet-600 text-white",
-  completed: "bg-indigo-700 text-white",
-  no_show: "bg-orange-500 text-white",
-  cancelled: "bg-zinc-500 text-white",
-};
+/** Tinted card per status (calendar blocks, schedule rows). */
+export const STATUS_CARD: Record<string, string> = Object.fromEntries(Object.entries(TONE).map(([k, t]) => [k, `tone-card ${t}`]));
 
 export function StatusPill({ status, className }: { status: string; className?: string }) {
+  return <Tag tone={TONE[status] ?? TONE.cancelled} className={className}>{STATUS_LABEL[status] ?? status}</Tag>;
+}
+
+/** 1.27: the standard alerts; salons add their own as free text. */
+export const ALERTS = ["Allergy", "VIP", "Late payer"];
+
+/** 1.27: a client's alerts (allergy, VIP, late payer, custom), as a banner wherever they're booked. */
+export function Alerts({ alerts }: { alerts: string[] | null | undefined }) {
+  if (!alerts?.length) return null;
   return (
-    <span className={cn("inline-flex w-fit items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium", PILL[status] ?? PILL.cancelled, className)}>
-      {STATUS_LABEL[status] ?? status}
-    </span>
+    <p role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-destructive/8 px-3 py-2 text-sm text-destructive">
+      <span className="font-medium">Alerts</span>
+      {alerts.map((a) => <Tag key={a} tone="tone-red" className="text-sm text-foreground">{a}</Tag>)}
+    </p>
   );
 }
+
+/** 1.26: the next step of a visit at the desk. */
+export const NEXT_STATUS: Record<string, { status: string; label: string } | undefined> = {
+  booked: { status: "arrived", label: "Arrived" },
+  confirmed: { status: "arrived", label: "Arrived" },
+  arrived: { status: "in_service", label: "Start service" },
+  in_service: { status: "completed", label: "Completed" },
+};

@@ -35,7 +35,7 @@ export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex"
 
 export type TenantContext = {
   user: { id: string; email: string; name: string };
-  tenant: { id: string; slug: string; name: string; timezone: string; currency: string; subscriptionStatus: string };
+  tenant: { id: string; slug: string; name: string; timezone: string; currency: string; subscriptionStatus: string; logoUrl: string | null };
   role: { id: string; name: string; isOwner: boolean };
   /** The login's staff profile, if any: "own bookings" are this staff member's. */
   staffId: string | null;
@@ -50,7 +50,7 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
   // ponytail: first membership wins; add a tenant switcher when someone belongs to two salons.
   const m = await withUser(user.id, async (c) => {
     const { rows } = await c.query(
-      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, m.staff_id,
+      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, m.staff_id,
               r.id role_id, r.name role_name, r.is_owner,
               array(select permission from role_permissions rp where rp.role_id = r.id) permissions
          from tenant_members m join tenants t on t.id = m.tenant_id
@@ -65,7 +65,7 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
   const permissions: Permission[] = m.is_owner ? ALL_PERMISSIONS : m.permissions;
   return {
     user: { id: user.id, email: user.email, name: user.name },
-    tenant: { id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status },
+    tenant: { id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status, logoUrl: m.logo_url },
     role: { id: m.role_id, name: m.role_name, isOwner: m.is_owner },
     staffId: m.staff_id,
     permissions,

@@ -15,9 +15,9 @@ export function Unavailable({ t }: { t: PublicTenant }) {
   );
 }
 
-/** Next 14 bookable days as links, plus a date input for anything further out (works without JS). */
+/** Next 14 bookable days as links, plus a date input for anything further out (works without JS). hidden: the other query params. */
 export function DatePicker({ t, selected, href, hidden }: {
-  t: PublicTenant; selected?: string; href: (date: string) => string; hidden: Record<string, string>;
+  t: PublicTenant; selected?: string; href: (date: string) => string; hidden: [string, string][];
 }) {
   const today = localDate(new Date(), t.timezone);
   const last = addDays(today, t.max_advance_days);
@@ -34,7 +34,7 @@ export function DatePicker({ t, selected, href, hidden }: {
         ))}
       </div>
       <form className="flex items-end gap-2">
-        {Object.entries(hidden).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
+        {hidden.map(([k, v], i) => <input key={i} type="hidden" name={k} value={v} />)}
         <label className="grid gap-1 text-sm">
           Another date
           <input type="date" name="date" min={today} max={last} defaultValue={selected} required className="h-8 rounded-lg border border-input bg-background px-2" />

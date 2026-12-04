@@ -1,7 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Nothing may be framed by another site (clickjacking on /app, /admin, /login) except the booking embed (1.34).
+  // A later entry overrides an earlier one for the same header.
+  async headers() {
+    return [
+      { source: "/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self'" }] },
+      { source: "/:slug/embed/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
+    ];
+  },
   experimental: {
     agentFeedback: true,
     authInterrupts: true, // forbidden() → src/app/app/forbidden.tsx

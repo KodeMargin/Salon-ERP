@@ -96,7 +96,8 @@ export function SelectField({ label, name, options, defaultValue, hideLabel, cla
         <Combobox
           name={name}
           items={options}
-          defaultValue={initial}
+          // A defaultValue that matches nothing (e.g. "") leaves it empty, showing the placeholder.
+          defaultValue={defaultValue === undefined ? initial : options.find((o) => o.value === defaultValue) ?? null}
           itemToStringLabel={(o: Option) => o.label}
           itemToStringValue={(o: Option) => o.value}
           isItemEqualToValue={(a: Option, b: Option) => a.value === b.value}
@@ -104,7 +105,7 @@ export function SelectField({ label, name, options, defaultValue, hideLabel, cla
           required={required}
           autoHighlight
         >
-          <ComboboxInput aria-labelledby={`${id}-label`} placeholder="Type to search…" className={cn(trigger, "px-0")} />
+          <ComboboxInput aria-labelledby={`${id}-label`} placeholder="Type to search…" onFocus={(e) => e.currentTarget.select()} className={cn(trigger, "px-0")} />
           <ComboboxContent className="rounded-xl p-1">
             <ComboboxEmpty>No matches.</ComboboxEmpty>
             <ComboboxList>

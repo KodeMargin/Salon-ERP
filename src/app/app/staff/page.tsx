@@ -5,19 +5,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
-import { addStaff, moveStaff } from "./actions";
+import { addLevel, addStaff, deleteLevel, moveStaff } from "./actions";
 
 export default async function StaffPage() {
   const { user, tenant, can } = await requirePermission("staff:view");
-  const staff = await withUser(user.id, async (c) => {
-    const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean }>(
-      `select s.id, s.name, s.email, s.is_active,
+  const { staff, levels } = await withUser(user.id, async (c) => {
+    const levels = (await c.query("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id])).rows;
+    const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean; level: string | null }>(
+      `select s.id, s.name, s.email, s.is_active, (select name from staff_levels l where l.id = s.level_id) level,
               (select count(*)::int from staff_services ss where ss.staff_id = s.id) services,
               exists (select 1 from tenant_members m where m.tenant_id = s.tenant_id and m.staff_id = s.id) has_login
          from staff s where s.tenant_id = $1 order by s.sort_order, s.name, s.id`,
       [tenant.id],
     );
-    return rows;
+    return { staff: rows, levels };
   });
 
   return (
@@ -33,7 +34,7 @@ export default async function StaffPage() {
             <Link href={`/app/staff/${s.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
               <span className="font-medium">{s.name}</span>
               <span className="text-sm text-muted-foreground">
-                {s.services} service{s.services === 1 ? "" : "s"}{s.has_login && " · has a login"}
+                {s.level && `${s.level} · `}{s.services} service{s.services === 1 ? "" : "s"}{s.has_login && " · has a login"}
               </span>
               {!s.is_active && <Badge variant="secondary">Inactive</Badge>}
             </Link>
@@ -47,6 +48,7 @@ export default async function StaffPage() {
         ))}
       </ul>
 
+      <div className="grid gap-6">
       <section className="grid gap-4 rounded-lg border p-4">
         <h2 className="font-heading text-xl">Add a staff member</h2>
         <ActionForm action={addStaff} submit="Add and set up">
@@ -54,6 +56,26 @@ export default async function StaffPage() {
           <Field label="Email (optional, needed to invite them to log in)" name="email" type="email" />
         </ActionForm>
       </section>
+      <section className="grid gap-3 rounded-lg border p-4">
+        <h2 className="font-heading text-xl">Levels</h2>
+        <p className="text-sm text-muted-foreground">Junior, senior, director… Give each service a price per level on the Services page, and each staff member a level.</p>
+        {levels.length > 0 && (
+          <ul className="grid gap-1">
+            {levels.map((l) => (
+              <li key={l.id} className="flex items-center gap-2 text-sm">
+                <span className="font-medium">{l.name}</span>
+                <form action={deleteLevel.bind(null, l.id)} className="ml-auto">
+                  <Button type="submit" variant="ghost" size="sm" aria-label={`Remove level ${l.name}`}>Remove</Button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ActionForm key={levels.length} action={addLevel} submit="Add level">
+          <Field label="Level" name="name" placeholder="Senior" required maxLength={50} />
+        </ActionForm>
+      </section>
+      </div>
       </div>
       </fieldset>
     </Panel>

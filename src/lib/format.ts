@@ -33,3 +33,16 @@ export function formatDuration(min: number) {
   const h = Math.floor(min / 60), m = min % 60;
   return [h && `${h} h`, m && `${m} min`].filter(Boolean).join(" ");
 }
+
+/** "GMT+5:30" for Asia/Colombo: the zone's offset right now (so it follows daylight saving). */
+export const tzOffset = (zone: string) =>
+  new Intl.DateTimeFormat("en", { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(new Date()).find((p) => p.type === "timeZoneName")!.value;
+
+/** "Colombo" for Asia/Colombo, "Buenos Aires" for America/Argentina/Buenos_Aires. */
+export const tzCity = (zone: string) => zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
+
+/** Time zone picker options, "Asia/Colombo · GMT+5:30", so a wrong pick is obvious. `extra`: a saved zone Intl doesn't list. */
+// ponytail: offsets are computed when called; module-level callers show the offset from server start until a restart (an hour off across a DST change)
+export const tzOptions = (extra?: string) =>
+  [...new Set([...(extra ? [extra] : []), ...Intl.supportedValuesOf("timeZone")])].sort()
+    .map((z) => ({ value: z, label: `${z.replaceAll("_", " ")} · ${tzOffset(z)}` }));

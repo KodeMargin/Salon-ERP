@@ -17,10 +17,10 @@ export function UserMenu({ name, email, detail, link, signOut }: {
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" className="size-10 bg-card p-0 shadow-sm" aria-label={`Account: ${name || email}`} />}>
-        <span className="grid size-8 place-items-center rounded-full bg-linear-to-br from-[#3b7bff] to-[#1d4ed8] text-xs font-semibold text-white">{initials(name || email)}</span>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" className="size-9 p-0" aria-label={`Account: ${name || email}`} />}>
+        <span className="grid size-8 place-items-center rounded-full bg-secondary text-xs font-medium text-foreground ring-1 ring-foreground/[0.07]">{initials(name || email)}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-64 rounded-2xl p-2">
+      <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
         <div className="grid gap-0.5 px-1.5 py-1.5 text-sm">
           <span className="truncate font-medium">{name || email}</span>
           {name && <span className="truncate text-xs text-muted-foreground">{email}</span>}

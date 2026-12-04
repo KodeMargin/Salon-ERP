@@ -21,6 +21,9 @@ export const countries = getCountries()
   }))
   .sort((a, b) => a.name.localeCompare(b.name));
 
+/** The phone "Country code" picker. No "International" entry: a number typed with +<code> ignores the picked country. */
+export const countryOptions = countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.name} ${c.callingCode}` }));
+
 /**
  * Any phone input → E.164 ("+94771234567"), the only format we store. Null if invalid.
  * Accepts an international number ("+94 77 123 4567") or a national one plus its country ("0771234567", "LK").

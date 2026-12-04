@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -38,9 +38,9 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
           back={{ href: "/admin/users", label: "Users" }}
           description={<span className="flex flex-wrap items-center gap-2">
             {u.email}
-            {u.role === "admin" && <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Platform admin</span>}
-            {u.banned && <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-medium text-white">Banned{u.ban_reason ? `: ${u.ban_reason}` : ""}</span>}
-            {self && <span className="rounded-full bg-muted px-2 py-0.5 text-xs">You</span>}
+            {u.role === "admin" && <span className="text-xs text-brand">Platform admin</span>}
+            {u.banned && <Tag tone="tone-red">Banned{u.ban_reason ? `: ${u.ban_reason}` : ""}</Tag>}
+            {self && <span className="text-xs text-muted-foreground">You</span>}
           </span>}
         />
         <div className="flex flex-wrap gap-2">
@@ -63,7 +63,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Profile</h2>
+          <h2 className="text-lg font-medium">Profile</h2>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Joined</dt><dd>{formatDate(u.joined)}</dd>
             <dt className="text-muted-foreground">Email verified</dt><dd>{u.verified ? "Yes" : "No"}</dd>
@@ -71,7 +71,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
         </Panel>
 
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Salons</h2>
+          <h2 className="text-lg font-medium">Salons</h2>
           {salons.length === 0 ? <p className="text-sm text-muted-foreground">Not a member of any salon.</p> : (
             <ul className="grid gap-2">
               {salons.map((s) => (
@@ -79,7 +79,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
                   <Link href={`/admin/tenants/${s.id}`} className="flex items-center gap-3 rounded-2xl bg-muted/60 p-3 text-sm hover:bg-muted">
                     <span className="font-medium">{s.name}</span>
                     <span className="text-muted-foreground">/{s.slug}</span>
-                    <span className={`ml-auto rounded-full px-2 py-0.5 text-xs font-medium ${s.is_owner ? "bg-primary text-primary-foreground" : "bg-card"}`}>{s.role}</span>
+                    <span className={`ml-auto text-xs ${s.is_owner ? "font-medium text-foreground" : "text-muted-foreground"}`}>{s.role}</span>
                   </Link>
                 </li>
               ))}
@@ -88,7 +88,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
         </Panel>
 
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Active sessions</h2>
+          <h2 className="text-lg font-medium">Active sessions</h2>
           {sessions.length === 0 ? <p className="text-sm text-muted-foreground">Not signed in anywhere.</p> : (
             <ul className="grid gap-2 text-sm">
               {sessions.map((s) => (
@@ -102,7 +102,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
         </Panel>
 
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Admin history</h2>
+          <h2 className="text-lg font-medium">Admin history</h2>
           {history.length === 0 ? <p className="text-sm text-muted-foreground">No admin actions on this user.</p> : (
             <ul className="grid gap-2 text-sm">
               {history.map((h, i) => (

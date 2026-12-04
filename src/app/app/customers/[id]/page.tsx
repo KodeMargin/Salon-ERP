@@ -9,12 +9,14 @@ import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import { STATUS_LABEL, UPCOMING } from "../../bookings/status";
-import { anonymiseCustomer, saveCustomerNotes } from "../actions";
+import { buttonVariants } from "@/components/ui/button";
+import { ALERTS, Alerts, STATUS_LABEL, UPCOMING } from "../../bookings/status";
+import { anonymiseCustomer, saveAlerts, saveCustomerNotes } from "../actions";
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure. */
 export default async function CustomerPage({ params }: PageProps<"/app/customers/[id]">) {
   const { user, tenant, can } = await requirePermission("customers:view");
+  const check = "size-4 accent-primary";
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const { c, bookings } = await withUser(user.id, async (db) => {
@@ -42,7 +44,9 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
           {c.phone && <a href={`tel:${c.phone}`} className="hover:underline">{formatPhone(c.phone)}</a>}
           {c.anonymised_at && <span>Personal data deleted on {formatDateTime(c.anonymised_at, tenant.timezone)}</span>}
         </p>
-      } />
+      }>
+        {!c.anonymised_at && can("bookings:create") && <Link href={`/app/bookings/new?customer=${c.id}`} className={buttonVariants()}>New booking</Link>}
+      </PageHeader>
 
       {/* Wide screens: figures, notes and erasure on the left, the visit history on the right. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
@@ -53,8 +57,24 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
         ))}
       </dl>
 
+      <Alerts alerts={c.alerts} />
       {!c.anonymised_at && (
         <fieldset disabled={!can("customers:update")} className="contents">
+        <ActionForm action={saveAlerts.bind(null, c.id)} submit="Save alerts">
+          <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+            <legend className="mb-2 font-medium">Alerts (shown whenever they&apos;re booked)</legend>
+            {ALERTS.map((a) => (
+              <label key={a} className="flex items-center gap-2">
+                <input type="checkbox" name="alert" value={a} defaultChecked={c.alerts.includes(a)} className={check} /> {a}
+              </label>
+            ))}
+          </fieldset>
+          <label className="grid gap-2 text-sm font-medium">
+            Other alerts, separated by commas
+            <input name="custom" maxLength={400} defaultValue={c.alerts.filter((a: string) => !ALERTS.includes(a)).join(", ")}
+              placeholder="Nut allergy, needs a ramp" className="h-9 rounded-lg border border-input px-3 font-normal" />
+          </label>
+        </ActionForm>
         <ActionForm action={saveCustomerNotes.bind(null, c.id)} submit="Save notes">
           <label className="grid gap-2 text-sm font-medium">
             Notes (allergies, preferences…)

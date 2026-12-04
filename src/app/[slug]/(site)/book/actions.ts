@@ -4,12 +4,12 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { localDate } from "@/lib/availability";
-import { candidatesAt, findOrCreateCustomer, insertBooking, loadAvailability, newManageToken, notify, SLOT_TAKEN } from "@/lib/booking";
+import { localDate, plansAt } from "@/lib/availability";
+import { findOrCreateCustomer, insertAppointment, loadAvailability, newManageToken, notify, resolveVisit, SLOT_TAKEN } from "@/lib/booking";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, transaction } from "@/lib/db";
 import { firstIssue, optional } from "@/lib/validation";
-import { getPublicTenant, isOpen } from "../data";
+import { getPublicTenant, isOpen } from "../../data";
 
 const details = z.object({
   name: z.string().trim().min(1, "Enter your name.").max(100),
@@ -19,15 +19,22 @@ const details = z.object({
   note: optional(500),
   website: z.string().max(0, "Something went wrong. Please try again."), // honeypot: hidden, people leave it empty
 });
-const choice = z.object({ service: z.uuid(), staff: z.union([z.literal("any"), z.uuid()]), slot: z.iso.datetime() });
+const choice = z.object({
+  services: z.array(z.uuid()).max(6),
+  addons: z.array(z.uuid()).max(20),
+  bundle: z.uuid().nullable(),
+  staff: z.array(z.union([z.literal("any"), z.uuid()])).min(1).max(6),
+  slot: z.iso.datetime(),
+});
 const TAKEN = new Error(SLOT_TAKEN);
 
-/** FR-30/31: re-check the exact slot, match or create the customer, insert; the DB constraint has the last word. */
-export async function book(slug: string, picked: { service: string; staff: string; slot: string }, _: FormState, form: FormData): Promise<FormState> {
+/** FR-30/31: re-check the exact slot, match or create the customer, insert; the DB constraints have the last word. */
+export async function book(slug: string, base: string, picked: z.input<typeof choice>, _: FormState, form: FormData): Promise<FormState> {
   const t = await getPublicTenant(slug);
   if (!t || !isOpen(t)) return { error: "Online booking is unavailable right now." };
   const c = choice.safeParse(picked);
-  if (!c.success) return { error: "Pick a service, staff member and time again." };
+  // base is bound by the page, but bound args come from the client: only the two known shapes.
+  if (!c.success || (base !== `/${slug}` && base !== `/${slug}/embed`)) return { error: "Pick a service, staff member and time again." };
   const input = details.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const d = input.data;
@@ -39,15 +46,13 @@ export async function book(slug: string, picked: { service: string; staff: strin
   let booked;
   try {
     booked = await transaction(async (db) => {
-      const a = await loadAvailability(db, t, c.data.service, c.data.staff === "any" ? null : c.data.staff, localDate(start, t.timezone));
-      if (!a?.service.is_active) throw TAKEN;
-      const candidates = candidatesAt(a.input, start);
-      if (!candidates.length) throw TAKEN;
+      const visit = await resolveVisit(db, t.id, c.data);
+      if (!visit || visit.mains.length !== c.data.staff.length) throw TAKEN;
+      const a = await loadAvailability(db, t, visit.lines, localDate(start, t.timezone));
+      const plans = a ? plansAt(a.input, start) : [];
+      if (!a || !plans.length) throw TAKEN;
       const customerId = await findOrCreateCustomer(db, t.id, { name: d.name, email: d.email, phone }, false);
-      const b = await insertBooking(db, {
-        tenantId: t.id, customerId, serviceId: a.service.id, start, durationMin: a.service.duration_min,
-        price: a.service.price, source: "online", note: d.note, tokenHash: token.hash,
-      }, candidates);
+      const b = await insertAppointment(db, { tenantId: t.id, customerId, source: "online", note: d.note, tokenHash: token.hash }, visit.lines, plans, a.priceOf);
       if (!b) throw TAKEN; // rolls back the new customer too
       return b;
     });
@@ -56,5 +61,5 @@ export async function book(slug: string, picked: { service: string; staff: strin
     throw e;
   }
   after(() => notify(pool, t.id, booked.id, "created", token.token));
-  redirect(`/${slug}/booking/${booked.id}?t=${token.token}&new=1`);
+  redirect(`${base}/booking/${booked.id}?t=${token.token}&new=1`);
 }

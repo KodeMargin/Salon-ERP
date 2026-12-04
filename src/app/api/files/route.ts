@@ -1,9 +1,6 @@
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { currentUser, unauthorized } from "@/lib/auth/server";
-
-// Credentials, endpoint and region come from the AWS_* vars Neon injects; Neon needs path-style.
-const s3 = new S3Client({ forcePathStyle: true });
-const Bucket = "uploads";
+import { Bucket, s3 } from "@/lib/storage";
 const MAX_BYTES = 4 * 1024 * 1024; // under Vercel's 4.5 MB body limit
 
 // POST /api/files?name=photo.jpg  (raw body) -> { key }

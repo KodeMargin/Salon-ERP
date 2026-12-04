@@ -2,7 +2,7 @@
 // customer matching, the insert with "any staff" retries, manage tokens and notification emails.
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sha256 } from "@/lib/auth/server";
-import { addDays, getSlots, rankStaff, type AvailabilityInput, type Range } from "@/lib/availability";
+import { addDays, durationOf, splitPrice, type AvailabilityInput, type Busy, type Line, type Plan, type Range } from "@/lib/availability";
 import type { Db } from "@/lib/db";
 import * as mail from "@/lib/email";
 
@@ -11,55 +11,155 @@ export type Rules = {
   slot_interval_min: number; min_notice_min: number; max_advance_days: number; buffer_min: number;
 };
 
-export type Service = { id: string; name: string; duration_min: number; price: string; price_from: boolean; is_active: boolean };
+export type Service = {
+  id: string; name: string; duration_min: number; price: string; price_from: boolean; is_active: boolean; is_addon: boolean; buffer_min: number;
+};
+
+/** One line of a visit, as asked for. staffId null = any. sameAs: an add-on, done by line sameAs's staff. price: a bundle's share. */
+export type LineRequest = { serviceId: string; staffId: string | null; sameAs?: number; price?: string };
 
 /**
- * Everything getSlots needs for one salon-local date, one query per table, bookings for the day ±1 (zone edges).
- * staffId null = "any": every active staff member assigned to the service.
+ * Everything getSlots needs for one salon-local date and visit, one query per table, busy times for the day ±1 (zone edges).
+ * exclude: booking ids being moved (they don't block themselves).
  */
-export async function loadAvailability(db: Db, t: Rules, serviceId: string, staffId: string | null, date: string, excludeBookingId: string | null = null) {
+export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], date: string, exclude: string[] = []) {
   const q = <R>(sql: string, args: unknown[]) => db.query(sql, args).then((r) => r.rows as R[]);
-  const [[service], staff] = await Promise.all([
-    q<Service>("select id, name, duration_min, price, price_from, is_active from services where tenant_id = $1 and id = $2", [t.id, serviceId]),
-    q<{ id: string }>(
-      `select s.id from staff s join staff_services ss on ss.tenant_id = s.tenant_id and ss.staff_id = s.id
-        where s.tenant_id = $1 and ss.service_id = $2 and s.is_active and ($3::uuid is null or s.id = $3)
-        order by s.sort_order, s.name, s.id`,
-      [t.id, serviceId, staffId],
-    ),
+  const ids = [...new Set(req.map((l) => l.serviceId))];
+  const [services, assigned, active, levels, needs] = await Promise.all([
+    q<Service>(
+      `select id, name, duration_min, price, price_from, is_active, is_addon, coalesce(buffer_min, $3) buffer_min
+         from services where tenant_id = $1 and id = any($2)`, [t.id, ids, t.buffer_min]),
+    q<{ service_id: string; id: string }>(
+      `select ss.service_id, s.id from staff s join staff_services ss on ss.tenant_id = s.tenant_id and ss.staff_id = s.id
+        where s.tenant_id = $1 and ss.service_id = any($2) and s.is_active order by s.sort_order, s.name, s.id`, [t.id, ids]),
+    q<{ id: string; level_id: string | null }>("select id, level_id from staff where tenant_id = $1 and is_active order by sort_order, name, id", [t.id]),
+    q<{ service_id: string; level_id: string; price: string; duration_min: number | null }>(
+      "select service_id, level_id, price, duration_min from service_level_prices where tenant_id = $1 and service_id = any($2)", [t.id, ids]),
+    q<{ service_id: string; id: string; quantity: number }>(
+      `select sr.service_id, r.id, r.quantity from service_resources sr join resources r on r.tenant_id = sr.tenant_id and r.id = sr.resource_id
+        where sr.tenant_id = $1 and sr.service_id = any($2)`, [t.id, ids]),
   ]);
-  if (!service) return null;
-  const staffIds = staff.map((s) => s.id);
+  const byId = new Map(services.map((s) => [s.id, s]));
+  if (req.some((l) => !byId.has(l.serviceId))) return null;
+  const levelOf = new Map(active.map((s) => [s.id, s.level_id]));
+  const levelRow = (serviceId: string, staffId: string) => levels.find((l) => l.service_id === serviceId && l.level_id === levelOf.get(staffId));
+
+  const lineStaff = req.map((l) => {
+    // An add-on goes to whoever does its main line, whether or not they're assigned to the add-on itself.
+    const pool = l.sameAs !== undefined ? active.map((s) => s.id) : assigned.filter((a) => a.service_id === l.serviceId).map((a) => a.id);
+    return pool.filter((id) => !l.staffId || id === l.staffId);
+  });
+  const staffIds = [...new Set(lineStaff.flat())];
+  const resourceIds = [...new Set(needs.map((n) => n.id))];
   const from = `${addDays(date, -1)}T00:00:00Z`, to = `${addDays(date, 2)}T00:00:00Z`;
-  const busy = `select staff_id "staffId", start_at start, end_at "end" from %s
-                 where tenant_id = $1 and staff_id = any($2) and start_at < $4 and end_at > $3`;
-  const [businessHours, staffHours, timeOff, bookings, closures] = await Promise.all([
+  const [businessHours, staffHours, timeOff, blocks, bookings, held, closures] = await Promise.all([
     q<Range>(`select weekday, to_char(open_time, 'HH24:MI') start, to_char(close_time, 'HH24:MI') "end" from business_hours where tenant_id = $1`, [t.id]),
     q<Range & { staffId: string }>(
       `select staff_id "staffId", weekday, to_char(start_time, 'HH24:MI') start, to_char(end_time, 'HH24:MI') "end"
          from staff_hours where tenant_id = $1 and staff_id = any($2)`, [t.id, staffIds]),
-    q<AvailabilityInput["timeOff"][number]>(busy.replace("%s", "staff_time_off"), [t.id, staffIds, from, to]),
-    q<AvailabilityInput["bookings"][number]>(
-      busy.replace("%s", "bookings") + " and status not in ('cancelled','no_show') and id is distinct from $5",
-      [t.id, staffIds, from, to, excludeBookingId]),
+    q<Busy>(`select staff_id "staffId", start_at start, end_at "end" from staff_time_off
+              where tenant_id = $1 and staff_id = any($2) and start_at < $4 and end_at > $3`, [t.id, staffIds, from, to]),
+    q<Busy & { staffId: string | null }>(
+      `select staff_id "staffId", start_at start, end_at "end" from blocks
+        where tenant_id = $1 and (staff_id is null or staff_id = any($2)) and start_at < $4 and end_at > $3`, [t.id, staffIds, from, to]),
+    q<Busy>(
+      `select b.staff_id "staffId", b.start_at start, b.end_at "end", coalesce(v.buffer_min, $6) "bufferMin"
+         from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
+        where b.tenant_id = $1 and b.staff_id = any($2) and b.start_at < $4 and b.end_at > $3
+          and b.status not in ('cancelled','no_show') and b.id <> all($5::uuid[])`, [t.id, staffIds, from, to, exclude, t.buffer_min]),
+    q<{ resource_id: string; unit: number; start: Date; end: Date }>(
+      `select resource_id, unit, start_at start, end_at "end" from booking_resources
+        where tenant_id = $1 and resource_id = any($2) and start_at < $4 and end_at > $3 and booking_id <> all($5::uuid[])`,
+      [t.id, resourceIds, from, to, exclude]),
     q<{ date: string }>("select date::text date from closures where tenant_id = $1 and date = $2", [t.id, date]),
   ]);
   // Staff with no hours saved work the salon's opening hours (the staff page shows those as their default).
   const withHours = new Set(staffHours.map((h) => h.staffId));
   for (const id of staffIds) if (!withHours.has(id)) staffHours.push(...businessHours.map((h) => ({ ...h, staffId: id })));
+  // A whole-salon block (staff_id null) blocks everyone.
+  for (const b of blocks) timeOff.push(...(b.staffId ? [b as Busy] : staffIds.map((staffId) => ({ ...b, staffId }))));
 
+  const lines: Line[] = req.map((l, i) => {
+    const s = byId.get(l.serviceId)!;
+    const durations: Record<string, number> = {};
+    for (const id of lineStaff[i]) {
+      const d = levelRow(s.id, id)?.duration_min;
+      if (d) durations[id] = d;
+    }
+    const resources = needs.filter((n) => n.service_id === s.id)
+      .map((n) => ({ units: n.quantity, busy: held.filter((h) => h.resource_id === n.id) }));
+    return { staffIds: lineStaff[i], durationMin: s.duration_min, durations, bufferMin: s.buffer_min, sameAs: l.sameAs, resources };
+  });
   const input: AvailabilityInput = {
-    timezone: t.timezone, slotIntervalMin: t.slot_interval_min, minNoticeMin: t.min_notice_min,
-    maxAdvanceDays: t.max_advance_days, bufferMin: t.buffer_min, durationMin: service.duration_min,
-    staffIds, businessHours, staffHours, timeOff, bookings, closures: closures.map((c) => c.date), date, now: new Date(),
+    timezone: t.timezone, slotIntervalMin: t.slot_interval_min, minNoticeMin: t.min_notice_min, maxAdvanceDays: t.max_advance_days,
+    lines, businessHours, staffHours, timeOff, bookings, closures: closures.map((c) => c.date), date, now: new Date(),
   };
-  return { service, input };
+  /** The line's price with this staff member: the bundle share, else their level's price, else the service's. */
+  const priceOf = (i: number, staffId: string) => req[i].price ?? levelRow(req[i].serviceId, staffId)?.price ?? byId.get(req[i].serviceId)!.price;
+  return { services: req.map((l) => byId.get(l.serviceId)!), input, priceOf };
 }
 
-/** Staff who can take `start` (UTC), best first ("any": fewest bookings that day). [] = not available. */
-export function candidatesAt(input: AvailabilityInput, start: Date) {
-  const slot = getSlots(input).find((s) => +s.start === +start);
-  return slot ? rankStaff(slot.staffIds, input.bookings, input.date, input.timezone) : [];
+/** Desk rules: no minimum notice, no booking horizon, any minute (walk-ins and odd times are fine). */
+export const deskRules = (input: AvailabilityInput): AvailabilityInput =>
+  ({ ...input, slotIntervalMin: 1, minNoticeMin: 0, maxAdvanceDays: 100_000, now: new Date(0) });
+
+/** "Book anyway": the lines back to back from `start` with the staff asked for (else the first who can), free or not. */
+export function forcedPlan(input: AvailabilityInput, start: Date): Plan | null {
+  const plan: Plan = [];
+  let t = +start;
+  for (const line of input.lines) {
+    const staffId = line.sameAs !== undefined ? plan[line.sameAs]?.staffId : line.staffIds[0];
+    if (!staffId) return null;
+    const end = t + durationOf(line, staffId) * 60_000;
+    plan.push({ staffId, start: new Date(t), end: new Date(end) });
+    t = end;
+  }
+  return plan;
+}
+
+export type VisitRequest = { services: string[]; addons: string[]; bundle: string | null; staff: string[] };
+type Main = { service: Service; staff: string | null; addons: Service[]; options: Service[] };
+
+/**
+ * The public flow's choice → lines: each main service (or each of a bundle's services) with its picked add-ons straight after it.
+ * staff[k] is main k's staff member ("any" or an id). null = something isn't bookable any more.
+ */
+export async function resolveVisit(db: Db, tenantId: string, v: VisitRequest) {
+  const q = <R>(sql: string, args: unknown[]) => db.query(sql, args).then((r) => r.rows as R[]);
+  const [bundle] = v.bundle
+    ? await q<{ id: string; name: string; price: string; description: string | null; services: string[] }>(
+        `select b.id, b.name, b.price, b.description, array(select service_id from bundle_services bs where bs.bundle_id = b.id order by position) services
+           from bundles b where b.tenant_id = $1 and b.id = $2 and b.is_active`, [tenantId, v.bundle])
+    : [];
+  if (v.bundle && !bundle?.services.length) return null;
+  const mainIds = bundle ? bundle.services : v.services;
+  if (!mainIds.length || mainIds.length > 6) return null;
+  const [services, links] = await Promise.all([
+    q<Service>(
+      `select id, name, duration_min, price, price_from, is_active, is_addon, 0 buffer_min from services
+        where tenant_id = $1 and is_active and (id = any($2) or id in (select addon_id from service_addons where tenant_id = $1 and service_id = any($2)))`,
+      [tenantId, mainIds]),
+    q<{ service_id: string; addon_id: string }>("select service_id, addon_id from service_addons where tenant_id = $1 and service_id = any($2)", [tenantId, mainIds]),
+  ]);
+  const byId = new Map(services.map((s) => [s.id, s]));
+  if (mainIds.some((id) => !byId.has(id) || (!bundle && byId.get(id)!.is_addon))) return null;
+
+  const taken = new Set<string>();
+  const mains: Main[] = mainIds.map((id, k) => {
+    const options = links.filter((l) => l.service_id === id).map((l) => byId.get(l.addon_id)).filter((s): s is Service => !!s?.is_addon);
+    const addons = options.filter((o) => v.addons.includes(o.id) && !taken.has(o.id));
+    addons.forEach((a) => taken.add(a.id));
+    const staff = v.staff[k];
+    return { service: byId.get(id)!, staff: staff && staff !== "any" ? staff : null, addons, options };
+  });
+  const shares = bundle ? splitPrice(Number(bundle.price), mains.map((m) => Number(m.service.price))) : null;
+  const lines: LineRequest[] = [];
+  mains.forEach((m, k) => {
+    const main = lines.length;
+    lines.push({ serviceId: m.service.id, staffId: m.staff, price: shares?.[k].toFixed(2) });
+    for (const a of m.addons) lines.push({ serviceId: a.id, staffId: null, sameAs: main });
+  });
+  return { bundle: bundle ?? null, mains, lines };
 }
 
 /**
@@ -94,57 +194,97 @@ export const newManageToken = () => {
 };
 
 /**
- * Inserts the appointment and its one service line with the first candidate staff member who is still free. A parallel
- * booking that took the slot fails with 23P01 (exclusion constraint); then the next candidate is tried.
- * null = nobody left: the caller rolls back, which removes the appointment too.
+ * Inserts the appointment and its lines with the first plan whose staff and resources are still free. A parallel booking
+ * that took any of it fails with 23P01 (exclusion constraint); then the next plan is tried.
+ * null = no plan left: the caller rolls back, which removes the appointment too.
  */
-export async function insertBooking(
+export async function insertAppointment(
   db: Db,
-  b: { tenantId: string; customerId: string; serviceId: string; start: Date; durationMin: number; price: string; source: "online" | "manual"; note: string | null; tokenHash: string },
-  candidates: string[],
+  a: { tenantId: string; customerId: string; source: "online" | "manual"; note: string | null; tokenHash: string; seriesId?: string | null },
+  req: LineRequest[],
+  plans: Plan[],
+  priceOf: (i: number, staffId: string) => string,
 ) {
-  const { rows: [a] } = await db.query(
-    `insert into appointments (tenant_id, customer_id, source, customer_note, manage_token_hash) values ($1, $2, $3, $4, $5) returning id`,
-    [b.tenantId, b.customerId, b.source, b.note, b.tokenHash],
+  const { rows: [appt] } = await db.query(
+    `insert into appointments (tenant_id, customer_id, source, customer_note, manage_token_hash, series_id) values ($1, $2, $3, $4, $5, $6) returning id`,
+    [a.tenantId, a.customerId, a.source, a.note, a.tokenHash, a.seriesId ?? null],
   );
-  for (const staffId of candidates) {
-    await db.query("savepoint pick_staff");
+  for (const plan of plans) {
+    await db.query("savepoint pick_plan");
     try {
-      const { rows } = await db.query(
-        `insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price)
-         values ($1, $2, $3, $4, $5, $6, $6::timestamptz + make_interval(mins => $7), $8) returning id`,
-        [b.tenantId, a.id, b.customerId, staffId, b.serviceId, b.start, b.durationMin, b.price],
-      );
-      await db.query("release savepoint pick_staff");
-      return { id: rows[0].id as string, staffId };
+      const ids: string[] = [];
+      for (const [i, l] of plan.entries()) {
+        const { rows } = await db.query(
+          `insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price)
+           values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+          [a.tenantId, appt.id, a.customerId, l.staffId, req[i].serviceId, l.start, l.end, priceOf(i, l.staffId)],
+        );
+        ids.push(rows[0].id);
+      }
+      await db.query("release savepoint pick_plan");
+      return { id: ids[0], ids, appointmentId: appt.id as string, plan };
     } catch (e) {
-      await db.query("rollback to savepoint pick_staff");
+      await db.query("rollback to savepoint pick_plan");
       if ((e as { code?: string }).code !== "23P01") throw e;
     }
   }
   return null;
 }
 
+/**
+ * Moves a visit's lines to the plan's times and staff. Exclusion rules are checked row by row, so lines are written in
+ * the direction of travel: a line never lands on a sibling that hasn't moved yet.
+ */
+export async function moveLines(db: Db, tenantId: string, lines: { id: string; start_at: string | Date }[], plan: Plan) {
+  const order = [...lines.keys()];
+  if (+plan[0].start > +new Date(lines[0].start_at)) order.reverse();
+  for (const i of order) {
+    await db.query("update bookings set start_at = $3, end_at = $4, staff_id = $5 where tenant_id = $1 and id = $2",
+      [tenantId, lines[i].id, plan[i].start, plan[i].end, plan[i].staffId]);
+  }
+}
+
+/** A visit's lines pinned to who does them now, for moving it: add-ons stay with the line before them. */
+export const pinnedLines = (lines: { service_id: string; staff_id: string; is_addon: boolean }[]): LineRequest[] =>
+  lines.map((l, i) => ({ serviceId: l.service_id, staffId: l.staff_id, sameAs: l.is_addon && lines[i - 1]?.staff_id === l.staff_id ? i - 1 : undefined }));
+
 export const SLOT_TAKEN = "This slot was just taken — please pick another.";
 
-/** One booking with everything the emails and the manage page show. */
+/**
+ * One booking with everything the emails and the manage page show, for its whole visit: every line's service and staff,
+ * the visit's start, end and total. id, status, staff_id and service_id are the booking's own.
+ */
 export async function bookingDetails(db: Db, tenantId: string, id: string) {
   const { rows } = await db.query(
-    `select b.id, b.start_at, b.end_at, b.status, b.price, a.customer_note, a.manage_token_hash, b.appointment_id, b.staff_id, b.service_id,
-            v.name service_name, v.price_from, v.duration_min, s.name staff_name,
+    `select b.id, b.status, b.appointment_id, b.staff_id, b.service_id, a.customer_note, a.manage_token_hash, a.series_id,
+            l.start_at, l.end_at, l.price, l.service_name, l.price_from, l.staff_name, l.lines,
+            extract(epoch from l.end_at - l.start_at)::int / 60 duration_min,
             c.name customer_name, c.email customer_email, c.phone customer_phone,
             json_build_object('id', t.id, 'slug', t.slug, 'name', t.name, 'email', t.email, 'phone', t.phone, 'address', t.address,
                               'timezone', t.timezone, 'currency', t.currency) tenant
        from bookings b
        join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
-       join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
-       join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
        join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
        join tenants t on t.id = b.tenant_id
+       cross join lateral (
+         select min(x.start_at) start_at, max(x.end_at) end_at, sum(x.price) price, bool_or(v.price_from) price_from,
+                string_agg(v.name, ' + ' order by x.start_at) service_name,
+                string_agg(distinct s.name, ' & ') staff_name,
+                json_agg(json_build_object('id', x.id, 'service_id', x.service_id, 'staff_id', x.staff_id, 'is_addon', v.is_addon,
+                                           'start_at', x.start_at, 'end_at', x.end_at)
+                         order by x.start_at) lines
+           from bookings x
+           join services v on v.tenant_id = x.tenant_id and v.id = x.service_id
+           join staff s on s.tenant_id = x.tenant_id and s.id = x.staff_id
+          where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id
+            and (x.status not in ('cancelled','no_show') or x.status = b.status)) l
       where b.tenant_id = $1 and b.id = $2`,
     [tenantId, id],
   );
-  return rows[0] as (mail.BookingDetails & { manage_token_hash: string | null; appointment_id: string; staff_id: string; service_id: string; duration_min: number }) | undefined;
+  return rows[0] as (mail.BookingDetails & {
+    manage_token_hash: string | null; appointment_id: string; series_id: string | null; staff_id: string; service_id: string; duration_min: number;
+    lines: { id: string; service_id: string; staff_id: string; is_addon: boolean; start_at: string; end_at: string }[];
+  }) | undefined;
 }
 
 /** Constant-time check of a manage-link token against the stored hash. */

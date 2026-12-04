@@ -20,9 +20,9 @@ export function FormDialog({ label, title, description, variant = "default", siz
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger render={<Button variant={variant} size={size} />}>{label}</DialogTrigger>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto rounded-3xl p-6 sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-5 overflow-y-auto rounded-2xl p-6 sm:max-w-lg">
         <div className="grid gap-1 pr-8">
-          <DialogTitle className="text-xl font-semibold text-primary">{title}</DialogTitle>
+          <DialogTitle className="text-2xl font-medium">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
         </div>
         <DialogDone.Provider value={() => setOpen(false)}>{children}</DialogDone.Provider>

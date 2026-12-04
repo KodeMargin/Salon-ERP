@@ -35,12 +35,13 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
 
   const data = await withUser(user.id, async (c) => {
     const q = (sql: string, args: unknown[] = [tenant.id, id]) => c.query(sql, args).then((r) => r.rows);
-    const [[s], services, hours, businessHours, timeOff, [invite], roles] = await Promise.all([
+    const [[s], services, hours, businessHours, timeOff, [invite], roles, levels] = await Promise.all([
       q(`select s.*, exists (select 1 from tenant_members m where m.tenant_id = s.tenant_id and m.staff_id = s.id) has_login
            from staff s where s.tenant_id = $1 and s.id = $2`),
-      q(`select v.id, v.name, v.category, v.is_active, ss.staff_id is not null assigned
+      q(`select v.id, v.name, k.name category, v.is_active, v.is_addon, ss.staff_id is not null assigned
            from services v left join staff_services ss on ss.service_id = v.id and ss.staff_id = $2
-          where v.tenant_id = $1 order by v.category nulls last, v.sort_order, v.name`),
+           left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
+          where v.tenant_id = $1 order by v.is_addon, k.sort_order nulls last, v.sort_order, v.name`),
       q(`select weekday, to_char(start_time, 'HH24:MI') start, to_char(end_time, 'HH24:MI') "end"
            from staff_hours where tenant_id = $1 and staff_id = $2 order by start_time`),
       q(`select weekday, to_char(open_time, 'HH24:MI') start, to_char(close_time, 'HH24:MI') "end"
@@ -51,8 +52,9 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
           where tenant_id = $1 and staff_id = $2 and used_at is null and expires_at > now()
           order by expires_at desc limit 1`, [tenant.id, id, tenant.timezone]),
       q("select id, name, is_owner from roles where tenant_id = $1 order by is_owner desc, name", [tenant.id]),
+      q("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id]),
     ]);
-    return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles };
+    return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles, levels };
   });
   const { s, services, timeOff, invite } = data;
   const roleOptions = data.roles.filter((r) => me.isOwner || !r.is_owner).map((r) => ({ value: r.id, label: r.name }));
@@ -77,6 +79,10 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
             <Field label="Email" name="email" type="email" defaultValue={s.email ?? ""} />
             <Field label="Photo URL" name="photoUrl" type="url" placeholder="https://…" defaultValue={s.photo_url ?? ""} />
+            {data.levels.length > 0 && (
+              <SelectField label="Level (sets their prices)" name="levelId" defaultValue={s.level_id ?? ""}
+                options={[{ value: "", label: "No level" }, ...data.levels.map((l) => ({ value: l.id, label: l.name }))]} />
+            )}
             <div className="grid gap-2">
               <Label htmlFor="bio">Bio</Label>
               <Textarea id="bio" name="bio" rows={3} maxLength={1000} defaultValue={s.bio ?? ""} />
@@ -132,7 +138,7 @@ export default async function StaffMemberPage({ params }: PageProps<"/app/staff/
                 <label key={v.id} className="flex items-center gap-2 text-sm">
                   <input type="checkbox" name="service" value={v.id} defaultChecked={v.assigned} className={check} />
                   {v.name}
-                  <span className="text-muted-foreground">{[v.category, !v.is_active && "hidden"].filter(Boolean).join(" · ")}</span>
+                  <span className="text-muted-foreground">{[v.category, v.is_addon && "add-on", !v.is_active && "hidden"].filter(Boolean).join(" · ")}</span>
                 </label>
               ))}
               </div>

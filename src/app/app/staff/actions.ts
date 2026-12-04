@@ -34,6 +34,7 @@ const staffSchema = z.object({
   photoUrl: httpsUrl("The photo must be an https:// link."),
   bio: optional(1000),
   isActive: checkbox,
+  levelId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
 });
 
 export async function saveStaff(id: string, _: FormState, form: FormData): Promise<FormState> {
@@ -44,8 +45,8 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
   const s = input.data;
   await withUser(user.id, (c) =>
     c.query(
-      "update staff set name = $3, email = $4, photo_url = $5, bio = $6, is_active = $7 where tenant_id = $1 and id = $2",
-      [tenant.id, id, s.name, s.email, s.photoUrl, s.bio, s.isActive],
+      "update staff set name = $3, email = $4, photo_url = $5, bio = $6, is_active = $7, level_id = $8 where tenant_id = $1 and id = $2",
+      [tenant.id, id, s.name, s.email, s.photoUrl, s.bio, s.isActive, s.levelId],
     ),
   );
   refresh();
@@ -170,5 +171,32 @@ export async function deleteTimeOff(id: string) {
   const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from staff_time_off where tenant_id = $1 and id = $2", [tenant.id, id]));
+  refresh();
+}
+
+// ============ 1.15 levels ============
+
+/** Junior, senior, director…: services can be priced per level. */
+export async function addLevel(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("staff:manage");
+  const n = z.string().trim().min(1, "Enter a level, e.g. Senior.").max(50).safeParse(form.get("name") ?? "");
+  if (!n.success) return { error: firstIssue(n.error) };
+  try {
+    await withUser(user.id, (c) => c.query(
+      "insert into staff_levels (tenant_id, name, sort_order) select $1, $2, coalesce(max(sort_order) + 1, 0) from staff_levels where tenant_id = $1",
+      [tenant.id, n.data]));
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "That level already exists." };
+    throw e;
+  }
+  refresh();
+  return { ok: "Level added." };
+}
+
+/** Staff on it go back to no level (their services' own prices); its prices go too. */
+export async function deleteLevel(id: string) {
+  const { user, tenant } = await requirePermission("staff:manage");
+  if (!isUuid(id)) return;
+  await withUser(user.id, (c) => c.query("delete from staff_levels where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
 }

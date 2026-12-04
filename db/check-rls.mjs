@@ -177,6 +177,50 @@ try {
   assert.equal((await c.query("select 1 from audit_log")).rowCount, 0);
   ok("the audit log needs audit:view");
 
+  // --- services, calendar and booking (008) ---
+  await asOwner();
+  const room = (await one("insert into resources (tenant_id, name, quantity) values ($1, 'Room', 1) returning id", [A])).id;
+  await c.query("insert into service_resources (tenant_id, service_id, resource_id) values ($1, $2, $3)", [A, svcA, room]);
+  await c.query(booking, [A, cust, s1, svcA, "2030-02-01T10:00Z", null]);
+  await fails("23P01", booking, [A, cust, s2, svcA, "2030-02-01T10:15Z", null]);
+  ok("a room in use refuses a second booking even with another stylist (23P01)");
+  await c.query("update resources set quantity = 2 where id = $1", [room]);
+  await c.query(booking, [A, cust, s2, svcA, "2030-02-01T10:15Z", null]);
+  const units = async () => (await c.query("select unit from booking_resources where resource_id = $1 order by unit", [room])).rows.map((r) => r.unit);
+  assert.deepEqual(await units(), [0, 1]);
+  await c.query("update bookings set status = 'no_show' where staff_id = $1 and start_at = '2030-02-01T10:00Z'", [s1]);
+  assert.deepEqual(await units(), [1]);
+  ok("a second unit takes the overlap; a no-show frees its unit");
+
+  const menuUser = await user("menu-a");
+  const menuRole = (await one("insert into roles (tenant_id, name) values ($1, 'Menu') returning id", [A])).id;
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'services:manage')", [A, menuRole]);
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, menuUser, menuRole]);
+  assert.equal((await one("select count(*)::int n from role_permissions rp join roles r on r.id = rp.role_id where r.tenant_id = $1 and r.name = 'Manager' and permission = 'prices:update'", [A])).n, 1);
+  ok("the seeded Manager can change prices");
+  const level = (await one("insert into staff_levels (tenant_id, name) values ($1, 'Senior') returning id", [A])).id;
+  await as(menuUser);
+  assert.equal((await c.query("update services set duration_min = 45 where id = $1", [svcA])).rowCount, 1);
+  await fails("42501", "update services set price = 1 where id = $1", [svcA]);
+  await fails("42501", "insert into services (tenant_id, name, duration_min, price) values ($1, 'x', 30, 5)", [A]);
+  await c.query("insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
+  await fails("42501", "insert into service_level_prices (tenant_id, service_id, level_id, price) values ($1, $2, $3, 9)", [A, svcA, level]);
+  ok("services:manage edits services but not prices (prices:update)");
+
+  await asOwner();
+  await as(staffUser);
+  const block = "insert into blocks (tenant_id, start_at, end_at) values ($1, '2030-03-01T10:00Z', '2030-03-01T11:00Z')";
+  await fails("42501", block, [A]);
+  await fails("42501", "insert into booking_resources (tenant_id, booking_id, resource_id, unit, start_at, end_at) select $1, id, $2, 5, start_at, end_at from bookings limit 1", [A, room]);
+  ok("a stylist can't block time; nobody writes booking_resources but its trigger");
+  await asOwner();
+  await as(ownerA); // deskUser is a Stylist by now (team manager test above)
+  await c.query(block, [A]);
+  const visit = (await one("select appointment_id from bookings where staff_id = $1 and start_at = '2030-02-01T10:15Z'", [s2])).appointment_id;
+  await c.query("update bookings set status = 'arrived' where appointment_id = $1", [visit]);
+  assert.ok((await one("select arrived_at from appointments where id = $1", [visit])).arrived_at);
+  ok("bookings:update blocks time; marking a visit arrived records the arrival time");
+
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");
   assert.equal((await c.query("select 1 from tenants")).rowCount, 0);

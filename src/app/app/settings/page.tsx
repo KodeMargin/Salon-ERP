@@ -6,17 +6,14 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
-import { countries, formatPhone } from "@/lib/country";
+import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
-import { formatDate, WEEK } from "@/lib/format";
-import { addClosure, addTaxRate, deleteClosure, deleteTaxRate, saveHours, saveProfile, saveReceipt, saveRules, saveTaxMode } from "./actions";
+import { appUrl } from "@/lib/email";
+import { formatDate, tzOptions, WEEK } from "@/lib/format";
+import { addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, saveHours, saveLogo, saveProfile, saveReceipt, saveRules, saveTaxMode } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
-const countryOptions = [
-  { value: "", label: "International (+…)" },
-  ...countries.map((c) => ({ value: c.code, label: `${c.flag} ${c.name} ${c.callingCode}` })),
-];
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
@@ -36,11 +33,10 @@ export default async function SettingsPage() {
     ]);
     return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows };
   });
-  const tzOptions = [...new Set([t.timezone, ...Intl.supportedValuesOf("timeZone")])].sort().map((z) => ({ value: z, label: z.replaceAll("_", " ") }));
 
   return (
     <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax and receipts." />
+      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax and receipts, and your booking link." />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -48,24 +44,47 @@ export default async function SettingsPage() {
           <TabsTrigger value="rules">Booking rules</TabsTrigger>
           <TabsTrigger value="closures">Closures</TabsTrigger>
           <TabsTrigger value="tax">Tax &amp; receipts</TabsTrigger>
+          <TabsTrigger value="online">Online booking</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="profile" className="pt-4">
+        <TabsContent value="profile" className="grid gap-6 pt-4">
           <fieldset disabled={readOnly} className="contents">
+          <section aria-labelledby="logo-heading" className="flex flex-wrap items-start gap-4 rounded-xl border p-4">
+            {t.logo_url ? (
+              // eslint-disable-next-line @next/next/no-img-element -- an upload served by /api/logo, or an older https link
+              <img src={t.logo_url} alt="Current logo" width={64} height={64} className="size-16 rounded-lg object-cover ring-1 ring-foreground/[0.07]" />
+            ) : (
+              <span aria-hidden className="grid size-16 place-items-center rounded-lg bg-primary text-2xl font-medium text-primary-foreground">{t.name.charAt(0).toUpperCase()}</span>
+            )}
+            <div className="grid min-w-0 flex-1 gap-1">
+              <h2 id="logo-heading" className="text-sm font-medium">Logo</h2>
+              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 512 KB. It shows next to your salon name in the sidebar and on your booking page.</p>
+              {/* ActionForm is a size container, so each one gets a block of its own width (not a flex item, which would collapse it) */}
+              <div className="grid max-w-sm gap-2 pt-2">
+                <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
+                  <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required aria-label="Logo image"
+                    className="text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
+                </ActionForm>
+                {t.logo_url && <ActionForm action={removeLogo} submit="Remove logo" variant="outline"><></></ActionForm>}
+              </div>
+            </div>
+          </section>
           <ActionForm action={saveProfile} submit="Save profile">
             <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
             <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} />
             {/* data-field: the pair takes one column of the form's two */}
             <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-              <SelectField label="Phone country" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
+              <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
               <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} />
             </div>
             <Field label="Address" name="address" defaultValue={t.address ?? ""} />
+            <Field label="Website" name="website" placeholder="yoursalon.com" defaultValue={t.website ?? ""} />
             <Field label="Instagram" name="instagram" placeholder="@yoursalon" defaultValue={t.instagram ? `@${t.instagram}` : ""} />
-            <Field label="Logo URL" name="logoUrl" type="url" placeholder="https://…" defaultValue={t.logo_url ?? ""} />
-            <SelectField label="Time zone" name="timezone" options={tzOptions} defaultValue={t.timezone} />
+            <Field label="Facebook" name="facebook" placeholder="facebook.com/yoursalon" defaultValue={t.facebook ? `facebook.com/${t.facebook}` : ""} />
+            <Field label="TikTok" name="tiktok" placeholder="@yoursalon" defaultValue={t.tiktok ? `@${t.tiktok}` : ""} />
+            <SelectField label="Time zone" name="timezone" options={tzOptions(t.timezone)} defaultValue={t.timezone} />
             <SelectField label="Currency" name="currency" options={currencyOptions} defaultValue={t.currency.trim()} />
-            <Field label="Brand colour" name="brandColor" type="color" defaultValue={t.brand_color ?? "#111827"} className="w-16 p-1" />
+            <Field label="Brand colour" name="brandColor" type="color" defaultValue={t.brand_color ?? "#6b1f2e"} className="w-16 p-1" />
             <div className="grid gap-2">
               <Label htmlFor="about">About</Label>
               <Textarea id="about" name="about" rows={4} maxLength={1000} defaultValue={t.about ?? ""} />
@@ -102,6 +121,14 @@ export default async function SettingsPage() {
             <Field label="Minimum notice (minutes)" name="minNotice" type="number" min={0} max={10080} step={15} defaultValue={t.min_notice_min} required />
             <Field label="Bookable up to (days ahead)" name="maxAdvance" type="number" min={1} max={365} defaultValue={t.max_advance_days} required />
             <Field label="Buffer between bookings (minutes)" name="buffer" type="number" min={0} max={240} step={5} defaultValue={t.buffer_min} required />
+            <h2 className="pt-2 font-medium">Cancellation policy</h2>
+            <Field label="Online changes stop (hours before, blank = at the minimum notice)" name="cancelWindow" type="number" min={0} max={336}
+              defaultValue={t.cancel_window_hours ?? ""} />
+            <Field label="Late cancellation fee (optional)" name="lateCancelFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.late_cancel_fee ?? ""} />
+            <Field label="No-show fee (optional)" name="noShowFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.no_show_fee ?? ""} />
+            <p className="text-xs text-muted-foreground">
+              Customers see the policy when they book and on their booking link. Fees are shown as policy; charge them at the desk until checkout records balances.
+            </p>
           </ActionForm>
           </fieldset>
         </TabsContent>
@@ -187,7 +214,40 @@ export default async function SettingsPage() {
           </section>
           </fieldset>
         </TabsContent>
+
+        <TabsContent value="online" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+          <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} />
+        </TabsContent>
       </Tabs>
     </Panel>
+  );
+}
+
+const snippet = "h-auto w-full rounded-lg border border-input bg-muted p-2 font-mono text-xs";
+
+/** 1.34: the booking link, the embed for the salon's own website, and where to paste the link on social profiles. */
+function OnlineBooking({ url, name }: { url: string; name: string }) {
+  const iframe = `<iframe src="${url}/embed" title="Book at ${name.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`;
+  return (
+    <>
+      <section className="grid gap-2">
+        <h2 className="font-medium">Your booking link</h2>
+        <textarea readOnly rows={1} className={snippet} value={url} aria-label="Booking link" />
+        <a href={url} target="_blank" className="text-sm underline">Open the booking page</a>
+      </section>
+      <section className="grid gap-2">
+        <h2 className="font-medium">Add booking to your website</h2>
+        <p className="text-sm text-muted-foreground">Paste this where the booking page should appear. It has no salon header, so it sits inside your own page.</p>
+        <textarea readOnly rows={4} className={snippet} value={iframe} aria-label="Embed code" />
+      </section>
+      <section className="grid gap-2 lg:col-span-2">
+        <h2 className="font-medium">Social profiles</h2>
+        <ul className="grid gap-1 text-sm text-muted-foreground">
+          <li><span className="font-medium text-foreground">Instagram:</span> Edit profile → Action buttons → Book now → add your booking link (or put it in your bio).</li>
+          <li><span className="font-medium text-foreground">Facebook:</span> on your Page, Add button → Book now → Link to website → your booking link.</li>
+          <li><span className="font-medium text-foreground">Google:</span> in your Business Profile, Edit profile → Contact → Appointment links → your booking link.</li>
+        </ul>
+      </section>
+    </>
   );
 }

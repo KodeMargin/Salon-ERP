@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **13 done, 31 partial, 40 not started.** §1 schema decisions and §2 foundations are done.
+Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **27 done, 23 partial, 34 not started.** §1 schema decisions, §2 foundations and §3 services are done.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -45,40 +45,29 @@ All in [007_foundations.sql](../db/migrations/007_foundations.sql).
 
 ## 3. Services
 
-- [~] **1.13 Categories** (S): a `service_categories` table (name, sort order). Copy the existing free-text category values into it. Add up/down buttons for categories. The public page follows the same order.
-- [~] **1.14 Service setup** (S): add `services.buffer_min`, where null means the salon default. The availability engine reads it.
-- [ ] **1.15 Price by stylist level** (M):
-  - Add `prices:update` and split price edits out of `services:manage`.
-  - Tables: `staff_levels` (junior, senior, director…), `staff.level_id`, and `service_level_prices` (service, level, price, duration).
-  - Price and duration are worked out per staff member, both when booking and in the availability engine.
-  - The public page shows "from" when prices differ.
-- [ ] **1.16 Add-ons** (M): `services.is_addon` and a `service_addons` table linking a main service to its add-ons. Add an "Add extras" step to the public and desk booking flows. Each add-on becomes another line (D1).
-- [ ] **1.17 Bundles** (M): `bundles` (name, price) and `bundle_services` (in order). Booking a bundle creates several lines, with the bundle price split across them in proportion.
-- [ ] **1.18 Resources** (L): `resources` (name, type, quantity) and `service_resources`.
-  - A slot is only offered if a resource is free.
-  - The database guard is an exclusion rule on `booking_resources`, the same idea as `no_overlap`.
+All in [008_services_calendar_booking.sql](../db/migrations/008_services_calendar_booking.sql).
+
+- [x] **1.13 Categories**: `service_categories` (copied from the old free-text values), up/down buttons; the public page follows the order.
+- [x] **1.14 Service setup**: `services.buffer_min` (blank = salon default), read by the availability engine.
+- [x] **1.15 Price by stylist level**: `prices:update` (Owner and Manager; the `price_guard` trigger enforces it), `staff_levels`, `staff.level_id`, `service_level_prices` (price, optional duration). Booking and availability use the stylist's level; the public page shows "from".
+- [x] **1.16 Add-ons**: `services.is_addon` and `service_addons`. "Extras" step on the public page and add-on rows in the desk form; each add-on is its own line, same stylist, right after its service.
+- [x] **1.17 Bundles**: `bundles` and `bundle_services`. Booking one creates its lines, with the price split in proportion (`splitPrice`).
+- [x] **1.18 Resources**: `resources` (room or equipment, quantity) and `service_resources`. Slots need a free unit; a trigger fills `booking_resources`, whose exclusion rule `resource_no_overlap` is the database guard.
 
 ## 4. Calendar and appointments
 
 - [x] **1.19 Calendar views**
-- [x] **1.25 Conflict prevention**: extend it to resources with 1.18.
-- [~] **1.20 Create, edit, move** (M):
-  - Clicking an empty slot opens a new booking for that staff member and time.
-  - Dragging moves a booking; dragging its bottom edge resizes it. Both snap to the slot interval.
-  - If the move clashes (`23P01`), put the booking back and show a message.
-- [ ] **1.21 Several services per visit** (L, needs D1): the desk form and public flow take several services, one after another, with the same or different staff. The availability engine finds back-to-back slots.
-- [ ] **1.22 Recurring appointments** (M, needs D1):
-  - Repeat every N weeks, until a date or for a count (at most 52).
-  - All occurrences are created up front, and any clashes are listed one by one.
-  - Edit or cancel "this one" or "this and following".
-- [~] **1.23 Walk-ins and quick sale** (S): a "Next free stylist" button that reuses `rankStaff`. Selling without a booking is covered by POS (§6).
-- [~] **1.24 Blocked time** (S): a `blocks` table (one staff member or the whole salon, start/end, reason: break, meeting or other). Blocks show on the calendar and availability treats them as busy. Time off and closures already exist.
-- [~] **1.26 Appointment statuses** (M, needs D2): buttons for Arrived → In service → Completed, recording the arrival time.
-- [~] **1.27 Client alerts** (S): `customers.alerts text[]` (allergy, VIP, late payer, or custom). They show as a banner in the booking drawer and the new-booking form.
-- [~] **1.28 Cancellation and no-show policy** (M):
-  - Settings: cancellation window in hours, late-cancel fee, no-show fee, and "require a deposit after N no-shows".
-  - The manage page enforces the window.
-  - Until card on file (Phase 2, 2.04), a fee is added to the client's balance (1.53).
+- [x] **1.25 Conflict prevention**: staff (`no_overlap`) and resources (`resource_no_overlap`).
+- [x] **1.20 Create, edit, move**: click an empty slot to book; drag to move (also to another staff column), drag the bottom edge to resize, snapping to the slot interval. A clash puts the card back with a message. Mouse and pen only: touch drag comes with the 1.11 tablet layout.
+- [x] **1.21 Several services per visit**: up to 4 lines on the desk form and any number online, same or different staff, placed back to back.
+- [x] **1.22 Recurring appointments**: every N weeks, for a count or until a date (at most 52), all created up front with clashes listed. Move or cancel "this one" or "this and following". Only the first visit is emailed.
+- [x] **1.23 Walk-ins**: "Walk-in" on the calendar opens the form at the current time with "Next free stylist" (`rankStaff`). Selling without a booking is POS (§6).
+- [x] **1.24 Blocked time**: `blocks` (one staff member or the whole salon; break, meeting or other), shown on the calendar and busy for availability.
+- [x] **1.26 Appointment statuses**: Arrived → In service → Completed buttons; `appointments.arrived_at` is set by a trigger.
+- [x] **1.27 Client alerts**: `customers.alerts` (allergy, VIP, late payer, or custom), edited on the client page, shown in the booking drawer, the new-booking form and as a dot on calendar cards.
+- [~] **1.28 Cancellation and no-show policy**: the cancellation window, late-cancel fee and no-show fee are in Settings, the manage page enforces the window and both pages show the policy. Still open:
+  - Add the fees to the client's balance (needs 1.53).
+  - "Require a deposit after N no-shows" (needs 1.33).
 
 ## 5. Online booking
 
@@ -91,9 +80,7 @@ All in [007_foundations.sql](../db/migrations/007_foundations.sql).
   - The public flow pays through a hosted checkout before the booking is confirmed.
   - The slot is held as `pending_payment` for N minutes, then released if unpaid.
   - At checkout the deposit becomes a payment on the sale. Refunds follow the policy (1.28).
-- [~] **1.34 Embed and social links** (S):
-  - A `/[slug]/embed` layout that other sites can frame (`frame-ancestors`).
-  - A copy-paste snippet and the Instagram, Facebook and Google links in Settings.
+- [x] **1.34 Embed and social links**: `/[slug]/embed` (no header, `frame-ancestors *`; the rest of the site is `'self'`), and Settings → Online booking has the link, the iframe snippet and the Instagram, Facebook and Google steps.
 
 ## 6. POS (all new; needs D3 and D4)
 
@@ -120,7 +107,7 @@ All in [007_foundations.sql](../db/migrations/007_foundations.sql).
 ## 7. Staff
 
 - [x] **1.55 Working hours and rota**
-- [~] **1.54 Staff profiles** (S): add a phone number (E.164 format) and a level (1.15).
+- [~] **1.54 Staff profiles** (S): add a phone number (E.164 format). The level (1.15) is done.
 - [~] **1.56 Time off** (M): staff request their own time off as pending, approved or rejected. Only approved time off blocks the calendar. The owner is notified (1.83).
 - [ ] **1.57 Commission setup** (M), behind `commission:manage`:
   - A rule per staff member, for each service category, service or product: a percentage or a flat amount, with a default rate per staff member.
@@ -217,8 +204,8 @@ Build these as one page: a filter bar (date range, staff) above report tabs, wit
 
 1. §0 blockers, then put the current MVP in front of the first salons.
 2. §1 schema decisions D1–D5 (migrations 006 onwards).
-3. §2 foundations; §3 1.13 and 1.14; the quick wins in §4: 1.24, 1.26 and 1.27.
+3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
 4. §6 POS with 1.50 gateway, then 1.57–1.58 commission and §8 inventory.
-5. §9 messaging channels and templates; 1.33 deposits and 1.28 policy.
-6. §11 reports, §10 clients, the rest of §3 and §4 (1.15–1.18, 1.21, 1.22).
+5. §9 messaging channels and templates; 1.33 deposits and the rest of 1.28.
+6. §11 reports, §10 clients.
 7. §12 and §13 platform and security. Move 1.03 2FA earlier if you sell to larger salons.

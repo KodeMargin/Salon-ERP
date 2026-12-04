@@ -1,17 +1,11 @@
 import type { Metadata } from "next";
-import { Cormorant_Garamond, Inter, Poppins } from "next/font/google";
+import { Finlandica_Text } from "next/font/google";
 import { FlagEmojiPolyfill } from "@/components/flag-emoji-polyfill";
+import { Scrollbars } from "@/components/scrollbars";
 import "./globals.css";
 
-const inter = Inter({ variable: "--font-inter", subsets: ["latin"] });
-const cormorant = Cormorant_Garamond({
-  variable: "--font-cormorant",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-});
-
-// Console (/app, /admin) typeface; see the .console block in globals.css.
-const poppins = Poppins({ variable: "--font-poppins", subsets: ["latin"], weight: ["400", "500", "600", "700"], preload: false });
+// The one typeface for the whole system (booking pages, console, admin). Variable, so every weight comes in one file.
+const finlandica = Finlandica_Text({ variable: "--font-finlandica", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Aura Salon",
@@ -20,9 +14,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} ${cormorant.variable} ${poppins.variable} h-full antialiased`}>
+    <html lang="en" className={`${finlandica.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         <FlagEmojiPolyfill />
+        <Scrollbars />
         {children}
       </body>
     </html>
