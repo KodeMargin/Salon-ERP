@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **27 done, 23 partial, 34 not started.** §1 schema decisions, §2 foundations and §3 services are done.
+Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **35 done, 26 partial, 23 not started.** §1 schema decisions, §2 foundations and §3 services are done; §6 POS is done except the gateway (1.50).
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -82,27 +82,29 @@ All in [008_services_calendar_booking.sql](../db/migrations/008_services_calenda
   - At checkout the deposit becomes a payment on the sale. Refunds follow the policy (1.28).
 - [x] **1.34 Embed and social links**: `/[slug]/embed` (no header, `frame-ancestors *`; the rest of the site is `'self'`), and Settings → Online booking has the link, the iframe snippet and the Instagram, Facebook and Google steps.
 
-## 6. POS (all new; needs D3 and D4)
+## 6. POS
 
-- [ ] **1.42 Checkout from appointment** (M): add `sales:create`, with the grants and policies on the D3 tables. A "Check out" button in the drawer opens a sale filled with the visit's services, staff and prices. Paying it marks the visit completed.
-- [ ] **1.43 Mixed cart** (M): services, products (§8) and gift cards. Gift cards stay minimal (code and balance), redeemed as a payment method. Full gift cards come with 2.07.
-- [ ] **1.44 Discounts** (M): % or fixed, per line or for the whole bill. Above the salon's limit, someone with `sales:discount-over-limit` must approve, entering their PIN (1.80). Add `sales:discount` and `sales:discount-over-limit`. Log each approval in `audit_log` (1.05), for example with a trigger on an `approved_by` column.
-- [ ] **1.45 Tax calculation** (M): inclusive or exclusive, several rates, rounding per line. Add a `node --test` suite for the money maths, like `availability.test.mjs`.
-- [ ] **1.46 Split payments** (S): cash, card, bank transfer, gift card and other; several methods on one bill. The wallet comes in Phase 2 (2.10).
-- [ ] **1.47 Tips** (S): a tip at checkout, assigned to one staff member or split between several.
-- [ ] **1.48 Refunds and voids** (M):
-  - Void before the day is closed; refund after it.
-  - Full or partial (chosen lines), with a reason and `sales:refund`.
-  - Products go back into stock and the action is logged (1.05).
-- [ ] **1.49 Receipts** (S): a printable page (80 mm print CSS) and email, with the salon's branding. WhatsApp comes after §9.
+All in [010_pos.sql](../db/migrations/010_pos.sql). The money maths is `src/lib/money.ts`, with its tests in `money.test.mjs`. Pages: `/app/checkout`, `/app/sales`, `/app/sales/[id]` and `/app/cash`. A sale is written once, at checkout, already priced and numbered. Any later money is a `payments` row: positive for a payment, negative for a refund.
+
+- [x] **1.42 Checkout from appointment**: `sales:view`, `sales:create` and the D3 grants and policies. "Check out" in the booking drawer opens the cart with the visit's services, staff and prices; a trigger completes the visit. One sale per visit (`sales_appointment_once`). Changing a price needs `prices:update`, except raising a "from" price.
+- [~] **1.43 Mixed cart**: services and gift cards are done. `gift_cards` holds a code and a balance; a card is sold as a line and redeemed as a payment method, and a trigger takes the amount off the card. Still open:
+  - Products, once §8 exists.
+- [~] **1.44 Discounts**: % or fixed amount, per line or on the bill, typed as "10%" or "5". `sales:discount` covers discounts up to `tenants.discount_limit_pct` (Settings → Tax & checkout). Above the limit needs `sales:discount-over-limit`; a trigger records the approver and writes `sale.discount_approved` to the audit log. Still open:
+  - Approving with a manager's PIN at the till (needs 1.80). Until then, the approver checks the sale out from their own login.
+- [x] **1.45 Tax calculation**: inclusive or exclusive, several rates, rounded per line, with a bill discount shared in proportion. Each line keeps a snapshot of its rate; `sales.tax_inclusive` keeps the salon's setting at the time of sale.
+- [x] **1.46 Split payments**: any mix of cash, card, bank, gift card and other. Cash can be more than what's due: the change is shown, and only the amount due is recorded.
+- [x] **1.47 Tips**: one amount, for one stylist or split equally between several.
+- [x] **1.48 Refunds and voids**: `sales:refund`. Void reverses the whole sale and every payment, and only while the sale's day is open (`sale_day_open`: same salon date, and the drawer not closed since). Refund takes chosen lines and pays back what was paid beyond what's still owed; tips aren't refunded. A gift card sold on the sale can be taken back only if it's unused. Both are logged with their reason (`refunds_audit`). Still open:
+  - Products go back into stock (with §8).
+- [x] **1.49 Receipts**: one HTML renderer (`receiptHtml` in `email.ts`), shown on the sale page, printed at 80 mm from there, and emailed from there.
 - [ ] **1.50 Payment gateway** (L):
   - Stripe plus one local gateway; decide which, e.g. PayHere for Sri Lanka.
-  - Hosted checkout, with webhooks updating `payments`.
+  - Hosted checkout, with webhooks updating `payments` (`gateway_ref`).
   - Only gateway tokens are stored, never card data (1.81).
   - Write a shared interface only once the second gateway is being built.
-- [ ] **1.51 Invoices** (S): a gapless number per salon, using a counter row locked inside the transaction (a Postgres sequence leaves gaps). Tax details on the document; reprint.
-- [ ] **1.52 Cash drawer and day close** (M): add `cash:close`. A `cash_sessions` table (opening float, cash in and out with reasons, counted amount at close, variance). The Z report is the same as 1.77.
-- [ ] **1.53 Outstanding balances** (S): part-paid sales and fees add to the client's balance, shown on their profile. The balance can be paid later.
+- [x] **1.51 Invoices**: a gapless number per salon from `tenants.last_sale_number`, taken inside the sale's transaction. The invoice shows tax per rate and the salon's tax ID. Reprint from the sale page.
+- [x] **1.52 Cash drawer and day close**: `cash:close`, `cash_sessions` (one open at a time) and `cash_movements`. On close, the DB stores the expected amount, so the variance is fixed. Each closed drawer lists its takings by payment method; this is the Z report for 1.77.
+- [x] **1.53 Outstanding balances**: `sale_owed()` = lines not refunded + tips − payments. Part-paid sales need a customer. The balance shows on the client's profile and under Sales → Owed, and is paid off from the sale page. Fees join it with 1.28.
 
 ## 7. Staff
 
@@ -138,7 +140,7 @@ All in [008_services_calendar_booking.sql](../db/migrations/008_services_calenda
 ## 10. Clients
 
 - [~] **1.35 Client profiles** (S): add birthday, gender, source, tags and a photo (upload to a Neon bucket; `/api/files` already exists).
-- [~] **1.36 Visit and purchase history** (S, needs §6): add products and payments to the history.
+- [~] **1.36 Visit and purchase history** (S): the profile lists the client's sales and what they owe. Add products once §8 exists.
 - [~] **1.37 Notes and preferences** (S): preferred stylist, structured preferences (drinks, sensitivities) and an allergy flag that feeds 1.27.
 - [ ] **1.38 Formula records** (M): a `client_formulas` table (visit, staff, product, ratio, developer, processing time, notes). Shown on the profile and in the booking drawer.
 - [~] **1.39 Client search and filters** (S): filters by tag, last-visit range and spend range, plus sorting.
@@ -152,7 +154,7 @@ All in [008_services_calendar_booking.sql](../db/migrations/008_services_calenda
 
 Build these as one page: a filter bar (date range, staff) above report tabs, with one query per report.
 
-- [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales.
+- [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales (`sales` and `sale_lines` minus refunded lines; `payments` for cash flow).
 - [ ] **1.71 Sales report** (M), behind `reports:sales`: by day, service, product, staff and payment method.
 - [ ] **1.72 Staff performance** (S): revenue, services, retail sold and commission for each staff member.
 - [~] **1.73 Appointments report** (S): counts by status, no-show and cancellation rates, online vs desk.
@@ -205,7 +207,7 @@ Build these as one page: a filter bar (date range, staff) above report tabs, wit
 1. §0 blockers, then put the current MVP in front of the first salons.
 2. §1 schema decisions D1–D5 (migrations 006 onwards).
 3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
-4. §6 POS with 1.50 gateway, then 1.57–1.58 commission and §8 inventory.
+4. ~~§6 POS~~ (done except 1.50 gateway), then 1.57–1.58 commission and §8 inventory.
 5. §9 messaging channels and templates; 1.33 deposits and the rest of 1.28.
 6. §11 reports, §10 clients.
 7. §12 and §13 platform and security. Move 1.03 2FA earlier if you sell to larger salons.

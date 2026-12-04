@@ -222,3 +222,14 @@ export async function saveReceipt(_: FormState, form: FormData): Promise<FormSta
   refresh();
   return { ok: "Receipt saved." };
 }
+
+/** 1.44: discounts above this percent of the bill need sales:discount-over-limit. Blank = no limit. */
+export async function saveDiscountLimit(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const limit = z.union([z.literal(""), z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).refine((v) => Number(v) <= 100)])
+    .safeParse(String(form.get("limit") ?? "").trim());
+  if (!limit.success) return { error: "Enter a percentage from 0 to 100, or leave it blank for no limit." };
+  await withUser(user.id, (c) => c.query("update tenants set discount_limit_pct = $2 where id = $1", [tenant.id, limit.data || null]));
+  refresh();
+  return { ok: "Discount limit saved." };
+}

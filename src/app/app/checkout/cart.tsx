@@ -1,0 +1,219 @@
+"use client";
+
+import { X } from "lucide-react";
+import { startTransition, useActionState, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { formatPrice } from "@/lib/format";
+import { fromCents, overLimit, parseDiscount, priceSale, toCents } from "@/lib/money";
+import { checkout, type Cart } from "../sales/actions";
+
+type Service = { id: string; name: string; price: string; price_from: boolean; rate: number };
+type Staff = { id: string; name: string; level_id: string | null };
+type Line = Cart["lines"][number] & { key: number };
+type Payment = Cart["payments"][number];
+
+const METHODS = [["cash", "Cash"], ["card", "Card"], ["bank", "Bank transfer"], ["gift_card", "Gift card"], ["other", "Other"]] as const;
+const field = "h-8 rounded-lg bg-card";
+
+/** A themed dropdown whose value the cart holds. */
+function Choice({ label, value, onChange, options, className }: {
+  label: string; value: string; onChange: (v: string) => void; options: { value: string; label: string }[]; className?: string;
+}) {
+  return (
+    <Select items={options} value={value} onValueChange={(v) => onChange(String(v ?? ""))}>
+      <SelectTrigger aria-label={label} className={`h-8 w-full rounded-lg bg-card px-3 text-sm ${className ?? ""}`}><SelectValue /></SelectTrigger>
+      <SelectContent className="rounded-xl p-1" alignItemWithTrigger={false}>
+        {options.map((o) => <SelectItem key={o.value} value={o.value} className="py-1.5">{o.label}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/**
+ * The cart: lines, discounts, tip and payments, priced live with the same maths as the server (src/lib/money.ts).
+ * The server prices it again on submit; this is the preview.
+ */
+export function CartForm({ currency, inclusive, limitPct, can, services, levelPrices, staff, appointmentId, customerId, visit }: {
+  currency: string;
+  inclusive: boolean;
+  limitPct: number | null;
+  can: { discount: boolean; overLimit: boolean; price: boolean };
+  services: Service[];
+  levelPrices: { service_id: string; level_id: string; price: string }[];
+  staff: Staff[];
+  appointmentId: string | null;
+  customerId: string | null;
+  visit: { bookingId: string; serviceId: string; staffId: string; price: string }[];
+}) {
+  const [state, action, pending] = useActionState(checkout, undefined);
+  const svc = new Map(services.map((s) => [s.id, s]));
+  const money = (c: number) => formatPrice(fromCents(c), currency);
+  /** The service's price, at the stylist's level if it has one. */
+  const listed = (serviceId: string, staffId: string | null) => {
+    const level = staff.find((s) => s.id === staffId)?.level_id;
+    return levelPrices.find((p) => p.service_id === serviceId && p.level_id === level)?.price ?? svc.get(serviceId)?.price ?? "0";
+  };
+
+  const [lines, setLines] = useState<Line[]>(() => visit.map((v, key) => ({
+    key, kind: "service", serviceId: v.serviceId, bookingId: v.bookingId, staffId: v.staffId, quantity: 1, unit: Number(v.price).toFixed(2), discount: "",
+  })));
+  const [billDiscount, setBillDiscount] = useState("");
+  const [tip, setTip] = useState("");
+  const [tipStaff, setTipStaff] = useState<string[]>(() => [...new Set(visit.map((v) => v.staffId))]);
+  const [payments, setPayments] = useState<Payment[]>([]);
+
+  const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const nextKey = () => Math.max(-1, ...lines.map((l) => l.key)) + 1;
+  const addService = (id: string) => {
+    const staffId = lines.findLast((l) => l.staffId)?.staffId ?? null;
+    setLines((ls) => [...ls, { key: nextKey(), kind: "service", serviceId: id, bookingId: null, staffId, quantity: 1, unit: Number(listed(id, staffId)).toFixed(2), discount: "" }]);
+  };
+
+  const priced = priceSale(lines.map((l) => ({
+    unit: toCents(l.unit || 0),
+    quantity: l.quantity,
+    taxRate: l.kind === "service" ? svc.get(l.serviceId ?? "")?.rate ?? 0 : 0,
+    discount: parseDiscount(l.discount) ?? null,
+    noDiscount: l.kind === "gift_card",
+  })), parseDiscount(billDiscount) ?? null, inclusive);
+  const tipCents = toCents(tip || 0);
+  const due = priced.total + tipCents;
+  const paid = payments.reduce((a, p) => a + toCents(p.amount || 0), 0);
+  const remaining = Math.max(0, due - paid);
+  const change = Math.max(0, paid - due);
+  const tooMuch = !can.overLimit && overLimit(priced, limitPct);
+  const mayDiscount = can.discount || can.overLimit;
+  const lineStaff = staff.filter((s) => lines.some((l) => l.staffId === s.id));
+
+  const cart: Cart = {
+    appointmentId, customerId,
+    lines, // zod drops `key`
+    billDiscount, tip, tipStaff: tipCents ? tipStaff : [], payments,
+  };
+  const submit = remaining === 0 ? "Complete sale" : customerId ? `Save, ${money(remaining)} on their balance` : `${money(remaining)} still to pay`;
+
+  return (
+    // Dispatched by hand, as in ActionForm, so an error doesn't reset the form.
+    <form action={action} onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => action(data)); }}
+      className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      <input type="hidden" name="cart" value={JSON.stringify(cart)} />
+      <section className="grid gap-3">
+        <h2 className="font-medium">Items</h2>
+        {lines.length === 0 && <p className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">Add a service or a gift card.</p>}
+        <ul className="grid gap-2">
+          {lines.map((l, i) => {
+            const s = l.serviceId ? svc.get(l.serviceId) : undefined;
+            const editPrice = l.kind === "gift_card" || can.price || s?.price_from;
+            const badDiscount = parseDiscount(l.discount) === undefined;
+            return (
+              <li key={l.key} className="grid gap-2 rounded-xl border p-3">
+                <div className="flex items-center gap-2">
+                  <span className="mr-auto font-medium">{l.kind === "gift_card" ? "Gift card" : s?.name ?? "Service"}</span>
+                  <span className="text-sm tabular-nums">{money(priced.lines[i].total)}</span>
+                  {!l.bookingId && (
+                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><X /></Button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,2fr)_4rem_minmax(0,1fr)_minmax(0,1fr)]">
+                  {l.kind === "service" ? (
+                    <>
+                      <Choice label="Staff" value={l.staffId ?? ""} options={[{ value: "", label: "No stylist" }, ...staff.map((x) => ({ value: x.id, label: x.name }))]}
+                        onChange={(v) => update(l.key, { staffId: v || null, ...(!l.bookingId && !can.price && { unit: Number(listed(l.serviceId!, v || null)).toFixed(2) }) })} />
+                      <Input aria-label="Quantity" type="number" min={1} max={99} value={l.quantity} className={field}
+                        onChange={(e) => update(l.key, { quantity: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })} />
+                    </>
+                  ) : <p className="col-span-2 self-center text-xs text-muted-foreground">A code is printed on the receipt.</p>}
+                  <label className="grid text-xs text-muted-foreground">
+                    {l.kind === "gift_card" ? "Value" : s?.price_from ? "Price (from)" : "Price"}
+                    <Input inputMode="decimal" value={l.unit} readOnly={!editPrice} className={field} onChange={(e) => update(l.key, { unit: e.target.value })} />
+                  </label>
+                  {l.kind === "service" && mayDiscount && (
+                    <label className="grid text-xs text-muted-foreground">
+                      Discount
+                      <Input placeholder="10% or 5" value={l.discount} aria-invalid={badDiscount} className={field} onChange={(e) => update(l.key, { discount: e.target.value })} />
+                    </label>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+          <Choice label="Add a service" value="" onChange={(v) => v && addService(v)}
+            options={[{ value: "", label: "Add a service…" }, ...services.map((s) => ({ value: s.id, label: `${s.name} · ${formatPrice(s.price, currency, s.price_from)}` }))]} />
+          <Button type="button" variant="outline" onClick={() => setLines((ls) => [...ls, { key: nextKey(), kind: "gift_card", serviceId: null, bookingId: null, staffId: null, quantity: 1, unit: "", discount: "" }])}>
+            Sell a gift card
+          </Button>
+        </div>
+      </section>
+
+      <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
+        {mayDiscount && (
+          <label className="grid gap-1 text-sm">
+            Discount on the bill
+            <Input placeholder="10% or 5" value={billDiscount} aria-invalid={parseDiscount(billDiscount) === undefined} className={field} onChange={(e) => setBillDiscount(e.target.value)} />
+          </label>
+        )}
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
+          <dt>Subtotal</dt><dd className="text-right">{money(priced.subtotal)}</dd>
+          {priced.discount > 0 && <><dt>Discount</dt><dd className="text-right">−{money(priced.discount)}</dd></>}
+          {priced.tax > 0 && <><dt>Tax{inclusive ? " (included)" : ""}</dt><dd className="text-right">{money(priced.tax)}</dd></>}
+          <dt className="font-medium">Total</dt><dd className="text-right font-medium">{money(priced.total)}</dd>
+        </dl>
+        {tooMuch && <p className="text-sm text-destructive">That&apos;s more than the {limitPct}% discount limit. Someone who can approve large discounts has to check this out.</p>}
+
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">Tip</legend>
+          <Input inputMode="decimal" placeholder="0.00" value={tip} aria-label="Tip" className={field} onChange={(e) => setTip(e.target.value)} />
+          {tipCents > 0 && (
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {(lineStaff.length ? lineStaff : staff).map((s) => (
+                <label key={s.id} className="flex items-center gap-2">
+                  <input type="checkbox" className="size-4 accent-primary" checked={tipStaff.includes(s.id)}
+                    onChange={(e) => setTipStaff((t) => (e.target.checked ? [...t, s.id] : t.filter((x) => x !== s.id)))} />
+                  {s.name}
+                </label>
+              ))}
+              {tipStaff.length > 1 && <p className="w-full text-xs text-muted-foreground">Split equally.</p>}
+            </div>
+          )}
+        </fieldset>
+
+        <fieldset className="grid gap-2">
+          <legend className="mb-1 text-sm font-medium">Payment · {money(due)} due</legend>
+          {payments.map((p, i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
+              <span className="self-center text-sm">{METHODS.find(([m]) => m === p.method)?.[1]}</span>
+              <Input inputMode="decimal" aria-label="Amount" value={p.amount} className={field}
+                onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+              <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove payment" onClick={() => setPayments((ps) => ps.filter((_, j) => j !== i))}><X /></Button>
+              {p.method === "gift_card" && (
+                <Input aria-label="Gift card code" placeholder="Gift card code" value={p.code} className={`${field} col-span-2 font-mono uppercase`}
+                  onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} />
+              )}
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-1">
+            {METHODS.map(([m, label]) => (
+              <Button key={m} type="button" variant="outline" size="sm"
+                onClick={() => setPayments((ps) => [...ps, { method: m, amount: fromCents(remaining), code: "" }])}>
+                + {label}
+              </Button>
+            ))}
+          </div>
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 text-sm tabular-nums">
+            {remaining > 0 && <><dt>Still to pay</dt><dd className="text-right">{money(remaining)}</dd></>}
+            {change > 0 && <><dt className="font-medium">Change</dt><dd className="text-right font-medium">{money(change)}</dd></>}
+          </dl>
+        </fieldset>
+
+        {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
+        <Button type="submit" size="lg" disabled={pending || !lines.length || (remaining > 0 && !customerId)}>
+          {pending ? "Please wait…" : submit}
+        </Button>
+      </section>
+    </form>
+  );
+}

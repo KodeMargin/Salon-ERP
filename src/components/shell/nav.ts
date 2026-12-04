@@ -1,6 +1,6 @@
 import {
-  BarChart3, CalendarDays, CreditCard, KeyRound, LayoutDashboard, ListChecks, Scissors, ScrollText, Settings, ShieldCheck,
-  Store, UserCog, UserRound, Users, type LucideIcon,
+  Banknote, BarChart3, CalendarDays, CreditCard, KeyRound, LayoutDashboard, ListChecks, Receipt, Scissors, ScrollText, Settings,
+  ShieldCheck, Store, UserCog, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/auth/permissions";
 
@@ -15,6 +15,8 @@ export const APP_NAV: NavItem[] = [
   { href: "/app/calendar", label: "Calendar", icon: CalendarDays, group: "Schedule", any: bookings },
   { href: "/app/bookings", label: "Bookings", icon: ListChecks, group: "Schedule", any: bookings },
   { href: "/app/customers", label: "Customers", icon: Users, group: "Clients", any: ["customers:view"] },
+  { href: "/app/sales", label: "Sales", icon: Receipt, group: "Sales", any: ["sales:view"] },
+  { href: "/app/cash", label: "Cash drawer", icon: Banknote, group: "Sales", any: ["cash:close"] },
   { href: "/app/services", label: "Services", icon: Scissors, group: "Catalogue", any: ["services:view"] },
   { href: "/app/staff", label: "Staff", icon: UserRound, group: "Catalogue", any: ["staff:view"] },
   { href: "/app/team", label: "Team", icon: ShieldCheck, group: "Salon", any: ["members:view", "roles:view"] },

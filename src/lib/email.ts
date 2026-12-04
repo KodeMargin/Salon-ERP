@@ -163,6 +163,76 @@ export const invite = (to: string, salon: string, role: string, link: string): M
     + button(link, "Accept invite"),
 });
 
+// ---- receipts and invoices (1.49, 1.51) ----
+
+export type ReceiptData = {
+  salon: Salon & {
+    address: string | null; phone: string | null; tax_id: string | null; header: string | null; footer: string | null;
+    logo: string | null; currency: string; timezone: string;
+  };
+  number: number;
+  created_at: Date;
+  status: string;
+  customer: string | null;
+  inclusive: boolean;
+  subtotal: string; discount: string; tax: string; total: string; owed: string;
+  lines: { name: string; staff: string | null; quantity: number; unit_price: string; discount: string; tax_rate: string; tax: string; total: string; refunded: boolean; code: string | null }[];
+  tips: { staff: string; amount: string }[];
+  payments: { method: string; amount: string }[];
+};
+
+export const PAYMENT_METHOD: Record<string, string> = { cash: "Cash", card: "Card", bank: "Bank transfer", gift_card: "Gift card", other: "Other" };
+
+/**
+ * The invoice as one HTML fragment, inline styles only: the same markup is emailed, printed on an 80 mm till printer
+ * (/receipt/[id]) and shown on the sale page. Every value is escaped.
+ */
+export function receiptHtml(r: ReceiptData) {
+  const f = new Intl.NumberFormat("en", { style: "currency", currency: r.salon.currency.trim() });
+  const m = (v: string | number) => esc(f.format(Number(v)));
+  const row = (k: string, v: string, strong = false) =>
+    `<tr${strong ? ' style="font-weight:600"' : ""}><td>${k}</td><td style="text-align:right">${v}</td></tr>`;
+  const byRate = new Map<string, number>();
+  for (const l of r.lines) if (Number(l.tax)) byRate.set(l.tax_rate, (byRate.get(l.tax_rate) ?? 0) + Number(l.tax));
+  const state = { void: "VOID", refunded: "REFUNDED", part_paid: "PART PAID" }[r.status];
+  const logo = r.salon.logo ? (r.salon.logo.startsWith("/") ? `${appUrl()}${r.salon.logo}` : r.salon.logo) : null;
+  return `<div style="font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.4;color:#111;max-width:72mm;margin:auto">
+  <div style="text-align:center">
+    ${logo ? `<img src="${esc(logo)}" alt="" width="48" height="48" style="border-radius:6px">` : ""}
+    <div style="font-size:14px;font-weight:600">${esc(r.salon.name)}</div>
+    ${[r.salon.address, r.salon.phone, r.salon.tax_id && `Tax ID ${r.salon.tax_id}`].filter(Boolean).map((s) => `<div>${esc(s)}</div>`).join("")}
+    ${r.salon.header ? `<p style="white-space:pre-line">${esc(r.salon.header)}</p>` : ""}
+  </div>
+  <hr style="border:0;border-top:1px dashed #999">
+  <div>Invoice ${r.number}${state ? ` · <b>${state}</b>` : ""}</div>
+  <div>${esc(r.created_at.toLocaleString("en", { timeZone: r.salon.timezone, dateStyle: "medium", timeStyle: "short" }))}</div>
+  ${r.customer ? `<div>${esc(r.customer)}</div>` : ""}
+  <hr style="border:0;border-top:1px dashed #999">
+  <table style="width:100%;border-collapse:collapse">
+    ${r.lines.map((l) => `<tr><td colspan="2"${l.refunded ? ' style="text-decoration:line-through"' : ""}>${esc(l.name)}${l.quantity > 1 ? ` × ${l.quantity}` : ""}${l.staff ? ` · ${esc(l.staff)}` : ""}${l.code ? `<br>Code ${esc(l.code)}` : ""}</td></tr>
+    ${row(Number(l.discount) ? `&nbsp;&nbsp;${m(Number(l.unit_price) * l.quantity)} less ${m(l.discount)}` : "", m(l.total))}`).join("")}
+  </table>
+  <hr style="border:0;border-top:1px dashed #999">
+  <table style="width:100%;border-collapse:collapse">
+    ${row("Subtotal", m(r.subtotal))}
+    ${Number(r.discount) ? row("Discount", `−${m(r.discount)}`) : ""}
+    ${[...byRate].map(([rate, t]) => row(`Tax ${Number(rate)}%${r.inclusive ? " (included)" : ""}`, m(t))).join("")}
+    ${row("Total", m(r.total), true)}
+    ${r.tips.map((t) => row(`Tip · ${esc(t.staff)}`, m(t.amount))).join("")}
+    ${r.payments.map((p) => row(`${Number(p.amount) < 0 ? "Refund" : "Paid"} · ${esc(PAYMENT_METHOD[p.method] ?? p.method)}`, m(p.amount))).join("")}
+    ${Number(r.owed) > 0 ? row("Balance due", m(r.owed), true) : ""}
+  </table>
+  ${r.salon.footer ? `<hr style="border:0;border-top:1px dashed #999"><p style="text-align:center;white-space:pre-line">${esc(r.salon.footer)}</p>` : ""}
+</div>`;
+}
+
+export const receipt = (r: ReceiptData, to: string): Mail => ({
+  template: "receipt",
+  to,
+  subject: `Your receipt from ${r.salon.name} (invoice ${r.number})`,
+  html: `<!doctype html>${receiptHtml(r)}`,
+});
+
 // ---- .ics (FR-34) ----
 
 const icsText = (s: string) => s.replace(/[\\;,]/g, (c) => `\\${c}`).replace(/\r?\n/g, "\\n");

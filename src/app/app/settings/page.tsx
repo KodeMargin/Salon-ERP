@@ -10,7 +10,7 @@ import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { appUrl } from "@/lib/email";
 import { formatDate, tzOptions, WEEK } from "@/lib/format";
-import { addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, saveHours, saveLogo, saveProfile, saveReceipt, saveRules, saveTaxMode } from "./actions";
+import { addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, saveDiscountLimit, saveHours, saveLogo, saveProfile, saveReceipt, saveRules, saveTaxMode } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
@@ -36,14 +36,14 @@ export default async function SettingsPage() {
 
   return (
     <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax and receipts, and your booking link." />
+      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, and your booking link." />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="hours">Hours</TabsTrigger>
           <TabsTrigger value="rules">Booking rules</TabsTrigger>
           <TabsTrigger value="closures">Closures</TabsTrigger>
-          <TabsTrigger value="tax">Tax &amp; receipts</TabsTrigger>
+          <TabsTrigger value="tax">Tax &amp; checkout</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
         </TabsList>
 
@@ -192,6 +192,12 @@ export default async function SettingsPage() {
               </div>
             </ActionForm>
           </section>
+
+          <ActionForm action={saveDiscountLimit} submit="Save discount limit">
+            <Field label="Discount limit (% of the bill, blank = no limit)" name="limit" type="number" inputMode="decimal" min={0} max={100} step={0.01}
+              defaultValue={t.discount_limit_pct ?? ""} />
+            <p className="text-xs text-muted-foreground">Bigger discounts at checkout need someone who can approve large discounts. Each one is in the audit log.</p>
+          </ActionForm>
           </div>
 
           <section className="grid gap-3">

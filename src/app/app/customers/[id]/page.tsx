@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
@@ -11,6 +11,7 @@ import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { buttonVariants } from "@/components/ui/button";
 import { ALERTS, Alerts, STATUS_LABEL, UPCOMING } from "../../bookings/status";
+import { SALE_STATUS, SALE_TONE } from "../../sales/data";
 import { anonymiseCustomer, saveAlerts, saveCustomerNotes } from "../actions";
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure. */
@@ -19,8 +20,8 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
   const check = "size-4 accent-primary";
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
-  const { c, bookings } = await withUser(user.id, async (db) => {
-    const [{ rows: [c] }, { rows: bookings }] = await Promise.all([
+  const { c, bookings, sales } = await withUser(user.id, async (db) => {
+    const [{ rows: [c] }, { rows: bookings }, { rows: sales }] = await Promise.all([
       db.query("select * from customers where tenant_id = $1 and id = $2", [tenant.id, id]),
       db.query(
         `select b.id, b.start_at, to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, b.status, b.price, v.name service, s.name staff
@@ -28,13 +29,17 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
           where b.tenant_id = $1 and b.customer_id = $2 order by b.start_at desc`,
         [tenant.id, id, tenant.timezone]),
+      // 1.53: RLS returns none without sales:view.
+      db.query("select s.id, s.number, s.created_at, s.status, s.total, sale_owed(s) owed from sales s where s.tenant_id = $1 and s.customer_id = $2 order by s.created_at desc",
+        [tenant.id, id]),
     ]);
-    return { c, bookings };
+    return { c, bookings, sales };
   });
   if (!c) notFound();
   const completed = bookings.filter((b) => b.status === "completed");
   const spent = completed.reduce((sum, b) => sum + Number(b.price), 0);
   const noShows = bookings.filter((b) => b.status === "no_show").length;
+  const balance = sales.reduce((sum, s) => sum + Number(s.owed), 0);
 
   return (
     <Panel className="grid gap-6">
@@ -45,6 +50,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
           {c.anonymised_at && <span>Personal data deleted on {formatDateTime(c.anonymised_at, tenant.timezone)}</span>}
         </p>
       }>
+        {!c.anonymised_at && can("sales:create") && <Link href={`/app/checkout?customer=${c.id}`} className={buttonVariants({ variant: "outline" })}>New sale</Link>}
         {!c.anonymised_at && can("bookings:create") && <Link href={`/app/bookings/new?customer=${c.id}`} className={buttonVariants()}>New booking</Link>}
       </PageHeader>
 
@@ -57,6 +63,11 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
         ))}
       </dl>
 
+      {balance > 0 && (
+        <p role="status" className="flex items-center gap-2 rounded-lg bg-amber-100 px-3 py-2 text-sm text-amber-950">
+          Owes <span className="font-medium">{formatPrice(balance, tenant.currency)}</span>. Take payment on the sale below.
+        </p>
+      )}
       <Alerts alerts={c.alerts} />
       {!c.anonymised_at && (
         <fieldset disabled={!can("customers:update")} className="contents">
@@ -98,6 +109,24 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
       )}
       </div>
 
+      <div className="grid gap-6">
+      {sales.length > 0 && (
+        <section className="grid gap-2">
+          <h2 className="font-heading text-xl">Sales</h2>
+          <ul className="grid gap-1">
+            {sales.map((s) => (
+              <li key={s.id}>
+                <Link href={`/app/sales/${s.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
+                  <span className="font-medium">Invoice {s.number}</span>
+                  {formatDateTime(s.created_at, tenant.timezone)} · {formatPrice(s.total, tenant.currency)}
+                  <Tag tone={SALE_TONE[s.status]}>{SALE_STATUS[s.status]}</Tag>
+                  {Number(s.owed) > 0 && <span className="ml-auto text-destructive">{formatPrice(s.owed, tenant.currency)} owed</span>}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section className="grid gap-2">
         <h2 className="font-heading text-xl">History</h2>
         {bookings.length === 0 && <p className="text-muted-foreground">No bookings.</p>}
@@ -113,6 +142,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
           ))}
         </ul>
       </section>
+      </div>
       </div>
     </Panel>
   );

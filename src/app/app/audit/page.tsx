@@ -8,7 +8,7 @@ import { formatDateTime, formatPrice } from "@/lib/format";
 const ACTION: Record<string, string> = {
   "service.price_changed": "Changed price", "booking.cancelled": "Cancelled booking", "booking.restored": "Undid cancellation",
   "booking.deleted": "Deleted booking", "customer.updated": "Edited customer", "customer.erased": "Erased customer",
-  "sale.voided": "Voided sale", "sale.refunded": "Refunded sale",
+  "sale.voided": "Voided sale", "sale.refunded": "Refunded sale", "sale.discount_approved": "Approved a large discount",
 };
 const ENTITIES = { "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales" } as const;
 
@@ -37,7 +37,11 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
     const b = r.before ?? {}, a = r.after ?? {};
     if (r.entity === "service") return `${formatPrice(String(b.price), tenant.currency, !!b.price_from)} → ${formatPrice(String(a.price), tenant.currency, !!a.price_from)}`;
     if (r.entity === "booking") return `${formatDateTime(new Date(String(b.start_at)), tenant.timezone)} · ${b.status}${a.status ? ` → ${a.status}` : ""}`;
-    if (r.entity === "sale") return `${money(b.total)} · ${b.status} → ${a.status}`;
+    if (r.action === "sale.discount_approved") return `${money(a.discount)} off ${money(b.subtotal)}`;
+    if (r.entity === "sale") {
+      const lines = Array.isArray(a.lines) ? ` (${a.lines.join(", ")})` : "";
+      return `Total ${money(b.total)} · paid back ${money(a.amount)}${lines} · ${a.reason ?? ""}`;
+    }
     if (r.action === "customer.erased") return "Personal details removed";
     if (!r.before) return "Details removed when the customer was erased";
     return Object.keys(b).map((k) => `${k}: ${b[k] ?? "–"} → ${a[k] ?? "–"}`).join("; ");
@@ -46,7 +50,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
 
   return (
     <Panel className="grid gap-4">
-      <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales." />
+      <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts." />
       <Segmented label="Show" options={Object.entries(ENTITIES).map(([e, label]) => ({
         href: e ? `/app/audit?entity=${e}` : "/app/audit", label, active: e === entity }))} />
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing logged yet.</p> : (
@@ -62,7 +66,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
                 <TableCell>{r.actor ? r.who ?? "Former team member" : "Customer or system"}</TableCell>
                 <TableCell>{ACTION[r.action] ?? r.action}</TableCell>
                 <TableCell>
-                  {r.entity === "sale" ? `Sale ${r.label ?? ""}` : r.label}
+                  {r.entity === "sale" ? <Link href={`/app/sales/${r.entity_id}`} className="hover:underline">Invoice {r.label}</Link> : r.label}
                   {customerId(r) && (
                     <Link href={`/app/customers/${customerId(r)}`} className="block text-xs text-muted-foreground hover:underline">
                       {r.customer ?? "Customer"}

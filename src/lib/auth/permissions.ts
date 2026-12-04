@@ -37,10 +37,16 @@ export const PERMISSIONS = {
     label: "Manage roles",
     description: "Create, edit and delete roles. Admin-level: can grant any permission except Owner.",
   },
+  "sales:view": { group: "Sales", label: "See sales", description: "Sales, receipts, gift cards and what clients owe." },
+  "sales:create": { group: "Sales", label: "Check out", description: "Take payment for visits and walk-in sales, sell gift cards, take tips and balance payments." },
+  "sales:discount": { group: "Sales", label: "Give discounts", description: "Discounts at checkout, up to the salon’s discount limit." },
+  "sales:discount-over-limit": { group: "Sales", label: "Approve large discounts", description: "Discounts above the salon’s limit. Each one is logged." },
+  "sales:refund": { group: "Sales", label: "Refund and void", description: "Void a sale on the day, refund lines after. Each one is logged with its reason." },
+  "cash:close": { group: "Sales", label: "Run the cash drawer", description: "Open the drawer, add or take out cash, count and close it, see the day’s takings." },
   "audit:view": {
     group: "Audit",
     label: "See the audit log",
-    description: "Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales: who did what, before and after.",
+    description: "Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts: who did what, before and after.",
   },
 } satisfies Record<string, { group: string; label: string; description: string }>;
 

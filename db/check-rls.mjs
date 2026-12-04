@@ -125,8 +125,8 @@ try {
   await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
   assert.equal((await c.query("update tenants set name = 'x' where id = $1", [A])).rowCount, 0);
   ok("receptionist can't write services or settings");
-  for (const t of ["platform_settings", "platform_payments", "role_templates", "admin_audit", "sales", "sale_lines", "payments", "tips", "messages"]) await fails("42501", `select 1 from ${t}`);
-  ok("salon logins can't read platform tables, the sales ledger (until POS) or the message log");
+  for (const t of ["platform_settings", "platform_payments", "role_templates", "admin_audit", "messages"]) await fails("42501", `select 1 from ${t}`);
+  ok("salon logins can't read platform tables or the message log");
   await fails("42501", "insert into tax_rates (tenant_id, name, rate) values ($1, 'VAT', 18)", [A]);
   ok("receptionist can't add tax rates");
 
@@ -220,6 +220,63 @@ try {
   await c.query("update bookings set status = 'arrived' where appointment_id = $1", [visit]);
   assert.ok((await one("select arrived_at from appointments where id = $1", [visit])).arrived_at);
   ok("bookings:update blocks time; marking a visit arrived records the arrival time");
+
+  // --- POS (010) ---
+  await asOwner();
+  const tillUser = await user("till-a");
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, tillUser, await roleId(A, "Receptionist")]);
+  const cust3 = (await one("insert into customers (tenant_id, name) values ($1, 'Cust 3') returning id", [A])).id;
+  await c.query(booking, [A, cust3, s1, svcA, "2030-04-01T10:00Z", null]);
+  const appt = (await one("select appointment_id from bookings where customer_id = $1", [cust3])).appointment_id;
+  const sale = `insert into sales (tenant_id, customer_id, appointment_id, status, subtotal, total, discount_approved_by)
+                values ($1, $2, $3, 'paid', 30, 30, $4) returning id, number`;
+  await as(tillUser);
+  assert.equal((await one(sale, [A, cust3, appt, null])).number, 1);
+  assert.equal((await one("select status from bookings where appointment_id = $1", [appt])).status, "completed");
+  await fails("23505", sale, [A, cust3, appt, null]);
+  ok("checkout numbers the sale, completes the visit, and happens once per visit");
+  await fails("42501", sale, [A, cust3, null, tillUser]);
+  ok("a receptionist can't approve a discount over the limit");
+  const walkIn = await one(sale, [A, null, null, null]);
+  assert.equal(walkIn.number, 2);
+  const card = (await one("insert into gift_cards (tenant_id, code, initial, balance) values ($1, 'ABCDEFGHJKLM', 20, 20) returning id", [A])).id;
+  const giftPay = "insert into payments (tenant_id, sale_id, method, amount, gift_card_id) values ($1, $2, 'gift_card', $3, $4)";
+  await c.query(giftPay, [A, walkIn.id, 15, card]);
+  assert.equal(Number((await one("select balance from gift_cards where id = $1", [card])).balance), 5);
+  await fails("23514", giftPay, [A, walkIn.id, 10, card]);
+  ok("a gift card payment takes from the card and can't overdraw it");
+  const owe = await one(sale, [A, cust3, null, null]);
+  await c.query("insert into sale_lines (tenant_id, sale_id, kind, name, unit_price, total) values ($1, $2, 'service', 'Cut', 30, 30)", [A, owe.id]);
+  await c.query("insert into tips (tenant_id, sale_id, staff_id, amount) values ($1, $2, $3, 5)", [A, owe.id, s1]);
+  await c.query("insert into payments (tenant_id, sale_id, method, amount) values ($1, $2, 'cash', 10)", [A, owe.id]);
+  assert.equal(Number((await one("select sale_owed(s) owed from sales s where id = $1", [owe.id])).owed), 25);
+  ok("what a client owes is lines + tips − payments");
+  await fails("42501", "insert into refunds (tenant_id, sale_id, kind, amount, reason) values ($1, $2, 'void', 0, 'x')", [A, walkIn.id]);
+  ok("refunds and voids need sales:refund");
+
+  const drawer = (await one("insert into cash_sessions (tenant_id, opening_float) values ($1, 50) returning id", [A])).id;
+  await fails("23505", "insert into cash_sessions (tenant_id, opening_float) values ($1, 0)", [A]);
+  await c.query("insert into cash_movements (tenant_id, session_id, amount, reason) values ($1, $2, -5, 'Milk')", [A, drawer]);
+  await c.query("update cash_sessions set closed_at = now(), counted = 54 where id = $1", [drawer]);
+  assert.deepEqual(await one("select expected::float8, closed_by from cash_sessions where id = $1", [drawer]), { expected: 55, closed_by: tillUser });
+  ok("one open drawer at a time; closing stores what should be there (float + cash taken + cash in/out)");
+
+  await asOwner();
+  await as(staffUser);
+  assert.equal((await c.query("select 1 from sales")).rowCount, 0);
+  assert.equal((await c.query("select 1 from cash_sessions")).rowCount, 0);
+  assert.equal((await c.query("select * from cash_takings($1)", [drawer])).rowCount, 0);
+  ok("a stylist sees no sales and no drawer");
+
+  await asOwner();
+  await as(ownerA);
+  const big = await one(sale, [A, cust3, null, ownerA]);
+  await c.query("insert into refunds (tenant_id, sale_id, kind, amount, reason) values ($1, $2, 'void', 0, 'Rang it up twice')", [A, big.id]);
+  await c.query("set constraints refunds_audit immediate"); // it runs at commit, and this script never commits
+  assert.deepEqual(
+    (await c.query("select action, actor, after ->> 'reason' reason from audit_log where tenant_id = $1 and entity = 'sale' order by id", [A])).rows,
+    [{ action: "sale.discount_approved", actor: ownerA, reason: null }, { action: "sale.voided", actor: ownerA, reason: "Rang it up twice" }]);
+  ok("large discounts and voids are logged with who did them and why");
 
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");

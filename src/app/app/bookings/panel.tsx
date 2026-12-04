@@ -23,6 +23,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
                 extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
                 v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
+                (select x.id from sales x where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.status <> 'void') sale_id,
                 (select json_agg(json_build_object('id', x.id, 'start_at', x.start_at, 'service', xv.name, 'staff', xs.name, 'status', x.status) order by x.start_at)
                    from bookings x join services xv on xv.id = x.service_id join staff xs on xs.id = x.staff_id
                   where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.id <> b.id) others
@@ -78,6 +79,13 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 </Link>
               ))}
             </section>
+          )}
+
+          {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
+          {b.sale_id && can("sales:view") ? (
+            <Link href={`/app/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
+          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
+            <Link href={`/app/checkout?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
           )}
 
           <section className="flex flex-wrap gap-2">
