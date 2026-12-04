@@ -1,0 +1,45 @@
+import {
+  BarChart3, CalendarDays, CreditCard, KeyRound, LayoutDashboard, ListChecks, Scissors, ScrollText, Settings, ShieldCheck,
+  Store, UserCog, UserRound, Users, type LucideIcon,
+} from "lucide-react";
+import type { Permission } from "@/lib/auth/permissions";
+
+/** One sidebar entry. Visible when the user holds any of `any`; no `any` means always visible. */
+export type NavItem = { href: string; label: string; icon: LucideIcon; group?: string; any?: Permission[]; exact?: boolean };
+
+const bookings: Permission[] = ["bookings:view", "my-bookings:view"];
+
+/** Salon app. Pages still call requirePermission() and RLS guards the data: this only decides what to show. */
+export const APP_NAV: NavItem[] = [
+  { href: "/app", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/app/calendar", label: "Calendar", icon: CalendarDays, group: "Schedule", any: bookings },
+  { href: "/app/bookings", label: "Bookings", icon: ListChecks, group: "Schedule", any: bookings },
+  { href: "/app/customers", label: "Customers", icon: Users, group: "Clients", any: ["customers:view"] },
+  { href: "/app/services", label: "Services", icon: Scissors, group: "Catalogue", any: ["services:view"] },
+  { href: "/app/staff", label: "Staff", icon: UserRound, group: "Catalogue", any: ["staff:view"] },
+  { href: "/app/team", label: "Team", icon: ShieldCheck, group: "Salon", any: ["members:view", "roles:view"] },
+  { href: "/app/settings", label: "Settings", icon: Settings, group: "Salon", any: ["settings:view"] },
+];
+
+/** Platform admin console; the whole area is behind requireAdmin(). */
+export const ADMIN_NAV: NavItem[] = [
+  { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
+  { href: "/admin/tenants", label: "Salons", icon: Store, group: "Business" },
+  { href: "/admin/billing", label: "Billing", icon: CreditCard, group: "Business" },
+  { href: "/admin/reports", label: "Reports", icon: BarChart3, group: "Business" },
+  { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, group: "Business" },
+  { href: "/admin/users", label: "Users", icon: Users, group: "Access" },
+  { href: "/admin/admins", label: "Platform admins", icon: UserCog, group: "Access" },
+  { href: "/admin/roles", label: "Role templates", icon: KeyRound, group: "Access" },
+  { href: "/admin/audit", label: "Audit log", icon: ScrollText, group: "System" },
+  { href: "/admin/settings", label: "Settings", icon: Settings, group: "System" },
+];
+
+export const NAVS = { app: APP_NAV, admin: ADMIN_NAV };
+
+/** Runs on the server; only these hrefs reach the client. */
+export const visibleHrefs = (nav: NavItem[], can: (p: Permission) => boolean) =>
+  nav.filter((i) => !i.any || i.any.some(can)).map((i) => i.href);
+
+export const isActive = (item: NavItem, pathname: string) =>
+  item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);

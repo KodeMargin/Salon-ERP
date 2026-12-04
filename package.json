@@ -8,11 +8,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test \"src/**/*.test.*\"",
+    "test": "node --test \"src/**/*.test.*\" \"scripts/*.test.*\"",
     "db:migrate": "node --env-file-if-exists=.env.local db/migrate.mjs",
     "db:migrate:prod": "node --env-file=.env.prod db/migrate.mjs",
     "db:check": "node --env-file-if-exists=.env.local db/check-rls.mjs",
     "create-tenant": "node --env-file-if-exists=.env.local scripts/create-tenant.ts",
+    "create-admin": "node --env-file-if-exists=.env.local scripts/create-admin.ts",
     "smoke": "node --env-file-if-exists=.env.local scripts/smoke.mjs"
   },
   "dependencies": {

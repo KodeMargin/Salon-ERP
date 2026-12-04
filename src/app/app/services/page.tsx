@@ -1,8 +1,9 @@
 import { ActionForm, Field } from "@/components/action-form";
+import { PageHeader, Panel } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { deleteService, moveService, saveService } from "./actions";
@@ -42,7 +43,7 @@ function ServiceFields({ s, p }: { s?: Service; p: string }) {
 }
 
 export default async function ServicesPage() {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can } = await requirePermission("services:view");
   const services = await withUser(user.id, async (c) => {
     // ponytail: categories sort alphabetically; add a category order if salons ask for one.
     const { rows } = await c.query<Service>(
@@ -55,8 +56,9 @@ export default async function ServicesPage() {
   const groups = Map.groupBy(services, (s) => s.category);
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
-      <h1 className="font-heading text-3xl">Services</h1>
+    <Panel className="grid max-w-2xl gap-6">
+      <fieldset disabled={!can("services:manage")} className="contents">
+      <PageHeader title="Services" description="What customers can book, with duration and price." />
       <datalist id="categories">
         {[...groups.keys()].filter(Boolean).map((c) => <option key={c} value={c!} />)}
       </datalist>
@@ -107,6 +109,7 @@ export default async function ServicesPage() {
           <ServiceFields p="new" />
         </ActionForm>
       </section>
-    </div>
+      </fieldset>
+    </Panel>
   );
 }

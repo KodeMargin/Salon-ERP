@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ALL_PERMISSIONS } from "../../lib/auth/permissions.ts";
+import { ADMIN_NAV, APP_NAV, isActive, visibleHrefs } from "./nav.ts";
+
+// Built-in role grants as seeded by seed_roles() (db/migrations/004_permissions.sql).
+const ROLES = {
+  owner: ALL_PERMISSIONS,
+  manager: ["bookings:view", "bookings:create", "bookings:update", "bookings:cancel", "my-bookings:view", "my-bookings:update",
+    "customers:view", "customers:update", "customers:export", "services:view", "services:manage", "staff:view", "staff:manage",
+    "settings:view", "reports:view", "members:view", "roles:view"],
+  receptionist: ["bookings:view", "bookings:create", "bookings:update", "bookings:cancel", "my-bookings:view", "my-bookings:update",
+    "customers:view", "customers:update", "services:view", "staff:view"],
+  stylist: ["my-bookings:view", "my-bookings:update"],
+  custom: ["customers:view"],
+};
+const seen = (perms) => visibleHrefs(APP_NAV, (p) => perms.includes(p));
+const all = APP_NAV.map((i) => i.href);
+
+test("each role sees exactly its sidebar", () => {
+  assert.deepEqual(seen(ROLES.owner), all);
+  assert.deepEqual(seen(ROLES.manager), all);
+  assert.deepEqual(seen(ROLES.receptionist), ["/app", "/app/calendar", "/app/bookings", "/app/customers", "/app/services", "/app/staff"]);
+  assert.deepEqual(seen(ROLES.stylist), ["/app", "/app/calendar", "/app/bookings"]);
+  assert.deepEqual(seen(ROLES.custom), ["/app", "/app/customers"]);
+  assert.deepEqual(seen([]), ["/app"]);
+});
+
+test("every nav permission is a real permission", () => {
+  for (const i of APP_NAV) for (const p of i.any ?? []) assert.ok(ALL_PERMISSIONS.includes(p), p);
+});
+
+test("active link: exact for the dashboards, prefix elsewhere", () => {
+  const [dash, cal] = APP_NAV;
+  assert.equal(isActive(dash, "/app"), true);
+  assert.equal(isActive(dash, "/app/calendar"), false);
+  assert.equal(isActive(cal, "/app/calendar"), true);
+  assert.equal(isActive(cal, "/app/calendarx"), false);
+  assert.equal(isActive(ADMIN_NAV[1], "/admin/tenants/123"), true);
+});

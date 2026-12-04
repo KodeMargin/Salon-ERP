@@ -1,0 +1,26 @@
+{
+  "slug": "glamstudio",
+  "name": "Glam Studio",
+  "logo_url": null,
+  "brand_color": "#B76E79",
+  "timezone": "America/Chicago",
+  "currency": "USD",
+  "phone": "+1 512 555 0100",
+  "email": null,
+  "address": "1200 S Congress Ave, Austin, TX",
+  "instagram": "glamstudio.atx",
+  "about": "Cuts, colour and styling in South Austin.",
+  "hours": { "tue-sat": "09:00-18:00" },
+  "services": [
+    { "name": "Women's Cut", "category": "Hair", "duration": 60, "price": 65 },
+    { "name": "Blow-dry", "category": "Hair", "duration": 45, "price": 45 },
+    { "name": "Balayage", "category": "Colour", "duration": 180, "price": 220, "price_from": true },
+    { "name": "Gel Manicure", "category": "Nails", "duration": 45, "price": 40 }
+  ],
+  "staff": [
+    { "name": "Ashley", "services": ["Women's Cut", "Blow-dry", "Balayage"], "hours": { "tue-sat": "09:00-13:00,14:00-18:00" } },
+    { "name": "Jordan", "services": ["Women's Cut", "Blow-dry", "Gel Manicure"] }
+  ],
+  "seed_demo_bookings": true,
+  "owner_email": null
+}

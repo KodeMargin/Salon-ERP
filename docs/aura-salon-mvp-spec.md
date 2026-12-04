@@ -50,9 +50,21 @@
 | Role | Who | Can do |
 |---|---|---|
 | **Platform Admin** | You (KodeMargin) | Create / pause tenants, impersonate owner for support, view all tenants |
-| **Owner** | Salon owner / manager | Everything inside their salon: settings, services, staff, bookings, customers, dashboard |
-| **Staff** | Stylists | View own schedule, mark own bookings completed / no-show |
+| **Salon team** | Owner, managers, front desk, stylists | What their salon role allows (below) |
 | **Customer** | Salon's clients | Book, cancel, reschedule via public page and email links — **no account** |
+
+**Salon roles & permissions** (same model as AMS.API). Permissions are `resource:action` strings in a global `permissions` catalog (`src/lib/auth/permissions.ts`, checked against the table by `npm run db:check`). Each salon has its own roles; `role_permissions` links them, and every grant or revoke lands in `role_permission_audit` with who did it. Every team member has one role. Enforced twice: `requirePermission("x:y")` on every page, action and route (the `[Authorize(Policy = …)]` equivalent) and Postgres RLS via `has_perm()` (`db/migrations/004_permissions.sql`). Permissions are read live per request, so a change applies on the next click.
+
+| Area | Permissions |
+|---|---|
+| Bookings | `bookings:view` (everyone's), `bookings:create`, `bookings:update` (reschedule, status, notes), `bookings:cancel` |
+| Own bookings | `my-bookings:view`, `my-bookings:update` (mark completed / no-show) — the AMS `portal:*` idea |
+| Customers | `customers:view`, `customers:update`, `customers:delete` (GDPR erasure), `customers:export` |
+| Services / Staff | `services:view`, `services:manage`, `staff:view`, `staff:manage` |
+| Settings / Reports | `settings:view`, `settings:update`, `reports:view` (salon-wide dashboard totals) |
+| Team | `members:view`, `members:invite`, `members:update` (change role), `members:remove`, `roles:view`, `roles:manage` |
+
+Built-in roles per salon (can't be renamed or deleted; their permissions can be edited): **Owner** (everything, can't be edited, only owners grant it, a salon always keeps one), **Manager**, **Receptionist**, **Stylist** (own bookings). Guards: nobody can remove `roles:manage` from their own role, or change their own role unless they are an owner.
 
 ---
 
@@ -436,12 +448,30 @@ The hardest part of the MVP. Implement as a pure, unit-tested TypeScript functio
 | `/app/customers`, `/app/customers/{id}` | Customer list & profile |
 | `/app/services` | Service CRUD |
 | `/app/staff`, `/app/staff/{id}` | Staff CRUD, hours, time off, services |
+| `/app/team` | People, invites, roles and their permissions |
 | `/app/settings` | Profile, hours, booking rules, closures |
 
+Shell: sidebar (collapses to icons, drawer on mobile) + header (New booking, user menu). Sidebar items come from `APP_NAV` in `src/components/shell/nav.ts`, each shown when the user holds any of its permissions; pages still call `requirePermission()` (403 page otherwise) and RLS guards the data.
+
 ### Platform Admin (`/admin`)
+Login sends `role = 'admin'` users here. Same shell, `ADMIN_NAV`.
+
 | Route | Screen |
 |---|---|
-| `/admin/tenants` | List, create, pause, impersonate |
+| `/admin` | Overview: salons by status, new salons, bookings made, newest salons |
+| `/admin/tenants` | List with search and status filter |
+| `/admin/tenants/new` | Create salon, optionally invite its owner |
+| `/admin/tenants/{id}` | Profile, counts, subscription status, billing (fees, trial end, paid until, payments), people and invites, invite owner, open as owner (impersonate) |
+| `/admin/billing` | MRR, collected this month, overdue and trials ending; salon billing sorted by urgency; payment ledger; record payment |
+| `/admin/reports` | Last 30 days mix; 12-month bookings, new salons and payments; busiest salons |
+| `/admin/calendar` | Month grid of salons joining, trials ending, renewals due, payments; next 30 days list |
+| `/admin/users` | Every login, filter by salon member / admin / no salon / banned; detail page: reset password, sign out everywhere, ban, make admin |
+| `/admin/admins` | Platform admins; add (promote or invite) and remove (never yourself or the last one) |
+| `/admin/roles` | Default Manager / Receptionist / Stylist permissions for new salons (`role_templates`) |
+| `/admin/audit` | Admin actions (`admin_audit`) and salon role changes |
+| `/admin/settings` | Platform name, support email, billing currency, new-salon defaults (fees, trial days, time zone, currency) |
+
+Billing is manual: a subscription payment extends `paid_until` by its months and moves a trial or paused salon to active. Every admin write is logged to `admin_audit`. The platform tables (migration 005) are not granted to `app_user`.
 
 ---
 

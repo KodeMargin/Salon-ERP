@@ -13,9 +13,10 @@ const password = z.string().min(8, "Password must be at least 8 characters").max
 export async function signIn(_: FormState, form: FormData): Promise<FormState> {
   const input = z.object({ email, password: z.string().min(1) }).safeParse(Object.fromEntries(form));
   if (!input.success) return { error: "Enter your email and password." };
-  const { error } = await auth.signIn.email(input.data);
+  const { data, error } = await auth.signIn.email(input.data);
   if (error) return { error: error.code === "invalid_credentials" ? "Wrong email or password." : error.message };
-  redirect("/app");
+  // Platform admins go to their console even if they also belong to a salon.
+  redirect((data?.user as { role?: string } | undefined)?.role === "admin" ? "/admin" : "/app");
 }
 
 export async function signOut() {

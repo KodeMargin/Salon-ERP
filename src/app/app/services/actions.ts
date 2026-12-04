@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { checkbox, optional } from "@/lib/validation";
 
@@ -20,7 +20,7 @@ const serviceSchema = z.object({
 });
 
 export async function saveService(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("services:manage");
   const input = serviceSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: input.error.issues[0].message };
   const s = input.data;
@@ -45,7 +45,7 @@ export async function saveService(_: FormState, form: FormData): Promise<FormSta
 
 /** Swap a service with its neighbour in the same category, then renumber that category 0..n. */
 export async function moveService(id: string, dir: "up" | "down") {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("services:manage");
   if (!z.uuid().safeParse(id).success) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query(
@@ -68,7 +68,7 @@ export async function moveService(id: string, dir: "up" | "down") {
 }
 
 export async function deleteService(id: string): Promise<FormState> {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant } = await requirePermission("services:manage");
   if (!z.uuid().safeParse(id).success) return { error: "Unknown service." };
   try {
     await withUser(user.id, (c) => c.query("delete from services where id = $1 and tenant_id = $2", [id, tenant.id]));

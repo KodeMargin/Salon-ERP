@@ -1,13 +1,14 @@
 import Link from "next/link";
+import { PageHeader, Panel } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { requireOwner } from "@/lib/auth/server";
+import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { addStaff, moveStaff } from "./actions";
 
 export default async function StaffPage() {
-  const { user, tenant } = await requireOwner();
+  const { user, tenant, can } = await requirePermission("staff:view");
   const staff = await withUser(user.id, async (c) => {
     const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean }>(
       `select s.id, s.name, s.email, s.is_active,
@@ -20,8 +21,9 @@ export default async function StaffPage() {
   });
 
   return (
-    <div className="mx-auto grid max-w-2xl gap-6">
-      <h1 className="font-heading text-3xl">Staff</h1>
+    <Panel className="grid max-w-2xl gap-6">
+      <fieldset disabled={!can("staff:manage")} className="contents">
+      <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
       {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one below.</p>}
 
       <ul className="grid gap-2">
@@ -51,6 +53,7 @@ export default async function StaffPage() {
           <Field label="Email (optional, needed to invite them to log in)" name="email" type="email" />
         </ActionForm>
       </section>
-    </div>
+      </fieldset>
+    </Panel>
   );
 }
