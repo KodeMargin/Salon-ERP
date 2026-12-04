@@ -18,7 +18,7 @@ export type AvailabilityInput = {
   businessHours: Range[];
   staffHours: (Range & { staffId: string })[];
   timeOff: Busy[];
-  bookings: Busy[]; // confirmed / completed only
+  bookings: Busy[]; // every status but cancelled / no_show
   closures: string[]; // "YYYY-MM-DD"
   date: string; // salon-local "YYYY-MM-DD"
   now: Date;

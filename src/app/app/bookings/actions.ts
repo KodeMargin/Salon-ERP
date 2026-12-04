@@ -11,6 +11,7 @@ import { getTenantContext, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
+import { STATUSES, UPCOMING } from "./status";
 
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
 const conflict = (e: unknown) => (e as { code?: string }).code === "23P01";
@@ -47,10 +48,10 @@ const when = z.object({
  * FR-41. Cancelling or un-cancelling needs bookings:cancel. Any other status change needs bookings:update,
  * or my-bookings:update for a booking on your own staff profile.
  */
-export async function setStatus(id: string, status: "confirmed" | "completed" | "no_show" | "cancelled"): Promise<FormState> {
+export async function setStatus(id: string, status: string): Promise<FormState> {
   const { user, tenant, can, staffId } = await getTenantContext();
   // Bound args come from the client: check them like form fields.
-  if (!isUuid(id) || !["confirmed", "completed", "no_show", "cancelled"].includes(status)) return { error: "Unknown booking." };
+  if (!isUuid(id) || !STATUSES.includes(status)) return { error: "Unknown booking." };
   if (status === "cancelled" && !can("bookings:cancel")) return { error: "You don’t have permission to cancel bookings." };
   let notifyCustomer = false;
   try {
@@ -64,7 +65,7 @@ export async function setStatus(id: string, status: "confirmed" | "completed" | 
       [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null],
     ));
     if (!rows.length) return { error: "You can’t change this booking’s status." };
-    notifyCustomer = status === "cancelled" && rows[0].was === "confirmed" && rows[0].future;
+    notifyCustomer = status === "cancelled" && UPCOMING.includes(rows[0].was) && rows[0].future;
   } catch (e) {
     if (conflict(e)) return { error: "That time has been booked since. Move this booking instead." };
     throw e;
@@ -80,7 +81,9 @@ export async function saveNote(id: string, _: FormState, form: FormData): Promis
   if (!isUuid(id)) return { error: "Unknown booking." };
   const note = optional(1000).safeParse(form.get("note") ?? "");
   if (!note.success) return { error: "Notes can be at most 1000 characters." };
-  await withUser(user.id, (c) => c.query("update bookings set internal_note = $3 where tenant_id = $1 and id = $2", [tenant.id, id, note.data]));
+  await withUser(user.id, (c) => c.query(
+    "update appointments set internal_note = $3 where tenant_id = $1 and id = (select appointment_id from bookings where tenant_id = $1 and id = $2)",
+    [tenant.id, id, note.data]));
   refresh();
   return { ok: "Note saved." };
 }
@@ -98,15 +101,16 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
     const result = await withUser(user.id, async (c) => {
       const { rows: [b] } = await c.query(
         `select b.service_id, c.email from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
-          where b.tenant_id = $1 and b.id = $2 and b.status = 'confirmed'`, [tenant.id, id]);
-      if (!b) return { error: "Only confirmed bookings can be moved." };
+          where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, UPCOMING]);
+      if (!b) return { error: "Only bookings that haven't started can be moved." };
       const check = await isFree(c, await rules(c, tenant.id), b.service_id, w.staffId, start, w.date, id);
       if (!check.service) return { error: "Unknown service." };
       if (!check.free && !w.override) return { error: NOT_FREE };
       await c.query(
-        `update bookings set start_at = $3, end_at = $3::timestamptz + make_interval(mins => $4), staff_id = $5,
-                manage_token_hash = $6, reminder_sent_at = null
-          where tenant_id = $1 and id = $2`,
+        `with b as (
+           update bookings set start_at = $3, end_at = $3::timestamptz + make_interval(mins => $4), staff_id = $5
+            where tenant_id = $1 and id = $2 returning appointment_id)
+         update appointments a set manage_token_hash = $6, reminder_sent_at = null from b where a.tenant_id = $1 and a.id = b.appointment_id`,
         [tenant.id, id, start, check.service.duration_min, w.staffId, token.hash],
       );
       return { emailed: Boolean(b.email) };

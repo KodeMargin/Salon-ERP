@@ -36,9 +36,9 @@ async function ownerInvite(c: Db, tenantId: string, email: string) {
 }
 
 /** Emails the invite after the response; the link is also returned for when the email lands in spam. */
-function sendOwnerInvite(email: string, salon: string, token: string) {
+function sendOwnerInvite(tenantId: string, email: string, salon: string, token: string) {
   const link = `${appUrl()}/invite/${token}`;
-  after(() => send({ name: "Aura", email: null }, invite(email, salon, "Owner", link)));
+  after(() => send(pool, "email", { id: tenantId, name: "Aura", email: null }, invite(email, salon, "Owner", link)));
   return link;
 }
 
@@ -66,7 +66,7 @@ export async function createTenant(_: FormState, form: FormData): Promise<FormSt
     throw e;
   }
   await logAdmin(me, "salon.created", { tenantId: created.id, detail: t.ownerEmail ? `owner invite to ${t.ownerEmail}` : undefined });
-  if (created.token) sendOwnerInvite(t.ownerEmail!, t.name, created.token);
+  if (created.token) sendOwnerInvite(created.id, t.ownerEmail!, t.name, created.token);
   // The link stays out of the URL (history, logs); "Invite owner" on the detail page issues a fresh one to copy.
   redirect(`/admin/tenants/${created.id}?created=1`);
 }
@@ -82,7 +82,7 @@ export async function inviteOwner(tenantId: string, _: FormState, form: FormData
   const token = await transaction((c) => ownerInvite(c, tenantId, email.data.email));
   await logAdmin(me, "salon.owner_invited", { tenantId, detail: email.data.email });
   refresh();
-  const link = sendOwnerInvite(email.data.email, t.name, token);
+  const link = sendOwnerInvite(tenantId, email.data.email, t.name, token);
   return { ok: `Invite emailed to ${email.data.email}. Link (works once, 7 days): ${link}` };
 }
 

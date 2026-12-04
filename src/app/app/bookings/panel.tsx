@@ -8,7 +8,7 @@ import { withUser } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
 import { moveBooking, saveNote, setStatus } from "./actions";
 
-import { StatusPill } from "./status";
+import { OPEN, StatusPill, UPCOMING } from "./status";
 
 export { STATUS_LABEL } from "./status";
 
@@ -18,9 +18,11 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
   const data = await withUser(user.id, async (c) => {
     const [{ rows: [b] }, { rows: staff }] = await Promise.all([
       c.query(
-        `select b.*, to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
+        `select b.*, a.source, a.customer_note, a.internal_note,
+                to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
                 v.name service_name, v.duration_min, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone
-           from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
+           from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
+           join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
            join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
           where b.tenant_id = $1 and b.id = $2`,
@@ -58,7 +60,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
           </section>
 
           <section className="flex flex-wrap gap-2">
-            {b.status === "confirmed" ? (
+            {OPEN.includes(b.status) ? (
               <>
                 {canStatus && <ActionForm action={setStatus.bind(null, b.id, "completed")} submit="Completed"><></></ActionForm>}
                 {canStatus && <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="No-show"><></></ActionForm>}
@@ -77,7 +79,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                   <Textarea name="note" rows={2} maxLength={1000} defaultValue={b.internal_note ?? ""} className="font-normal" />
                 </label>
               </ActionForm>
-              {b.status === "confirmed" && (
+              {UPCOMING.includes(b.status) && (
                 <details className="rounded-lg border p-3">
                   <summary className="cursor-pointer font-medium">Reschedule</summary>
                   <div className="pt-3">

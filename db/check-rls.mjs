@@ -58,16 +58,28 @@ try {
   );
   await fails("23503", "insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'everything:all')", [A, teamRole]);
   ok("unknown permission rejected (FK to the catalog)");
-  const booking = `insert into bookings (tenant_id, customer_id, staff_id, service_id, start_at, end_at, price)
-                   values ($1, $2, $3, $4, $5, $5::timestamptz + interval '30 min', 0)`;
-  await c.query(booking, [A, cust, s1, svcA, "2030-01-01T10:00Z"]);
-  await c.query(booking, [A, cust, s2, svcA, "2030-01-01T10:00Z"]);
+  // An appointment with one service line ($6: the line's status, default confirmed).
+  const booking = `with a as (insert into appointments (tenant_id, customer_id) values ($1, $2) returning id)
+                   insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price, status)
+                   select $1, a.id, $2, $3, $4, $5, $5::timestamptz + interval '30 min', 0, coalesce($6, 'confirmed') from a`;
+  await c.query(booking, [A, cust, s1, svcA, "2030-01-01T10:00Z", null]);
+  await c.query(booking, [A, cust, s2, svcA, "2030-01-01T10:00Z", null]);
 
   // --- constraints (owner role) ---
-  await fails("23503", booking, [A, cust, sB, svcA, "2030-01-02T10:00Z"]);
+  await fails("23503", booking, [A, cust, sB, svcA, "2030-01-02T10:00Z", null]);
   ok("cross-tenant staff_id rejected by composite FK");
-  await fails("23P01", booking, [A, cust, s1, svcA, "2030-01-01T10:15Z"]);
+  await fails("23P01", booking, [A, cust, s1, svcA, "2030-01-01T10:15Z", null]);
   ok("overlapping booking rejected (23P01)");
+  await fails("23P01", booking, [A, cust, s1, svcA, "2030-01-01T10:15Z", "in_service"]);
+  await c.query(booking, [A, cust, s1, svcA, "2030-01-01T10:15Z", "no_show"]);
+  await c.query("delete from appointments where id = (select appointment_id from bookings where status = 'no_show' and staff_id = $1)", [s1]);
+  ok("every status but cancelled / no_show holds the time");
+  const cust2 = (await one("insert into customers (tenant_id, name) values ($1, 'Cust 2') returning id", [A])).id;
+  await fails("23503", "update bookings set customer_id = $2 where staff_id = $1", [s1, cust2]);
+  await c.query("update appointments set customer_id = $2 where id = (select appointment_id from bookings where staff_id = $1)", [s1, cust2]);
+  assert.equal((await one("select customer_id from bookings where staff_id = $1", [s1])).customer_id, cust2);
+  await c.query("update appointments set customer_id = $2 where customer_id = $1", [cust2, cust]);
+  ok("a line's customer always equals its appointment's, and follows it");
   await fails("23514", "insert into tenants (slug, name) values ('login', 'x')");
   ok("reserved slug rejected");
   await fails("23514", "insert into customers (tenant_id, name, phone) values ($1, 'x', '0771234567')", [A]);
@@ -82,13 +94,17 @@ try {
   await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [B]);
   assert.equal((await c.query("update services set name = 'pwned' where id = $1", [svcB])).rowCount, 0);
   ok("owner A can't write to tenant B");
+  await c.query("insert into tax_rates (tenant_id, name, rate) values ($1, 'VAT', 18)", [A]);
+  await fails("42501", "insert into tax_rates (tenant_id, name, rate) values ($1, 'VAT', 18)", [B]);
+  ok("owner A adds tax rates to tenant A only");
   assert.equal((await c.query("select 1 from bookings")).rowCount, 2);
   ok("owner A sees all tenant A bookings");
 
   await asOwner();
   await as(staffUser);
   assert.deepEqual((await c.query("select staff_id from bookings")).rows.map((r) => r.staff_id), [s1]);
-  ok("staff sees only own bookings");
+  assert.equal((await c.query("select 1 from appointments")).rowCount, 1);
+  ok("staff sees only own bookings and their appointments");
   assert.equal((await c.query("update bookings set status = 'completed' where staff_id = $1", [s2])).rowCount, 0);
   assert.equal((await c.query("update bookings set status = 'completed' where staff_id = $1", [s1])).rowCount, 1);
   ok("staff updates only own bookings");
@@ -102,14 +118,17 @@ try {
   await asOwner();
   await as(deskUser);
   assert.equal((await c.query("select 1 from bookings")).rowCount, 2);
-  assert.equal((await c.query("update bookings set internal_note = 'x' where staff_id = $1", [s2])).rowCount, 1);
-  await c.query(booking, [A, cust, s2, svcA, "2030-01-03T10:00Z"]);
+  assert.equal((await c.query(
+    "update appointments set internal_note = 'x' where id in (select appointment_id from bookings where staff_id = $1)", [s2])).rowCount, 1);
+  await c.query(booking, [A, cust, s2, svcA, "2030-01-03T10:00Z", null]);
   ok("receptionist sees, edits and creates every booking");
   await fails("42501", "insert into services (tenant_id, name, duration_min) values ($1, 'x', 30)", [A]);
   assert.equal((await c.query("update tenants set name = 'x' where id = $1", [A])).rowCount, 0);
   ok("receptionist can't write services or settings");
-  for (const t of ["platform_settings", "platform_payments", "role_templates", "admin_audit"]) await fails("42501", `select 1 from ${t}`);
-  ok("salon logins can't read platform tables");
+  for (const t of ["platform_settings", "platform_payments", "role_templates", "admin_audit", "sales", "sale_lines", "payments", "tips", "messages"]) await fails("42501", `select 1 from ${t}`);
+  ok("salon logins can't read platform tables, the sales ledger (until POS) or the message log");
+  await fails("42501", "insert into tax_rates (tenant_id, name, rate) values ($1, 'VAT', 18)", [A]);
+  ok("receptionist can't add tax rates");
 
   await asOwner();
   await as(teamUser);

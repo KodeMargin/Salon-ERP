@@ -14,7 +14,9 @@ import { DatePicker, SlotList } from "../../parts";
 import { cancelBooking, rescheduleBooking } from "./actions";
 
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
-const STATUS: Record<string, string> = { confirmed: "Confirmed", completed: "Completed", no_show: "Missed", cancelled: "Cancelled" };
+const STATUS: Record<string, string> = {
+  booked: "Booked", confirmed: "Confirmed", arrived: "Checked in", in_service: "In progress", completed: "Completed", no_show: "Missed", cancelled: "Cancelled",
+};
 
 export default async function ManageBookingPage({ params, searchParams }: PageProps<"/[slug]/booking/[id]">) {
   const { slug, id } = await params;
@@ -27,7 +29,8 @@ export default async function ManageBookingPage({ params, searchParams }: PagePr
     return <p className="py-8 text-center">This link is no longer valid. Use the link in your most recent email from {t.name}.</p>;
   }
 
-  const changeable = b.status === "confirmed" && +b.start_at > new Date().getTime() + t.min_notice_min * 60_000;
+  const upcoming = b.status === "booked" || b.status === "confirmed";
+  const changeable = upcoming && +b.start_at > new Date().getTime() + t.min_notice_min * 60_000;
   const base = `/${slug}/booking/${id}?t=${encodeURIComponent(token)}`;
   const date = z.iso.date().safeParse(one(sp.date)).data;
   const slot = z.iso.datetime().safeParse(one(sp.slot)).data;
@@ -49,19 +52,19 @@ export default async function ManageBookingPage({ params, searchParams }: PagePr
       <section className="grid gap-2 rounded-lg border bg-card p-4">
         <div className="flex items-center gap-2">
           <h1 className="font-heading text-2xl">{b.service_name}</h1>
-          <Badge variant={b.status === "confirmed" ? "default" : "secondary"}>{STATUS[b.status]}</Badge>
+          <Badge variant={upcoming ? "default" : "secondary"}>{STATUS[b.status]}</Badge>
         </div>
         <p>{formatDateTime(b.start_at, t.timezone)} · {formatDuration(b.duration_min)}</p>
         <p className="text-muted-foreground">With {b.staff_name} · {formatPrice(b.price, t.currency, b.price_from)}, pay at the salon</p>
         {t.address && <p className="text-muted-foreground">{t.address}</p>}
-        {b.status === "confirmed" && (
+        {upcoming && (
           <a href={`/${slug}/booking/${id}/ics?t=${encodeURIComponent(token)}`} className={buttonVariants({ variant: "outline", className: "justify-self-start" })}>Add to calendar</a>
         )}
       </section>
 
       {b.status === "cancelled" && <Link href={`/${slug}`} className={buttonVariants({ className: "justify-self-start" })}>Book again</Link>}
 
-      {b.status === "confirmed" && !changeable && (
+      {upcoming && !changeable && (
         <p className="text-sm text-muted-foreground">
           It&apos;s too close to your appointment to change it online.{t.phone && <> Call <a className="underline" href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>.</>}
         </p>

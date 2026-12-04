@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **9 done, 35 partial, 40 not started.**
+Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **9 done, 35 partial, 40 not started.** §1 schema decisions are done.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -25,26 +25,14 @@ The features that are already built don't fully work in production until these a
 
 ## 1. Schema decisions (settle before building)
 
-Many features depend on these tables. Doing them first means live data only has to be migrated once. Migrations start at `006_*.sql`.
+Many features depend on these tables. Doing them first means live data only has to be migrated once. All of D1–D6 are in [006_schema_decisions.sql](../db/migrations/006_schema_decisions.sql).
 
-- [ ] **D1 Appointments with several lines** (L): add an `appointments` parent table holding the customer, source, notes, manage token and recurrence. Keep each `bookings` row as one service line: it already has the staff, service, start/end, price and the `no_overlap` rule. Add `bookings.appointment_id` and backfill it one-to-one. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
-- [ ] **D2 Statuses** (M): add `booked` (not yet confirmed), `arrived` and `in_service`. Update:
-  - the status `check` constraint
-  - the `where` clause of the `no_overlap` rule, so it covers every active status
-  - `STATUS_CARD` and `StatusPill`
-  - the RLS policy for `my-bookings:update`
-
-  Unblocks 1.26 and 1.66.
-- [ ] **D3 Sales ledger** (L): add these tables:
-  - `sales`: number, customer, appointment, status open/paid/part-paid/void/refunded, totals
-  - `sale_lines`: kind (service, product or gift card), item id, staff, quantity, unit price, discount, tax, commission snapshot
-  - `payments`: method, amount, gateway reference
-  - `tips`: sale, staff, amount
-
-  From then on, revenue comes from the ledger, not from `bookings.price`. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
-- [ ] **D4 Tax** (S): a `tax_rates` table (name, rate) and a tax-inclusive or tax-exclusive setting for each salon. Services and products point to a rate. Unblocks 1.45 and 1.76.
-- [ ] **D5 Messaging log** (M): add a `messages` table (channel, recipient, template, status, provider id, cost, error) and one `send(channel, …)` function. Move `src/lib/email.ts` onto it. Unblocks 1.12 and 1.65–1.69.
-- [ ] **D6 Locations** (decision only): one location per salon for Phase 1; Phase 3 adds `location_id`. Write this decision down so nobody adds locations halfway.
+- [x] **D1 Appointments with several lines**: `appointments` holds the customer, source, both notes, manage token, reminder time and `series_id` (recurrence, 1.22). Each `bookings` row is one service line with `appointment_id`, backfilled one-to-one with the booking's own id. `bookings.customer_id` stays (RLS reads it); a foreign key keeps it equal to the appointment's customer. Manage links still use the booking id. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
+- [x] **D2 Statuses**: added `booked`, `arrived` and `in_service`. `no_overlap` and availability count every status except `cancelled` and `no_show`. Labels and colours are in `src/app/app/bookings/status.tsx`. New bookings are still created as `confirmed` until 1.66 uses `booked`. The `my-bookings:update` policy needed no change, because it doesn't check status. Unblocks 1.26 and 1.66.
+- [x] **D3 Sales ledger**: `sales`, `sale_lines`, `payments` (a negative amount is a refund) and `tips`. They aren't granted to `app_user` yet: POS (1.42) adds the grants and policies together with the `sales:*` permissions. Reports keep using `bookings.price` until sales are recorded. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
+- [x] **D4 Tax**: `tax_rates` (written with `settings:update`), `tenants.prices_include_tax` (default true, so adding a rate never raises a price) and `services.tax_rate_id`. Products get a rate in 1.60. Unblocks 1.45 and 1.76.
+- [x] **D5 Messaging log**: the `messages` table, and `send(db, channel, salon, mail)` in `src/lib/email.ts` logs every send. Only email for now; SMS and WhatsApp come with §9. Erasing a customer blanks their address in the log. Unblocks 1.12 and 1.65–1.69.
+- [x] **D6 Locations**: one location per salon in Phase 1. Phase 3 adds `location_id` to every table at once, so don't add it to single tables before then.
 
 ## 2. Foundations
 

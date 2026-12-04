@@ -149,8 +149,10 @@ async function main() {
         const end = new Date(+slot.start + svc.duration * 60_000);
         const [c] = await q("insert into customers (tenant_id, name, notes) values ($1, $2, 'Demo customer') returning id", [id, DEMO_NAMES[seeded]]);
         await q(
-          `insert into bookings (tenant_id, customer_id, staff_id, service_id, start_at, end_at, price, reminder_sent_at, internal_note)
-           values ($1, $2, $3, $4, $5, $6, $7, now(), 'Demo booking')`,
+          `with a as (insert into appointments (tenant_id, customer_id, reminder_sent_at, internal_note)
+                      values ($1, $2, now(), 'Demo booking') returning id)
+           insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price)
+           select $1, a.id, $2, $3, $4, $5, $6, $7 from a`,
           [id, c.id, staffId, svc.id, slot.start, end, svc.price],
         );
         booked.push({ staffId, start: slot.start, end });
@@ -167,16 +169,16 @@ async function main() {
     await client.query("commit");
     console.log(`created ${t.slug} (${id}): ${t.services.length} services, ${t.staff.length} staff, ${seeded} demo bookings`);
     console.log(`booking page: ${appUrl()}/${t.slug}`);
+    if (t.owner_email) {
+      const link = `${appUrl()}/invite/${token}`;
+      await send(client, "email", { id, name: "Aura", email: null }, invite(t.owner_email, t.name, "Owner", link));
+      console.log(`owner invite for ${t.owner_email} (works once, 7 days): ${link}`);
+    }
   } catch (e) {
     await client.query("rollback");
     throw e;
   } finally {
     await client.end();
-  }
-  if (t.owner_email) {
-    const link = `${appUrl()}/invite/${token}`;
-    await send({ name: "Aura", email: null }, invite(t.owner_email, t.name, "Owner", link));
-    console.log(`owner invite for ${t.owner_email} (works once, 7 days): ${link}`);
   }
 }
 

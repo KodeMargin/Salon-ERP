@@ -9,7 +9,7 @@ import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import { STATUS_LABEL } from "../../bookings/panel";
+import { STATUS_LABEL, UPCOMING } from "../../bookings/status";
 import { anonymiseCustomer, saveCustomerNotes } from "../actions";
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure. */
@@ -70,7 +70,7 @@ export default async function CustomerPage({ params }: PageProps<"/app/customers
               <Link href={`/app/calendar?date=${b.local_date}&booking=${b.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
                 <span className="font-medium">{formatDateTime(b.start_at, tenant.timezone)}</span>
                 {b.service} with {b.staff} · {formatPrice(b.price, tenant.currency)}
-                <Badge variant={b.status === "confirmed" ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>
+                <Badge variant={UPCOMING.includes(b.status) ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>
               </Link>
             </li>
           ))}

@@ -59,9 +59,10 @@ export function MiniCalendar({ date, today, hrefFor }: { date: string; today: st
 export async function NewBookings({ ctx, hrefFor }: { ctx: TenantContext; hrefFor: (id: string) => string }) {
   const { user, tenant } = ctx;
   const rows = await withUser(user.id, async (c) => (await c.query(
-    `select b.id, b.start_at, b.status, b.price, b.source, v.price_from, v.name service, s.name staff, c.name customer,
+    `select b.id, b.start_at, b.status, b.price, a.source, v.price_from, v.name service, s.name staff, c.name customer,
             b.created_at > now() - interval '1 day' fresh
-       from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
+       from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
+       join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
        join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
        join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
       where b.tenant_id = $1 and b.start_at >= now() and b.status <> 'cancelled'

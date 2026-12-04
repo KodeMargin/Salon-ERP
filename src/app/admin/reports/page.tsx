@@ -25,11 +25,12 @@ export default async function ReportsPage() {
         group by t.id order by n desc, t.name limit 8`),
     pool.query(
       `select count(*)::int total,
-              count(*) filter (where status = 'completed')::int completed,
-              count(*) filter (where status = 'no_show')::int no_show,
-              count(*) filter (where status = 'cancelled')::int cancelled,
-              count(*) filter (where source = 'online')::int online
-         from bookings where start_at >= now() - interval '30 days' and start_at < now()`),
+              count(*) filter (where b.status = 'completed')::int completed,
+              count(*) filter (where b.status = 'no_show')::int no_show,
+              count(*) filter (where b.status = 'cancelled')::int cancelled,
+              count(*) filter (where a.source = 'online')::int online
+         from bookings b join appointments a on a.id = b.appointment_id
+        where b.start_at >= now() - interval '30 days' and b.start_at < now()`),
   ]);
   const series = (key: "bookings" | "salons" | "revenue") =>
     months.map((m) => ({ label: m.label, value: Number(m[key]), display: key === "revenue" ? money(m[key], cur) : String(m[key]) }));

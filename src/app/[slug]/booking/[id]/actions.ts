@@ -25,7 +25,7 @@ export async function cancelBooking(slug: string, id: string, token: string): Pr
   if (!x) return INVALID;
   const { rowCount } = await pool.query(
     `update bookings b set status = 'cancelled', cancelled_at = now()
-       from tenants t where t.id = b.tenant_id and b.tenant_id = $1 and b.id = $2 and b.status = 'confirmed'
+       from tenants t where t.id = b.tenant_id and b.tenant_id = $1 and b.id = $2 and b.status in ('booked','confirmed')
         and b.start_at > now() + make_interval(mins => t.min_notice_min)`,
     [x.t.id, id],
   );
@@ -47,8 +47,11 @@ export async function rescheduleBooking(slug: string, id: string, token: string,
       const a = await loadAvailability(db, t, b.service_id, b.staff_id, localDate(start, t.timezone), id);
       if (!a || !candidatesAt(a.input, start).includes(b.staff_id)) return false;
       const { rowCount } = await db.query(
-        `update bookings set start_at = $3, end_at = $3::timestamptz + make_interval(mins => $4), manage_token_hash = $5, reminder_sent_at = null
-          where tenant_id = $1 and id = $2 and status = 'confirmed' and start_at > now() + make_interval(mins => $6)`,
+        `with b as (
+           update bookings set start_at = $3, end_at = $3::timestamptz + make_interval(mins => $4)
+            where tenant_id = $1 and id = $2 and status in ('booked','confirmed') and start_at > now() + make_interval(mins => $6)
+            returning appointment_id)
+         update appointments a set manage_token_hash = $5, reminder_sent_at = null from b where a.tenant_id = $1 and a.id = b.appointment_id`,
         [t.id, id, start, a.service.duration_min, next.hash, t.min_notice_min],
       );
       return rowCount === 1;

@@ -40,7 +40,7 @@ export async function loadAvailability(db: Db, t: Rules, serviceId: string, staf
          from staff_hours where tenant_id = $1 and staff_id = any($2)`, [t.id, staffIds]),
     q<AvailabilityInput["timeOff"][number]>(busy.replace("%s", "staff_time_off"), [t.id, staffIds, from, to]),
     q<AvailabilityInput["bookings"][number]>(
-      busy.replace("%s", "bookings") + " and status in ('confirmed','completed') and id is distinct from $5",
+      busy.replace("%s", "bookings") + " and status not in ('cancelled','no_show') and id is distinct from $5",
       [t.id, staffIds, from, to, excludeBookingId]),
     q<{ date: string }>("select date::text date from closures where tenant_id = $1 and date = $2", [t.id, date]),
   ]);
@@ -94,21 +94,26 @@ export const newManageToken = () => {
 };
 
 /**
- * Inserts the booking with the first candidate staff member who is still free. A parallel booking that took the slot
- * fails with 23P01 (exclusion constraint); then the next candidate is tried. null = nobody left.
+ * Inserts the appointment and its one service line with the first candidate staff member who is still free. A parallel
+ * booking that took the slot fails with 23P01 (exclusion constraint); then the next candidate is tried.
+ * null = nobody left: the caller rolls back, which removes the appointment too.
  */
 export async function insertBooking(
   db: Db,
   b: { tenantId: string; customerId: string; serviceId: string; start: Date; durationMin: number; price: string; source: "online" | "manual"; note: string | null; tokenHash: string },
   candidates: string[],
 ) {
+  const { rows: [a] } = await db.query(
+    `insert into appointments (tenant_id, customer_id, source, customer_note, manage_token_hash) values ($1, $2, $3, $4, $5) returning id`,
+    [b.tenantId, b.customerId, b.source, b.note, b.tokenHash],
+  );
   for (const staffId of candidates) {
     await db.query("savepoint pick_staff");
     try {
       const { rows } = await db.query(
-        `insert into bookings (tenant_id, customer_id, staff_id, service_id, start_at, end_at, price, source, customer_note, manage_token_hash)
-         values ($1, $2, $3, $4, $5, $5::timestamptz + make_interval(mins => $6), $7, $8, $9, $10) returning id`,
-        [b.tenantId, b.customerId, staffId, b.serviceId, b.start, b.durationMin, b.price, b.source, b.note, b.tokenHash],
+        `insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price)
+         values ($1, $2, $3, $4, $5, $6, $6::timestamptz + make_interval(mins => $7), $8) returning id`,
+        [b.tenantId, a.id, b.customerId, staffId, b.serviceId, b.start, b.durationMin, b.price],
       );
       await db.query("release savepoint pick_staff");
       return { id: rows[0].id as string, staffId };
@@ -125,12 +130,13 @@ export const SLOT_TAKEN = "This slot was just taken — please pick another.";
 /** One booking with everything the emails and the manage page show. */
 export async function bookingDetails(db: Db, tenantId: string, id: string) {
   const { rows } = await db.query(
-    `select b.id, b.start_at, b.end_at, b.status, b.price, b.customer_note, b.manage_token_hash, b.staff_id, b.service_id,
+    `select b.id, b.start_at, b.end_at, b.status, b.price, a.customer_note, a.manage_token_hash, b.appointment_id, b.staff_id, b.service_id,
             v.name service_name, v.price_from, v.duration_min, s.name staff_name,
             c.name customer_name, c.email customer_email, c.phone customer_phone,
-            json_build_object('slug', t.slug, 'name', t.name, 'email', t.email, 'phone', t.phone, 'address', t.address,
+            json_build_object('id', t.id, 'slug', t.slug, 'name', t.name, 'email', t.email, 'phone', t.phone, 'address', t.address,
                               'timezone', t.timezone, 'currency', t.currency) tenant
        from bookings b
+       join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
        join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
        join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
        join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
@@ -138,7 +144,7 @@ export async function bookingDetails(db: Db, tenantId: string, id: string) {
       where b.tenant_id = $1 and b.id = $2`,
     [tenantId, id],
   );
-  return rows[0] as (mail.BookingDetails & { manage_token_hash: string | null; staff_id: string; service_id: string; duration_min: number }) | undefined;
+  return rows[0] as (mail.BookingDetails & { manage_token_hash: string | null; appointment_id: string; staff_id: string; service_id: string; duration_min: number }) | undefined;
 }
 
 /** Constant-time check of a manage-link token against the stored hash. */
@@ -150,12 +156,12 @@ export function tokenMatches(token: string | undefined, hash: string | null) {
 
 export type Event = "created" | "created_manual" | "cancelled_by_customer" | "cancelled_by_salon" | "rescheduled_by_customer" | "rescheduled_by_salon";
 
-/** Emails for a booking event. Call inside after(): the booking is committed, a failed email only gets logged. */
+/** Emails for a booking event. Call inside after() with `pool`: the booking is committed, a failed email only gets logged. */
 export async function notify(db: Db, tenantId: string, bookingId: string, event: Event, token?: string) {
   const b = await bookingDetails(db, tenantId, bookingId);
   if (!b) return;
   const salon = b.tenant;
-  const out: Parameters<typeof mail.send>[1][] = {
+  const out: Parameters<typeof mail.send>[3][] = {
     created: [mail.confirmation(b, token!), mail.ownerAlert(b, "New booking")],
     created_manual: [mail.confirmation(b, token!)],
     cancelled_by_customer: [mail.cancelled(b), mail.ownerAlert(b, "Booking cancelled")],
@@ -163,5 +169,5 @@ export async function notify(db: Db, tenantId: string, bookingId: string, event:
     rescheduled_by_customer: [mail.rescheduled(b, token!), mail.ownerAlert(b, "Booking moved")],
     rescheduled_by_salon: [mail.rescheduled(b, token!)],
   }[event];
-  await Promise.all(out.map((m) => mail.send(salon, m)));
+  await Promise.all(out.map((m) => mail.send(db, "email", salon, m)));
 }

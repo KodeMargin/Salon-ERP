@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
-import { withUser } from "@/lib/db";
+import { pool, withUser } from "@/lib/db";
 import { optional } from "@/lib/validation";
 
 const unknown = { error: "Unknown customer." };
@@ -22,19 +22,25 @@ export async function saveCustomerNotes(id: string, _: FormState, form: FormData
 
 /**
  * FR-47 GDPR erasure. bookings.customer_id is not null, so the customer row stays as "Deleted customer" with every
- * personal field cleared, plus the free-text notes on their bookings and their manage links. Visit history stays as numbers.
+ * personal field cleared, plus the free-text notes on their appointments, their manage links and their address in the
+ * message log. Visit history stays as numbers.
  */
 export async function anonymiseCustomer(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requirePermission("customers:delete");
   if (!z.uuid().safeParse(id).success) return unknown;
   if (form.get("confirm") !== "yes") return { error: "Tick the box to confirm. This can't be undone." };
-  await withUser(user.id, async (c) => {
+  const old = await withUser(user.id, async (c) => {
+    const { rows: [old] } = await c.query("select email, phone from customers where tenant_id = $1 and id = $2", [tenant.id, id]);
     await c.query(
       `update customers set name = 'Deleted customer', email = null, phone = null, notes = null, anonymised_at = now()
         where tenant_id = $1 and id = $2`, [tenant.id, id]);
     await c.query(
-      "update bookings set customer_note = null, internal_note = null, manage_token_hash = null where tenant_id = $1 and customer_id = $2",
+      "update appointments set customer_note = null, internal_note = null, manage_token_hash = null where tenant_id = $1 and customer_id = $2",
       [tenant.id, id]);
+    return old;
   });
+  // messages isn't granted to app_user (006_schema_decisions.sql), so this runs as the owner role, scoped to the salon.
+  if (old) await pool.query("update messages set recipient = 'erased' where tenant_id = $1 and recipient = any($2)",
+    [tenant.id, [old.email, old.phone].filter(Boolean)]);
   redirect("/app/customers");
 }

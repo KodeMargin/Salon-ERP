@@ -35,7 +35,7 @@ export default async function Dashboard() {
         range(monday, addDays(monday, 7))),
       c.query(
         `select v.name, count(*) n from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
-          where ${inRange} and b.status in ('confirmed', 'completed') group by v.name order by n desc, v.name limit 5`,
+          where ${inRange} and b.status not in ('cancelled', 'no_show') group by v.name order by n desc, v.name limit 5`,
         range(addDays(today, -30), addDays(today, 1))),
     ]);
     return { todays, week, top };

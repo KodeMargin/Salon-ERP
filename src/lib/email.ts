@@ -28,20 +28,36 @@ export type BookingDetails = {
   customer_name: string;
   customer_email: string | null;
   customer_phone: string | null;
-  tenant: { slug: string; name: string; email: string | null; phone: string | null; address: string | null; timezone: string; currency: string };
+  tenant: Salon & { slug: string; phone: string | null; address: string | null; timezone: string; currency: string };
 };
 
-type Mail = { to: string | null; subject: string; html: string; ics?: string; from?: string };
+type Salon = { id: string; name: string; email: string | null };
+type Mail = { template: string; to: string | null; subject: string; html: string; ics?: string; from?: string };
+type Result = { status: "sent" | "failed" | "skipped"; providerId?: string; error?: string };
+/** SMS and WhatsApp join with §9. */
+export type Channel = "email";
 
-/** Sends after the DB commit; a failed email is logged and never undoes the booking. true = Resend accepted it. */
-export async function send(salon: { name: string; email: string | null }, mail: Mail): Promise<boolean> {
+/**
+ * Sends one message and logs it in `messages` (db: the owner-role pool or a script's client).
+ * Call after the DB commit: a failed send is logged and never undoes the booking. true = the provider accepted it.
+ */
+export async function send(db: { query: (sql: string, args: unknown[]) => Promise<unknown> }, channel: Channel, salon: Salon, mail: Mail): Promise<boolean> {
   if (!mail.to) return false;
+  const r = await sendEmail(salon, { ...mail, to: mail.to });
+  await db.query(
+    "insert into messages (tenant_id, channel, recipient, template, status, provider_id, error) values ($1, $2, $3, $4, $5, $6, $7)",
+    [salon.id, channel, mail.to, mail.template, r.status, r.providerId ?? null, r.error ?? null],
+  ).catch((e) => console.error(`[messages] couldn't log "${mail.subject}"`, e));
+  return r.status === "sent";
+}
+
+async function sendEmail(salon: Salon, mail: Mail & { to: string }): Promise<Result> {
   if (!resend) {
     console.log(`[email] RESEND_API_KEY not set, skipped "${mail.subject}" to ${mail.to}`);
-    return false;
+    return { status: "skipped" };
   }
   try {
-    const { error } = await resend.emails.send({
+    const { data, error } = await resend.emails.send({
       from: `"${salon.name.replace(/["\\<>]/g, "")}" <${mail.from ?? FROM}>`,
       to: mail.to,
       replyTo: salon.email ?? undefined,
@@ -49,12 +65,13 @@ export async function send(salon: { name: string; email: string | null }, mail: 
       html: mail.html,
       attachments: mail.ics ? [{ filename: "booking.ics", content: Buffer.from(mail.ics).toString("base64"), contentType: "text/calendar" }] : undefined,
     });
-    if (!error) return true;
+    if (!error) return { status: "sent", providerId: data?.id };
     console.error(`[email] "${mail.subject}" to ${mail.to} failed`, error);
+    return { status: "failed", error: error.message };
   } catch (e) {
     console.error(`[email] "${mail.subject}" to ${mail.to} failed`, e);
+    return { status: "failed", error: String(e) };
   }
-  return false;
 }
 
 const esc = (s: string | null | undefined) =>
@@ -88,6 +105,7 @@ export const manageUrl = (b: BookingDetails, token: string) => `${appUrl()}/${b.
 // ---- customer ----
 
 export const confirmation = (b: BookingDetails, token: string): Mail => ({
+  template: "confirmation",
   to: b.customer_email,
   subject: `Booking confirmed: ${b.service_name} at ${b.tenant.name}`,
   html: layout(`You're booked, ${b.customer_name}`, `<p>See you at ${esc(b.tenant.name)}. Payment is taken at the salon.</p>`, b)
@@ -96,6 +114,7 @@ export const confirmation = (b: BookingDetails, token: string): Mail => ({
 });
 
 export const reminder = (b: BookingDetails, token: string): Mail => ({
+  template: "reminder",
   to: b.customer_email,
   subject: `Reminder: ${b.service_name} at ${b.tenant.name}`,
   html: layout(`See you soon, ${b.customer_name}`, "<p>A reminder of your appointment. Links in earlier emails no longer work; use this one.</p>", b)
@@ -103,6 +122,7 @@ export const reminder = (b: BookingDetails, token: string): Mail => ({
 });
 
 export const rescheduled = (b: BookingDetails, token: string): Mail => ({
+  template: "rescheduled",
   to: b.customer_email,
   subject: `Booking moved: ${b.service_name} at ${b.tenant.name}`,
   html: layout("Your booking has a new time", "<p>Links in earlier emails no longer work; use this one.</p>", b)
@@ -111,6 +131,7 @@ export const rescheduled = (b: BookingDetails, token: string): Mail => ({
 });
 
 export const cancelled = (b: BookingDetails): Mail => ({
+  template: "cancelled",
   to: b.customer_email,
   subject: `Booking cancelled: ${b.service_name} at ${b.tenant.name}`,
   html: layout("Your booking is cancelled", `<p>Want another time? <a href="${esc(`${appUrl()}/${b.tenant.slug}`)}">Book again</a>.</p>`, b),
@@ -124,6 +145,7 @@ const ownerLines = (b: BookingDetails) =>
   + button(`${appUrl()}/app/calendar?booking=${b.id}`, "Open in Aura");
 
 export const ownerAlert = (b: BookingDetails, what: "New booking" | "Booking cancelled" | "Booking moved"): Mail => ({
+  template: "owner_alert",
   to: b.tenant.email,
   subject: `${what}: ${b.customer_name}, ${when(b)}`,
   html: layout(what, ownerLines(b), b),
@@ -133,6 +155,7 @@ export const ownerAlert = (b: BookingDetails, what: "New booking" | "Booking can
 
 /** role: the role's name; the Owner role is always called "Owner". */
 export const invite = (to: string, salon: string, role: string, link: string): Mail => ({
+  template: "invite",
   to,
   from: INVITE_FROM,
   subject: `You're invited to ${salon} on Aura`,
