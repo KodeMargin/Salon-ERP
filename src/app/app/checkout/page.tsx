@@ -8,7 +8,7 @@ import { Alerts } from "../bookings/status";
 import { CartForm } from "./cart";
 
 /**
- * 1.42–1.47: checkout. ?appointment=id starts from the visit's services, staff and prices; ?customer=id is a sale for a client
+ * 1.42–1.47: checkout, with products from §8. ?appointment=id starts from the visit's services, staff and prices; ?customer=id is a sale for a client
  * (so part can go on their balance); neither is a walk-in sale.
  */
 export default async function CheckoutPage({ searchParams }: PageProps<"/app/checkout">) {
@@ -16,7 +16,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/che
   const sp = await searchParams;
   const appointmentId = z.uuid().safeParse(sp.appointment).data ?? null;
   const data = await withUser(user.id, async (c) => {
-    const [{ rows: [t] }, { rows: services }, { rows: levelPrices }, { rows: staff }, { rows: visit }, { rows: [sold] }] = await Promise.all([
+    const [{ rows: [t] }, { rows: services }, { rows: levelPrices }, { rows: staff }, { rows: visit }, { rows: [sold] }, { rows: products }] = await Promise.all([
       c.query("select prices_include_tax, discount_limit_pct::float8 limit_pct from tenants where id = $1", [tenant.id]),
       c.query(
         `select v.id, v.name, v.price, v.price_from, coalesce(r.rate, 0)::float8 rate from services v
@@ -31,11 +31,16 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/che
           where b.tenant_id = $1 and b.appointment_id = $2 and b.status not in ('cancelled','no_show') order by b.start_at`,
         [tenant.id, appointmentId]),
       c.query("select id from sales where tenant_id = $1 and appointment_id = $2 and status <> 'void'", [tenant.id, appointmentId]),
+      // 1.43, 1.62: retail products only; professional stock isn't sold.
+      c.query(
+        `select p.id, p.name, p.price, p.retail_stock, coalesce(r.rate, 0)::float8 rate from products p
+           left join tax_rates r on r.tenant_id = p.tenant_id and r.id = p.tax_rate_id
+          where p.tenant_id = $1 and p.is_active and p.usage <> 'professional' order by p.name`, [tenant.id]),
     ]);
     const customerId = visit[0]?.customer_id ?? z.uuid().safeParse(sp.customer).data ?? null;
     const { rows: [customer] } = await c.query(
       "select id, name, alerts from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId]);
-    return { t, services, levelPrices, staff, visit, sold, customer };
+    return { t, services, levelPrices, staff, visit, sold, customer, products };
   });
   if (data.sold) redirect(`/app/sales/${data.sold.id}`);
   if (appointmentId && !data.visit.length) {
@@ -58,6 +63,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/che
         limitPct={data.t.limit_pct}
         can={{ discount: can("sales:discount"), overLimit: can("sales:discount-over-limit"), price: can("prices:update") }}
         services={data.services}
+        products={data.products}
         levelPrices={data.levelPrices}
         staff={data.staff}
         appointmentId={appointmentId}

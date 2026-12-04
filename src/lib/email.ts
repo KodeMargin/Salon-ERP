@@ -151,6 +151,15 @@ export const ownerAlert = (b: BookingDetails, what: "New booking" | "Booking can
   html: layout(what, ownerLines(b), b),
 });
 
+/** 1.56: a staff member asked for time off. `period` is already in the salon's words ("Tue, 8 Dec 2026"). */
+export const timeOffRequest = (salonEmail: string | null, staff: { id: string; name: string }, period: string, reason: string | null): Mail => ({
+  template: "time_off_request",
+  to: salonEmail,
+  subject: `Time off request: ${staff.name}, ${period}`,
+  html: layout(`${staff.name} asked for time off`, `<p>${esc(period)}${reason ? `<br>${esc(reason)}` : ""}</p>`)
+    + button(`${appUrl()}/app/staff/${staff.id}?tab=time-off`, "Approve or decline"),
+});
+
 // ---- invites ----
 
 /** role: the role's name; the Owner role is always called "Owner". */

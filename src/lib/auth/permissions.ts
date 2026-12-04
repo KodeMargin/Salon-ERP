@@ -23,7 +23,8 @@ export const PERMISSIONS = {
   "services:manage": { group: "Services", label: "Manage services", description: "Add, edit, reorder, hide and delete services, add-ons, packages and resources." },
   "prices:update": { group: "Services", label: "Change prices", description: "Service and package prices, and prices by stylist level." },
   "staff:view": { group: "Staff", label: "See staff", description: "Staff profiles, hours and time off." },
-  "staff:manage": { group: "Staff", label: "Manage staff", description: "Add, edit and delete staff, their services, hours and time off." },
+  "staff:manage": { group: "Staff", label: "Manage staff", description: "Add, edit and delete staff, their services, hours and time off; approve time off; fix attendance (logged)." },
+  "commission:manage": { group: "Staff", label: "Manage commission", description: "Commission rules per staff member, and the commission and tips report." },
   "settings:view": { group: "Settings", label: "See settings", description: "Salon profile, opening hours, booking rules, closures." },
   "settings:update": { group: "Settings", label: "Change settings", description: "Edit the salon profile, opening hours, booking rules and closures." },
   "reports:view": { group: "Reports", label: "See salon figures", description: "Dashboard totals for the whole salon: bookings, revenue, no-shows, top services." },
@@ -43,10 +44,11 @@ export const PERMISSIONS = {
   "sales:discount-over-limit": { group: "Sales", label: "Approve large discounts", description: "Discounts above the salon’s limit. Each one is logged." },
   "sales:refund": { group: "Sales", label: "Refund and void", description: "Void a sale on the day, refund lines after. Each one is logged with its reason." },
   "cash:close": { group: "Sales", label: "Run the cash drawer", description: "Open the drawer, add or take out cash, count and close it, see the day’s takings." },
+  "inventory:manage": { group: "Inventory", label: "Manage stock", description: "Products, suppliers, stock in and adjustments, low-stock list." },
   "audit:view": {
     group: "Audit",
     label: "See the audit log",
-    description: "Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts: who did what, before and after.",
+    description: "Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts, attendance fixes: who did what, before and after.",
   },
 } satisfies Record<string, { group: string; label: string; description: string }>;
 

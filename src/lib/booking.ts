@@ -58,7 +58,7 @@ export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], dat
       `select staff_id "staffId", weekday, to_char(start_time, 'HH24:MI') start, to_char(end_time, 'HH24:MI') "end"
          from staff_hours where tenant_id = $1 and staff_id = any($2)`, [t.id, staffIds]),
     q<Busy>(`select staff_id "staffId", start_at start, end_at "end" from staff_time_off
-              where tenant_id = $1 and staff_id = any($2) and start_at < $4 and end_at > $3`, [t.id, staffIds, from, to]),
+              where tenant_id = $1 and staff_id = any($2) and status = 'approved' and start_at < $4 and end_at > $3`, [t.id, staffIds, from, to]),
     q<Busy & { staffId: string | null }>(
       `select staff_id "staffId", start_at start, end_at "end" from blocks
         where tenant_id = $1 and (staff_id is null or staff_id = any($2)) and start_at < $4 and end_at > $3`, [t.id, staffIds, from, to]),

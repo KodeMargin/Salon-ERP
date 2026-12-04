@@ -278,6 +278,75 @@ try {
     [{ action: "sale.discount_approved", actor: ownerA, reason: null }, { action: "sale.voided", actor: ownerA, reason: "Rang it up twice" }]);
   ok("large discounts and voids are logged with who did them and why");
 
+  // --- Staff and inventory (011) ---
+  await asOwner();
+  await as(staffUser);
+  const timeOff = "insert into staff_time_off (tenant_id, staff_id, start_at, end_at, status) values ($1, $2, '2030-06-01', '2030-06-02', $3)";
+  await c.query(timeOff, [A, s1, "pending"]);
+  await fails("42501", timeOff, [A, s1, "approved"]);
+  await fails("42501", timeOff, [A, s2, "pending"]);
+  assert.equal((await c.query("update staff_time_off set status = 'approved' where staff_id = $1", [s1])).rowCount, 0);
+  ok("staff ask for their own time off as pending; only staff:manage approves it");
+
+  const shift = await one("insert into attendance (tenant_id, staff_id, clock_in) values ($1, $2, '2020-01-01') returning id, clock_in = now() at_now", [A, s1]);
+  assert.ok(shift.at_now);
+  await fails("42501", "insert into attendance (tenant_id, staff_id) values ($1, $2)", [A, s2]);
+  await asOwner();
+  await as(ownerA); // this script is one transaction, so now() never moves: start the shift an hour back
+  await c.query("update attendance set clock_in = now() - interval '1 hour' where id = $1", [shift.id]);
+  await asOwner();
+  await as(staffUser);
+  await c.query("update attendance set clock_out = '2099-01-01' where id = $1", [shift.id]);
+  assert.ok((await one("select clock_out = now() at_now from attendance where id = $1", [shift.id])).at_now);
+  await fails("42501", "update attendance set clock_out = now() + interval '1 hour' where id = $1", [shift.id]);
+  await asOwner();
+  assert.deepEqual((await c.query("select action, actor from audit_log where entity = 'attendance' and entity_id = $1", [shift.id])).rows,
+    [{ action: "attendance.changed", actor: ownerA }]);
+  ok("staff clock in and out only at the current time; a manager's fix is logged, clocking isn't");
+
+  await asOwner();
+  await as(ownerA);
+  const product = (name, usage) => one("insert into products (tenant_id, name, price, usage) values ($1, $2, 20, $3) returning id", [A, name, usage]).then((r) => r.id);
+  const [shampoo, colour] = [await product("Shampoo", "retail"), await product("Colour", "professional")];
+  const stockIn = "insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, 'retail', $3, $4, $5)";
+  await c.query(stockIn, [A, shampoo, "in", 10, null]);
+  await fails("23514", stockIn, [A, shampoo, "adjust", -1, null]);
+  await fails("42501", "update products set retail_stock = 99 where id = $1", [shampoo]);
+  const onHand = async () => (await one("select retail_stock from products where id = $1", [shampoo])).retail_stock;
+  assert.equal(await onHand(), 10);
+  ok("stock on hand moves only through the ledger; an adjustment says why");
+
+  await c.query("insert into commission_rules (tenant_id, staff_id, pct) values ($1, $2, 10)", [A, s1]);
+  await c.query("insert into commission_rules (tenant_id, staff_id, service_id, fixed) values ($1, $2, $3, 5)", [A, s1, svcA]);
+  await asOwner();
+  await as(tillUser);
+  const line = `insert into sale_lines (tenant_id, sale_id, kind, item_id, name, staff_id, quantity, unit_price, tax, total)
+                values ($1, $2, $3, $4, 'x', $5, $6, 20, $7, $8) returning id, commission::float8`;
+  const retail = await one(sale, [A, cust3, null, null]);
+  assert.equal((await one(line, [A, retail.id, "service", svcA, s1, 1, 0, 30])).commission, 5);
+  const sold = await one(line, [A, retail.id, "product", shampoo, s1, 2, 4, 40]);
+  assert.equal(sold.commission, 3.6);
+  assert.equal(await onHand(), 8);
+  await fails("P0001", line, [A, retail.id, "product", colour, null, 1, 0, 20]);
+  assert.equal((await c.query("select 1 from commission_rules")).rowCount, 0);
+  assert.equal((await c.query("select 1 from stock_movements")).rowCount, 0);
+  ok("checkout takes retail stock and keeps commission on the line (item rule, else the default); the desk can't read either");
+
+  await asOwner();
+  await as(ownerA);
+  const refund = (await one("insert into refunds (tenant_id, sale_id, kind, amount, method, reason) values ($1, $2, 'refund', 0, 'cash', 'x') returning id", [A, retail.id])).id;
+  await c.query("update sale_lines set refund_id = $2 where id = $1", [sold.id, refund]);
+  assert.equal(await onHand(), 10);
+  const voided = await one(sale, [A, cust3, null, null]);
+  await one(line, [A, voided.id, "product", shampoo, null, 3, 0, 60]);
+  assert.equal(await onHand(), 7);
+  await c.query("update sales set status = 'void' where id = $1", [voided.id]);
+  assert.equal(await onHand(), 10);
+  await asOwner();
+  await as(staffUser);
+  assert.equal((await c.query("select 1 from products")).rowCount, 0);
+  ok("refunded and voided products go back into stock; a stylist sees no products");
+
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");
   assert.equal((await c.query("select 1 from tenants")).rowCount, 0);

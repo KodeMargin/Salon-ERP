@@ -9,8 +9,9 @@ const ACTION: Record<string, string> = {
   "service.price_changed": "Changed price", "booking.cancelled": "Cancelled booking", "booking.restored": "Undid cancellation",
   "booking.deleted": "Deleted booking", "customer.updated": "Edited customer", "customer.erased": "Erased customer",
   "sale.voided": "Voided sale", "sale.refunded": "Refunded sale", "sale.discount_approved": "Approved a large discount",
+  "attendance.added": "Added a shift", "attendance.changed": "Changed a shift", "attendance.deleted": "Deleted a shift",
 };
-const ENTITIES = { "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales" } as const;
+const ENTITIES = { "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales", attendance: "Attendance" } as const;
 
 type Row = {
   action: string; entity: string; entity_id: string; label: string | null; occurred_at: Date;
@@ -42,6 +43,11 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
       const lines = Array.isArray(a.lines) ? ` (${a.lines.join(", ")})` : "";
       return `Total ${money(b.total)} · paid back ${money(a.amount)}${lines} · ${a.reason ?? ""}`;
     }
+    if (r.entity === "attendance") {
+      const shift = (x: Record<string, unknown>) =>
+        `${formatDateTime(new Date(String(x.clock_in)), tenant.timezone)} – ${x.clock_out ? formatDateTime(new Date(String(x.clock_out)), tenant.timezone) : "still in"}`;
+      return [r.before && shift(b), r.after && shift(a)].filter(Boolean).join(" → ");
+    }
     if (r.action === "customer.erased") return "Personal details removed";
     if (!r.before) return "Details removed when the customer was erased";
     return Object.keys(b).map((k) => `${k}: ${b[k] ?? "–"} → ${a[k] ?? "–"}`).join("; ");
@@ -50,7 +56,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
 
   return (
     <Panel className="grid gap-4">
-      <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts." />
+      <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts, attendance fixes." />
       <Segmented label="Show" options={Object.entries(ENTITIES).map(([e, label]) => ({
         href: e ? `/app/audit?entity=${e}` : "/app/audit", label, active: e === entity }))} />
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing logged yet.</p> : (

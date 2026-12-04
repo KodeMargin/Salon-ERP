@@ -5,12 +5,18 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
+import { formatPeriod } from "@/lib/format";
 import { addLevel, addStaff, deleteLevel, moveStaff } from "./actions";
 
 export default async function StaffPage() {
   const { user, tenant, can } = await requirePermission("staff:view");
-  const { staff, levels } = await withUser(user.id, async (c) => {
+  const { staff, levels, requests } = await withUser(user.id, async (c) => {
     const levels = (await c.query("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id])).rows;
+    // 1.56: requests waiting for a decision, oldest first.
+    const requests = (await c.query(
+      `select o.staff_id, s.name, to_char(o.start_at at time zone $2, 'YYYY-MM-DD HH24:MI') s, to_char(o.end_at at time zone $2, 'YYYY-MM-DD HH24:MI') e
+         from staff_time_off o join staff s on s.tenant_id = o.tenant_id and s.id = o.staff_id
+        where o.tenant_id = $1 and o.status = 'pending' and o.end_at > now() order by o.created_at`, [tenant.id, tenant.timezone])).rows;
     const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean; level: string | null }>(
       `select s.id, s.name, s.email, s.is_active, (select name from staff_levels l where l.id = s.level_id) level,
               (select count(*)::int from staff_services ss where ss.staff_id = s.id) services,
@@ -18,13 +24,21 @@ export default async function StaffPage() {
          from staff s where s.tenant_id = $1 order by s.sort_order, s.name, s.id`,
       [tenant.id],
     );
-    return { staff: rows, levels };
+    return { staff: rows, levels, requests };
   });
 
   return (
     <Panel className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
       <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
+      {requests.length > 0 && (
+        <section className="grid gap-1 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+          <h2 className="font-medium">Time off waiting for approval</h2>
+          {requests.map((r, i) => (
+            <Link key={i} href={`/app/staff/${r.staff_id}?tab=time-off`} className="hover:underline">{r.name} · {formatPeriod(r.s, r.e)}</Link>
+          ))}
+        </section>
+      )}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one.</p>}
 

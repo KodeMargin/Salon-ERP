@@ -18,8 +18,8 @@ export default async function Dashboard() {
   const range = (from: string, to: string) => [tenant.id, from, to, tenant.timezone];
   const inRange = "b.tenant_id = $1 and b.start_at >= $2::timestamp at time zone $4 and b.start_at < $3::timestamp at time zone $4";
 
-  const { todays, week, top } = await withUser(user.id, async (c) => {
-    const [{ rows: todays }, { rows: [week] }, { rows: top }] = await Promise.all([
+  const { todays, week, top, low } = await withUser(user.id, async (c) => {
+    const [{ rows: todays }, { rows: [week] }, { rows: top }, { rows: [low] }] = await Promise.all([
       c.query(
         `select b.id, b.start_at, b.end_at, b.status, b.price, v.price_from, c.name customer, v.name service, s.name staff
            from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
@@ -37,8 +37,10 @@ export default async function Dashboard() {
         `select v.name, count(*) n from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
           where ${inRange} and b.status not in ('cancelled', 'no_show') group by v.name order by n desc, v.name limit 5`,
         range(addDays(today, -30), addDays(today, 1))),
+      // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) will carry this too.
+      c.query("select count(*)::int n from products where tenant_id = $1 and is_active and retail_stock + pro_stock <= reorder_level", [tenant.id]),
     ]);
-    return { todays, week, top };
+    return { todays, week, top, low };
   });
 
   const calendarHref = (p: Record<string, string>) => `/app/calendar?${new URLSearchParams(p)}`;
@@ -51,6 +53,11 @@ export default async function Dashboard() {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid min-w-0 gap-4">
+        {low.n > 0 && (
+          <Link href="/app/inventory?show=low" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 hover:underline">
+            {low.n === 1 ? "1 product is" : `${low.n} products are`} low on stock.
+          </Link>
+        )}
         {can("reports:view") && (
           <dl className="grid gap-4 sm:grid-cols-3">
             {tiles.map((t) => (

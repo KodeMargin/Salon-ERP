@@ -41,8 +41,9 @@ const cartSchema = z.object({
   appointmentId: z.uuid().nullable(),
   customerId: z.uuid().nullable(),
   lines: z.array(z.object({
-    kind: z.enum(["service", "gift_card"]),
+    kind: z.enum(["service", "product", "gift_card"]),
     serviceId: z.uuid().nullable(),
+    productId: z.uuid().nullable().default(null),
     bookingId: z.uuid().nullable(),
     staffId: z.uuid().nullable(),
     quantity: z.number().int().min(1).max(99),
@@ -118,7 +119,7 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
       }
 
       const ids = (f: (l: Cart["lines"][number]) => string | null | undefined) => [...new Set(cart.lines.map(f).filter(Boolean))];
-      const [{ rows: services }, { rows: levelPrices }] = await Promise.all([
+      const [{ rows: services }, { rows: levelPrices }, { rows: products }] = await Promise.all([
         c.query(
           `select v.id, v.name, v.price, v.price_from, coalesce(r.rate, 0)::float8 rate from services v
              left join tax_rates r on r.tenant_id = v.tenant_id and r.id = v.tax_rate_id where v.tenant_id = $1 and v.id = any($2)`,
@@ -127,8 +128,13 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
           `select p.service_id, s.id staff_id, p.price from service_level_prices p
              join staff s on s.tenant_id = p.tenant_id and s.level_id = p.level_id where p.tenant_id = $1 and s.id = any($2)`,
           [tenant.id, ids((l) => l.staffId)]),
+        c.query(
+          `select p.id, p.name, p.price, p.usage, p.is_active, coalesce(r.rate, 0)::float8 rate from products p
+             left join tax_rates r on r.tenant_id = p.tenant_id and r.id = p.tax_rate_id where p.tenant_id = $1 and p.id = any($2)`,
+          [tenant.id, ids((l) => l.productId)]),
       ]);
       const svc = new Map(services.map((s) => [s.id, s]));
+      const prod = new Map(products.map((p) => [p.id, p]));
 
       const lines = cart.lines.map((l) => {
         const unit = toCents(l.unit);
@@ -137,6 +143,15 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
         if (l.kind === "gift_card") {
           if (unit <= 0) refuse("Enter the gift card’s value.");
           return { kind: l.kind, name: "Gift card", unit, quantity: 1, taxRate: 0, noDiscount: true, staffId: null, itemId: null };
+        }
+        if (l.kind === "product") {
+          // 1.62: professional stock never leaves through the till (sale_line_stock refuses it too).
+          const p = prod.get(l.productId ?? "") ?? refuse("Unknown product.");
+          if (!p.is_active || p.usage === "professional") refuse(`${p.name} isn’t for sale.`);
+          if (unit !== toCents(p.price) && !can("prices:update")) {
+            refuse(`${p.name} is ${money(toCents(p.price))}. Give a discount instead, or ask someone who can change prices.`);
+          }
+          return { kind: l.kind, name: p.name as string, unit, quantity: l.quantity, taxRate: p.rate as number, discount, staffId: l.staffId, itemId: p.id as string };
         }
         const b = l.bookingId ? booked.get(l.bookingId) ?? refuse("That service isn’t part of this visit.") : null;
         const s = svc.get(b?.service_id ?? l.serviceId ?? "") ?? refuse("Unknown service.");

@@ -10,6 +10,7 @@ import { fromCents, overLimit, parseDiscount, priceSale, toCents } from "@/lib/m
 import { checkout, type Cart } from "../sales/actions";
 
 type Service = { id: string; name: string; price: string; price_from: boolean; rate: number };
+type Product = { id: string; name: string; price: string; rate: number; retail_stock: number };
 type Staff = { id: string; name: string; level_id: string | null };
 type Line = Cart["lines"][number] & { key: number };
 type Payment = Cart["payments"][number];
@@ -35,12 +36,13 @@ function Choice({ label, value, onChange, options, className }: {
  * The cart: lines, discounts, tip and payments, priced live with the same maths as the server (src/lib/money.ts).
  * The server prices it again on submit; this is the preview.
  */
-export function CartForm({ currency, inclusive, limitPct, can, services, levelPrices, staff, appointmentId, customerId, visit }: {
+export function CartForm({ currency, inclusive, limitPct, can, services, products, levelPrices, staff, appointmentId, customerId, visit }: {
   currency: string;
   inclusive: boolean;
   limitPct: number | null;
   can: { discount: boolean; overLimit: boolean; price: boolean };
   services: Service[];
+  products: Product[];
   levelPrices: { service_id: string; level_id: string; price: string }[];
   staff: Staff[];
   appointmentId: string | null;
@@ -49,6 +51,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
 }) {
   const [state, action, pending] = useActionState(checkout, undefined);
   const svc = new Map(services.map((s) => [s.id, s]));
+  const prod = new Map(products.map((p) => [p.id, p]));
   const money = (c: number) => formatPrice(fromCents(c), currency);
   /** The service's price, at the stylist's level if it has one. */
   const listed = (serviceId: string, staffId: string | null) => {
@@ -57,7 +60,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
   };
 
   const [lines, setLines] = useState<Line[]>(() => visit.map((v, key) => ({
-    key, kind: "service", serviceId: v.serviceId, bookingId: v.bookingId, staffId: v.staffId, quantity: 1, unit: Number(v.price).toFixed(2), discount: "",
+    key, kind: "service", serviceId: v.serviceId, productId: null, bookingId: v.bookingId, staffId: v.staffId, quantity: 1, unit: Number(v.price).toFixed(2), discount: "",
   })));
   const [billDiscount, setBillDiscount] = useState("");
   const [tip, setTip] = useState("");
@@ -68,13 +71,18 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
   const nextKey = () => Math.max(-1, ...lines.map((l) => l.key)) + 1;
   const addService = (id: string) => {
     const staffId = lines.findLast((l) => l.staffId)?.staffId ?? null;
-    setLines((ls) => [...ls, { key: nextKey(), kind: "service", serviceId: id, bookingId: null, staffId, quantity: 1, unit: Number(listed(id, staffId)).toFixed(2), discount: "" }]);
+    setLines((ls) => [...ls, { key: nextKey(), kind: "service", serviceId: id, productId: null, bookingId: null, staffId, quantity: 1, unit: Number(listed(id, staffId)).toFixed(2), discount: "" }]);
+  };
+  /** 1.43: a retail product; the stylist on it (optional) earns its commission. */
+  const addProduct = (id: string) => {
+    const staffId = lines.findLast((l) => l.staffId)?.staffId ?? null;
+    setLines((ls) => [...ls, { key: nextKey(), kind: "product", serviceId: null, productId: id, bookingId: null, staffId, quantity: 1, unit: Number(prod.get(id)?.price ?? 0).toFixed(2), discount: "" }]);
   };
 
   const priced = priceSale(lines.map((l) => ({
     unit: toCents(l.unit || 0),
     quantity: l.quantity,
-    taxRate: l.kind === "service" ? svc.get(l.serviceId ?? "")?.rate ?? 0 : 0,
+    taxRate: l.kind === "service" ? svc.get(l.serviceId ?? "")?.rate ?? 0 : l.kind === "product" ? prod.get(l.productId ?? "")?.rate ?? 0 : 0,
     discount: parseDiscount(l.discount) ?? null,
     noDiscount: l.kind === "gift_card",
   })), parseDiscount(billDiscount) ?? null, inclusive);
@@ -101,26 +109,27 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
       <input type="hidden" name="cart" value={JSON.stringify(cart)} />
       <section className="grid gap-3">
         <h2 className="font-medium">Items</h2>
-        {lines.length === 0 && <p className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">Add a service or a gift card.</p>}
+        {lines.length === 0 && <p className="rounded-xl bg-muted p-4 text-sm text-muted-foreground">Add a service, a product or a gift card.</p>}
         <ul className="grid gap-2">
           {lines.map((l, i) => {
             const s = l.serviceId ? svc.get(l.serviceId) : undefined;
+            const p = l.productId ? prod.get(l.productId) : undefined;
             const editPrice = l.kind === "gift_card" || can.price || s?.price_from;
             const badDiscount = parseDiscount(l.discount) === undefined;
             return (
               <li key={l.key} className="grid gap-2 rounded-xl border p-3">
                 <div className="flex items-center gap-2">
-                  <span className="mr-auto font-medium">{l.kind === "gift_card" ? "Gift card" : s?.name ?? "Service"}</span>
+                  <span className="mr-auto font-medium">{l.kind === "gift_card" ? "Gift card" : (s ?? p)?.name ?? "Item"}</span>
                   <span className="text-sm tabular-nums">{money(priced.lines[i].total)}</span>
                   {!l.bookingId && (
                     <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><X /></Button>
                   )}
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,2fr)_4rem_minmax(0,1fr)_minmax(0,1fr)]">
-                  {l.kind === "service" ? (
+                  {l.kind !== "gift_card" ? (
                     <>
-                      <Choice label="Staff" value={l.staffId ?? ""} options={[{ value: "", label: "No stylist" }, ...staff.map((x) => ({ value: x.id, label: x.name }))]}
-                        onChange={(v) => update(l.key, { staffId: v || null, ...(!l.bookingId && !can.price && { unit: Number(listed(l.serviceId!, v || null)).toFixed(2) }) })} />
+                      <Choice label="Staff" value={l.staffId ?? ""} options={[{ value: "", label: l.kind === "product" ? "Sold by nobody" : "No stylist" }, ...staff.map((x) => ({ value: x.id, label: x.name }))]}
+                        onChange={(v) => update(l.key, { staffId: v || null, ...(l.kind === "service" && !l.bookingId && !can.price && { unit: Number(listed(l.serviceId!, v || null)).toFixed(2) }) })} />
                       <Input aria-label="Quantity" type="number" min={1} max={99} value={l.quantity} className={field}
                         onChange={(e) => update(l.key, { quantity: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })} />
                     </>
@@ -129,7 +138,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
                     {l.kind === "gift_card" ? "Value" : s?.price_from ? "Price (from)" : "Price"}
                     <Input inputMode="decimal" value={l.unit} readOnly={!editPrice} className={field} onChange={(e) => update(l.key, { unit: e.target.value })} />
                   </label>
-                  {l.kind === "service" && mayDiscount && (
+                  {l.kind !== "gift_card" && mayDiscount && (
                     <label className="grid text-xs text-muted-foreground">
                       Discount
                       <Input placeholder="10% or 5" value={l.discount} aria-invalid={badDiscount} className={field} onChange={(e) => update(l.key, { discount: e.target.value })} />
@@ -143,7 +152,11 @@ export function CartForm({ currency, inclusive, limitPct, can, services, levelPr
         <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
           <Choice label="Add a service" value="" onChange={(v) => v && addService(v)}
             options={[{ value: "", label: "Add a service…" }, ...services.map((s) => ({ value: s.id, label: `${s.name} · ${formatPrice(s.price, currency, s.price_from)}` }))]} />
-          <Button type="button" variant="outline" onClick={() => setLines((ls) => [...ls, { key: nextKey(), kind: "gift_card", serviceId: null, bookingId: null, staffId: null, quantity: 1, unit: "", discount: "" }])}>
+          {products.length > 0 && (
+            <Choice label="Add a product" value="" onChange={(v) => v && addProduct(v)} className="col-start-1"
+              options={[{ value: "", label: "Add a product…" }, ...products.map((p) => ({ value: p.id, label: `${p.name} · ${formatPrice(p.price, currency)} · ${p.retail_stock} in stock` }))]} />
+          )}
+          <Button type="button" variant="outline" onClick={() => setLines((ls) => [...ls, { key: nextKey(), kind: "gift_card", serviceId: null, productId: null, bookingId: null, staffId: null, quantity: 1, unit: "", discount: "" }])}>
             Sell a gift card
           </Button>
         </div>
