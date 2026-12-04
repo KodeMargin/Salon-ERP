@@ -3,7 +3,9 @@
 import { Resend } from "resend";
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
-const FROM = "bookings@kodemargin.com";
+// Senders must be on a domain verified in Resend, or every send is rejected.
+const FROM = "bookings@salon.kodemargin.com";
+const INVITE_FROM = "invite@salon.kodemargin.com";
 
 /** Absolute base URL for links in emails. Never the request's Origin header (a spoofed one would end up in the email). */
 export function appUrl() {
@@ -29,7 +31,7 @@ export type BookingDetails = {
   tenant: { slug: string; name: string; email: string | null; phone: string | null; address: string | null; timezone: string; currency: string };
 };
 
-type Mail = { to: string | null; subject: string; html: string; ics?: string };
+type Mail = { to: string | null; subject: string; html: string; ics?: string; from?: string };
 
 /** Sends after the DB commit; a failed email is logged and never undoes the booking. true = Resend accepted it. */
 export async function send(salon: { name: string; email: string | null }, mail: Mail): Promise<boolean> {
@@ -40,7 +42,7 @@ export async function send(salon: { name: string; email: string | null }, mail: 
   }
   try {
     const { error } = await resend.emails.send({
-      from: `"${salon.name.replace(/["\\<>]/g, "")}" <${FROM}>`,
+      from: `"${salon.name.replace(/["\\<>]/g, "")}" <${mail.from ?? FROM}>`,
       to: mail.to,
       replyTo: salon.email ?? undefined,
       subject: mail.subject,
@@ -132,6 +134,7 @@ export const ownerAlert = (b: BookingDetails, what: "New booking" | "Booking can
 /** role: the role's name; the Owner role is always called "Owner". */
 export const invite = (to: string, salon: string, role: string, link: string): Mail => ({
   to,
+  from: INVITE_FROM,
   subject: `You're invited to ${salon} on Aura`,
   html: layout(`Join ${salon}`, `<p>${role === "Owner" ? "Your salon is ready." : `${esc(salon)} added you to the team as ${esc(role)}.`} Set a password to sign in. The link works once and expires in 7 days.</p>`)
     + button(link, "Accept invite"),

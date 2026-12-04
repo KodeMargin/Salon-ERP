@@ -27,7 +27,7 @@ export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Pr
   const client = await pool.connect();
   try {
     await client.query("begin");
-    const result = await fn(client);
+    const result = await fn(queued(client));
     await client.query("commit");
     return result;
   } catch (e) {
@@ -36,4 +36,14 @@ export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Pr
   } finally {
     client.release();
   }
+}
+
+/**
+ * pg 9 rejects a query sent while the client is busy, and pages here run Promise.all over one client.
+ * This client's queries wait for the previous one; one connection runs them one at a time anyway.
+ */
+export function queued(client: PoolClient): PoolClient {
+  let last: Promise<unknown> = Promise.resolve();
+  const query = (...args: unknown[]) => (last = last.catch(() => {}).then(() => Reflect.apply(client.query, client, args)));
+  return Object.assign(Object.create(client), { query });
 }
