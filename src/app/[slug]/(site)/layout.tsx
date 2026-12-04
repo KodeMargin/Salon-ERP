@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { brandStyle, getPublicTenant } from "./data";
+import { brandStyle, getPublicTenant } from "../data";
 
 export async function generateMetadata({ params }: LayoutProps<"/[slug]">): Promise<Metadata> {
   const t = await getPublicTenant((await params).slug);
@@ -18,7 +18,7 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["p
         <Link href={`/${t.slug}`} className="mx-auto flex max-w-xl items-center gap-3 p-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- any https host, set per salon */}
           {t.logo_url && <img src={t.logo_url} alt="" width={48} height={48} className="size-12 rounded-full object-cover" />}
-          <span className="font-heading text-3xl font-semibold">{t.name}</span>
+          <span className="font-heading text-2xl font-semibold">{t.name}</span>
         </Link>
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>

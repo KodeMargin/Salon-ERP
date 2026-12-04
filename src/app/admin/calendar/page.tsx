@@ -10,10 +10,10 @@ import { pool } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 
 const KIND = {
-  joined: { label: "Salon joined", tone: "bg-indigo-100 text-indigo-950", dot: "bg-indigo-600" },
-  trial: { label: "Trial ends", tone: "bg-orange-100 text-orange-950", dot: "bg-orange-500" },
-  renewal: { label: "Renewal due", tone: "bg-red-100 text-red-950", dot: "bg-red-600" },
-  payment: { label: "Payment received", tone: "bg-lime-100 text-lime-950", dot: "bg-lime-600" },
+  joined: { label: "Salon joined", tone: "tone-card border tone-slate", dot: "tone-dot tone-slate" },
+  trial: { label: "Trial ends", tone: "tone-card border tone-clay", dot: "tone-dot tone-clay" },
+  renewal: { label: "Renewal due", tone: "tone-card border tone-red", dot: "tone-dot tone-red" },
+  payment: { label: "Payment received", tone: "tone-card border tone-sage", dot: "tone-dot tone-sage" },
 } as const;
 type Kind = keyof typeof KIND;
 type Event = { day: string; kind: Kind; tenant_id: string; name: string; amount: string | null };
@@ -61,7 +61,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
   const nav = "grid size-9 place-items-center rounded-full hover:bg-muted";
   const entry = (e: Event, j: number, big = false) => (
     <Link key={j} href={`/admin/tenants/${e.tenant_id}`} title={`${KIND[e.kind].label}: ${e.name}`}
-      className={cn("truncate rounded-md px-1.5 py-0.5 text-[11px] leading-4 hover:opacity-80", big && "py-1 text-xs", KIND[e.kind].tone)}>
+      className={cn("truncate rounded-md px-1.5 py-0.5 text-xs leading-4", big && "py-1", KIND[e.kind].tone)}>
       {e.kind === "payment" && e.amount ? `${money(e.amount, cur)} · ` : ""}{e.name}
     </Link>
   );
@@ -72,7 +72,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
         <PageHeader title="Calendar" description="Platform dates in UTC. Click an entry to open the salon." />
         <div className="flex flex-wrap items-center gap-3">
           <div className="mr-auto flex items-center gap-1">
-            <p className="mr-2 font-semibold">{label}</p>
+            <p className="mr-2 font-medium">{label}</p>
             <Link href={href({ date: step(-1) })} className={nav} aria-label="Previous"><ChevronLeft className="size-4" /></Link>
             <Link href={href({ date: step(1) })} className={nav} aria-label="Next"><ChevronRight className="size-4" /></Link>
             {(today < gridStart || today >= gridEnd) && <Link href={href({ date: today })} className="ml-1 text-sm text-muted-foreground hover:underline">Today</Link>}
@@ -80,7 +80,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
           <Segmented label="View" options={VIEWS.map((v) => ({ href: href({ view: v }), label: { day: "Daily", week: "Weekly", month: "Monthly" }[v], active: v === view }))} />
           <ul className="flex flex-wrap gap-3 text-xs" aria-label="Legend">
             {(Object.keys(KIND) as Kind[]).map((k) => (
-              <li key={k} className="flex items-center gap-1.5"><span className={cn("size-2.5 rounded-full", KIND[k].dot)} />{KIND[k].label}</li>
+              <li key={k} className="flex items-center gap-1.5"><span className={cn("size-2 rounded-full", KIND[k].dot)} />{KIND[k].label}</li>
             ))}
           </ul>
         </div>
@@ -90,8 +90,8 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
             <ul className="grid gap-2">
               {on(date).map((e, i) => (
                 <li key={i}>
-                  <Link href={`/admin/tenants/${e.tenant_id}`} className={cn("flex items-center gap-3 rounded-2xl p-4 text-sm hover:opacity-80", KIND[e.kind].tone)}>
-                    <span className={cn("size-2.5 shrink-0 rounded-full", KIND[e.kind].dot)} />
+                  <Link href={`/admin/tenants/${e.tenant_id}`} className={cn("flex items-center gap-3 rounded-xl p-4 text-sm", KIND[e.kind].tone)}>
+                    <span className={cn("size-2 shrink-0 rounded-full", KIND[e.kind].dot)} />
                     <span className="font-medium">{e.name}</span>
                     <span className="ml-auto">{KIND[e.kind].label}{e.amount ? ` · ${money(e.amount, cur)}` : ""}</span>
                   </Link>
@@ -114,7 +114,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
                     view === "week" ? "min-h-80" : "min-h-28", view === "month" && !d.startsWith(date.slice(0, 7)) && "bg-muted/40")}>
                     <Link href={href({ view: "day", date: d })} aria-label={fmt(d, { weekday: "long", day: "numeric", month: "long" })}
                       className={cn("grid size-6 place-items-center rounded-full text-xs hover:ring-2 hover:ring-primary/30",
-                        d === today ? "bg-primary font-semibold text-primary-foreground" : view === "month" && !d.startsWith(date.slice(0, 7)) && "text-muted-foreground")}>
+                        d === today ? "bg-primary font-medium text-primary-foreground" : view === "month" && !d.startsWith(date.slice(0, 7)) && "text-muted-foreground")}>
                       {Number(d.slice(8))}
                     </Link>
                     {list.slice(0, max).map((e, j) => entry(e, j, view === "week"))}
@@ -128,14 +128,14 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
       </Panel>
 
       <Panel className="grid content-start gap-3">
-        <h2 className="text-lg font-semibold text-primary">Next 30 days</h2>
+        <h2 className="text-lg font-medium">Next 30 days</h2>
         <p className="text-sm text-muted-foreground">Trials ending and renewals due: the salons to contact.</p>
         {upcoming.length === 0 ? <p className="rounded-2xl bg-muted p-4 text-center text-sm text-muted-foreground">Nothing due.</p> : (
           <ul className="grid gap-2">
             {upcoming.map((e, i) => (
               <li key={i}>
                 <Link href={`/admin/tenants/${e.tenant_id}`} className="flex items-center gap-3 rounded-2xl bg-muted/60 p-3 text-sm hover:bg-muted">
-                  <span className={cn("size-2.5 shrink-0 rounded-full", KIND[e.kind].dot)} />
+                  <span className={cn("size-2 shrink-0 rounded-full", KIND[e.kind].dot)} />
                   <span className="grid min-w-0">
                     <span className="truncate font-medium">{e.name}</span>
                     <span className="text-xs text-muted-foreground">{KIND[e.kind].label} · {formatDate(e.day)}{e.kind === "renewal" && e.amount ? ` · ${money(e.amount, cur)}` : ""}</span>

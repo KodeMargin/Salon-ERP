@@ -1,11 +1,19 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { currentUser } from "@/lib/auth/server";
 import { ActionForm, AuthCard, Field } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { signIn, signOut } from "./actions";
 
 async function Notice({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
   const { error, reset } = await searchParams;
+  // Already signed in (e.g. bounced here while the connection was down): go back. Not with ?error, or
+  // no-salon would loop /login → /app → /login. A failed session check just shows the form.
+  if (!error && !reset) {
+    const user = await currentUser().catch(() => null);
+    if (user) redirect((user as { role?: string }).role === "admin" ? "/admin" : "/app");
+  }
   if (reset) return <p role="status" className="mb-4 text-sm">Password updated. Sign in with your new password.</p>;
   if (error === "no-salon")
     return (

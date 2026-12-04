@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FormDialog } from "@/components/form-dialog";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { getPlatformSettings, money, platformToday } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
@@ -41,19 +41,19 @@ export default async function BillingPage() {
   const trialsEnding = rows.filter((s) => s.state === "trial" && s.trial_ends_on && s.trial_ends_on <= addDaysIso(today, 7)).length;
 
   const tiles = [
-    { label: "Monthly recurring revenue", value: money(mrr, cur), tone: "bg-indigo-50 text-indigo-950" },
-    { label: "Collected this month", value: money(k.this_month, cur), tone: "bg-lime-50 text-lime-950" },
-    { label: "Overdue salons", value: overdue, tone: overdue ? "bg-red-50 text-red-950" : "bg-card" },
-    { label: "Trials ending in 7 days", value: trialsEnding, tone: "bg-orange-50 text-orange-950" },
+    { label: "Monthly recurring revenue", value: money(mrr, cur) },
+    { label: "Collected this month", value: money(k.this_month, cur) },
+    { label: "Overdue salons", value: overdue },
+    { label: "Trials ending in 7 days", value: trialsEnding },
   ];
 
   return (
     <div className="grid gap-4">
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => (
-          <div key={t.label} className={`rounded-3xl p-5 ${t.tone}`}>
-            <dt className="text-sm opacity-70">{t.label}</dt>
-            <dd className="pt-1 text-3xl font-semibold">{t.value}</dd>
+          <div key={t.label} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]">
+            <dt className="text-sm text-muted-foreground">{t.label}</dt>
+            <dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{t.value}</dd>
           </div>
         ))}
       </dl>
@@ -73,7 +73,7 @@ export default async function BillingPage() {
               {rows.map((s) => (
                 <TableRow key={s.id}>
                   <TableCell><Link href={`/admin/tenants/${s.id}`} className="font-medium hover:underline">{s.name}</Link></TableCell>
-                  <TableCell><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BILLING_TONE[s.state]}`}>{BILLING_LABEL[s.state]}</span></TableCell>
+                  <TableCell><Tag tone={BILLING_TONE[s.state]}>{BILLING_LABEL[s.state]}</Tag></TableCell>
                   <TableCell className="text-right">{money(s.monthly_fee, cur)}</TableCell>
                   <TableCell>{s.paid_until ? formatDate(s.paid_until) : "—"}</TableCell>
                   <TableCell>{s.trial_ends_on ? formatDate(s.trial_ends_on) : "—"}</TableCell>

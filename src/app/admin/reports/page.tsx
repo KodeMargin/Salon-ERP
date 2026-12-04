@@ -25,11 +25,12 @@ export default async function ReportsPage() {
         group by t.id order by n desc, t.name limit 8`),
     pool.query(
       `select count(*)::int total,
-              count(*) filter (where status = 'completed')::int completed,
-              count(*) filter (where status = 'no_show')::int no_show,
-              count(*) filter (where status = 'cancelled')::int cancelled,
-              count(*) filter (where source = 'online')::int online
-         from bookings where start_at >= now() - interval '30 days' and start_at < now()`),
+              count(*) filter (where b.status = 'completed')::int completed,
+              count(*) filter (where b.status = 'no_show')::int no_show,
+              count(*) filter (where b.status = 'cancelled')::int cancelled,
+              count(*) filter (where a.source = 'online')::int online
+         from bookings b join appointments a on a.id = b.appointment_id
+        where b.start_at >= now() - interval '30 days' and b.start_at < now()`),
   ]);
   const series = (key: "bookings" | "salons" | "revenue") =>
     months.map((m) => ({ label: m.label, value: Number(m[key]), display: key === "revenue" ? money(m[key], cur) : String(m[key]) }));
@@ -50,30 +51,30 @@ export default async function ReportsPage() {
 
       <dl className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">
         {tiles.map((t) => (
-          <div key={t.label} className="rounded-3xl bg-card p-5">
+          <div key={t.label} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]">
             <dt className="text-sm text-muted-foreground">{t.label}</dt>
-            <dd className="pt-1 text-3xl font-semibold">{t.value}</dd>
+            <dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{t.value}</dd>
           </div>
         ))}
       </dl>
 
       <div className="grid gap-4 xl:grid-cols-3">
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Bookings made per month</h2>
+          <h2 className="text-lg font-medium">Bookings made per month</h2>
           <ColumnChart title="Bookings made per month" data={series("bookings")} />
         </Panel>
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">New salons per month</h2>
+          <h2 className="text-lg font-medium">New salons per month</h2>
           <ColumnChart title="New salons per month" data={series("salons")} />
         </Panel>
         <Panel className="grid content-start gap-3">
-          <h2 className="text-lg font-semibold text-primary">Payments collected per month</h2>
+          <h2 className="text-lg font-medium">Payments collected per month</h2>
           <ColumnChart title={`Payments collected per month (${cur})`} data={series("revenue")} />
         </Panel>
       </div>
 
       <Panel className="grid gap-3">
-        <h2 className="text-lg font-semibold text-primary">Busiest salons, last 30 days</h2>
+        <h2 className="text-lg font-medium">Busiest salons, last 30 days</h2>
         {top.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">No appointments in the last 30 days.</p> : (
           <ol className="grid gap-3">
             {top.map((t, i) => (
@@ -81,7 +82,7 @@ export default async function ReportsPage() {
                 <span className="text-muted-foreground">{i + 1}</span>
                 <Link href={`/admin/tenants/${t.id}`} className="truncate font-medium hover:underline">{t.name}</Link>
                 <span className="h-5" title={`${t.name}: ${t.n} appointments`}>
-                  <span className="block h-5 rounded-r bg-[#215ef0]" style={{ width: `${(t.n / topMax) * 100}%` }} />
+                  <span className="block h-5 rounded-r bg-foreground/20" style={{ width: `${(t.n / topMax) * 100}%` }} />
                 </span>
                 <span className="text-right font-medium">{t.n}</span>
               </li>

@@ -51,6 +51,9 @@ const Tenant = z.object({
   email: z.email().nullish(),
   address: z.string().nullish(),
   instagram: z.string().nullish(),
+  facebook: z.string().nullish(),
+  tiktok: z.string().nullish(),
+  website: z.string().nullish(),
   about: z.string().nullish(),
   hours: Hours,
   services: z.array(z.object({
@@ -90,9 +93,9 @@ async function main() {
   try {
     await client.query("begin");
     const [{ id }] = await q(
-      `insert into tenants (slug, name, logo_url, brand_color, timezone, currency, phone, email, address, instagram, about)
-       values ($1, $2, $3, coalesce($4, '#111827'), $5, $6, $7, $8, $9, $10, $11) returning id`,
-      [t.slug, t.name, t.logo_url, t.brand_color, t.timezone, t.currency, t.phone, t.email, t.address, t.instagram, t.about],
+      `insert into tenants (slug, name, logo_url, brand_color, timezone, currency, phone, email, address, instagram, facebook, tiktok, website, about)
+       values ($1, $2, $3, coalesce($4, '#111827'), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+      [t.slug, t.name, t.logo_url, t.brand_color, t.timezone, t.currency, t.phone, t.email, t.address, t.instagram, t.facebook, t.tiktok, t.website, t.about],
     );
     await q(
       `insert into business_hours (tenant_id, weekday, open_time, close_time)
@@ -100,11 +103,16 @@ async function main() {
       [id, salonHours.map((h) => h.weekday), salonHours.map((h) => h.start), salonHours.map((h) => h.end)],
     );
     const services = new Map<string, { id: string; duration: number; price: number }>();
+    const categories = [...new Set(t.services.map((v) => v.category).filter((c): c is string => !!c))];
+    const categoryIds = new Map((await q(
+      "insert into service_categories (tenant_id, name, sort_order) select $1, * from unnest($2::text[]) with ordinality returning id, name",
+      [id, categories],
+    )).map((r) => [r.name, r.id]));
     for (const [i, v] of t.services.entries()) {
       const [row] = await q(
-        `insert into services (tenant_id, name, category, description, duration_min, price, price_from, sort_order)
+        `insert into services (tenant_id, name, category_id, description, duration_min, price, price_from, sort_order)
          values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-        [id, v.name, v.category, v.description, v.duration, v.price, v.price_from, i],
+        [id, v.name, v.category ? categoryIds.get(v.category) : null, v.description, v.duration, v.price, v.price_from, i],
       );
       services.set(v.name, { id: row.id, duration: v.duration, price: v.price });
     }
@@ -139,8 +147,8 @@ async function main() {
         const svc = [...services.values()][n % services.size];
         const date = addDays(today, 1 + (n % 7));
         const slots = getSlots({
-          timezone: t.timezone, slotIntervalMin: 15, minNoticeMin: 0, maxAdvanceDays: 60, bufferMin: 0, durationMin: svc.duration,
-          staffIds: staffServices.filter((s) => s[1] === svc.id).map((s) => s[0]),
+          timezone: t.timezone, slotIntervalMin: 15, minNoticeMin: 0, maxAdvanceDays: 60,
+          lines: [{ staffIds: staffServices.filter((s) => s[1] === svc.id).map((s) => s[0]), durationMin: svc.duration, bufferMin: 0 }],
           businessHours: salonHours, staffHours, timeOff: [], bookings: booked, closures: [], date, now: new Date(),
         });
         if (!slots.length) continue;
@@ -149,8 +157,10 @@ async function main() {
         const end = new Date(+slot.start + svc.duration * 60_000);
         const [c] = await q("insert into customers (tenant_id, name, notes) values ($1, $2, 'Demo customer') returning id", [id, DEMO_NAMES[seeded]]);
         await q(
-          `insert into bookings (tenant_id, customer_id, staff_id, service_id, start_at, end_at, price, reminder_sent_at, internal_note)
-           values ($1, $2, $3, $4, $5, $6, $7, now(), 'Demo booking')`,
+          `with a as (insert into appointments (tenant_id, customer_id, reminder_sent_at, internal_note)
+                      values ($1, $2, now(), 'Demo booking') returning id)
+           insert into bookings (tenant_id, appointment_id, customer_id, staff_id, service_id, start_at, end_at, price)
+           select $1, a.id, $2, $3, $4, $5, $6, $7 from a`,
           [id, c.id, staffId, svc.id, slot.start, end, svc.price],
         );
         booked.push({ staffId, start: slot.start, end });
@@ -167,16 +177,16 @@ async function main() {
     await client.query("commit");
     console.log(`created ${t.slug} (${id}): ${t.services.length} services, ${t.staff.length} staff, ${seeded} demo bookings`);
     console.log(`booking page: ${appUrl()}/${t.slug}`);
+    if (t.owner_email) {
+      const link = `${appUrl()}/invite/${token}`;
+      await send(client, "email", { id, name: "Aura", email: null }, invite(t.owner_email, t.name, "Owner", link));
+      console.log(`owner invite for ${t.owner_email} (works once, 7 days): ${link}`);
+    }
   } catch (e) {
     await client.query("rollback");
     throw e;
   } finally {
     await client.end();
-  }
-  if (t.owner_email) {
-    const link = `${appUrl()}/invite/${token}`;
-    await send({ name: "Aura", email: null }, invite(t.owner_email, t.name, "Owner", link));
-    console.log(`owner invite for ${t.owner_email} (works once, 7 days): ${link}`);
   }
 }
 

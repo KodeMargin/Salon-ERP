@@ -21,22 +21,17 @@ export default async function AdminOverview() {
     pool.query("select id, name, slug, subscription_status, created_at::date::text created from tenants order by created_at desc limit 5"),
   ]);
 
-  const tone: Record<string, string> = {
-    trial: "bg-indigo-50 text-indigo-950", active: "bg-lime-50 text-lime-950",
-    paused: "bg-orange-50 text-orange-950", cancelled: "bg-zinc-100 text-zinc-900",
-  };
-
   return (
     <div className="grid gap-4">
       <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         {STATUSES.map((s) => (
-          <Link key={s} href={`/admin/tenants?status=${s}`} className={`rounded-3xl p-5 transition-opacity hover:opacity-80 ${tone[s]}`}>
-            <dt className="text-sm capitalize opacity-70">{s}</dt>
-            <dd className="pt-1 text-3xl font-semibold">{k[s]}</dd>
+          <Link key={s} href={`/admin/tenants?status=${s}`} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05] transition-colors hover:bg-muted">
+            <dt><StatusBadge status={s} /></dt>
+            <dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k[s]}</dd>
           </Link>
         ))}
-        <div className="rounded-3xl bg-card p-5"><dt className="text-sm text-muted-foreground">New salons, 30 days</dt><dd className="pt-1 text-3xl font-semibold">{k.new30}</dd></div>
-        <div className="rounded-3xl bg-card p-5"><dt className="text-sm text-muted-foreground">Bookings made, 7 days</dt><dd className="pt-1 text-3xl font-semibold">{k.bookings7}</dd></div>
+        <div className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">New salons, 30 days</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k.new30}</dd></div>
+        <div className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">Bookings made, 7 days</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k.bookings7}</dd></div>
       </dl>
 
       <Panel className="grid gap-4">
@@ -48,7 +43,7 @@ export default async function AdminOverview() {
             {newest.map((t) => (
               <li key={t.id}>
                 <Link href={`/admin/tenants/${t.id}`} className="flex flex-wrap items-center gap-3 rounded-2xl bg-muted/60 p-3 hover:bg-muted">
-                  <span className="grid size-10 place-items-center rounded-xl bg-card font-semibold text-primary">{t.name.charAt(0)}</span>
+                  <span className="grid size-9 place-items-center rounded-lg bg-card text-lg text-foreground">{t.name.charAt(0)}</span>
                   <span className="grid">
                     <span className="font-medium">{t.name}</span>
                     <span className="text-xs text-muted-foreground">/{t.slug} · {formatDate(t.created)}</span>

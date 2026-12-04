@@ -1,19 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSlots, rankStaff } from "./availability.ts";
+import { getSlots, plansAt, rankStaff, splitPrice } from "./availability.ts";
 
 const all = (start, end) => [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start, end }));
 const at = (iso) => new Date(iso);
 
-/** Chicago salon, 60-min service on a 60-min grid, open 09:00–12:00 every day, one stylist "a". */
-const input = (over = {}) => ({
+/** Chicago salon, 60-min service on a 60-min grid, open 09:00–12:00 every day, one stylist "a". One line unless `lines` is given. */
+const input = ({ staffIds = ["a"], durationMin = 60, bufferMin = 0, ...over } = {}) => ({
   timezone: "America/Chicago",
   slotIntervalMin: 60,
   minNoticeMin: 0,
   maxAdvanceDays: 60,
-  bufferMin: 0,
-  durationMin: 60,
-  staffIds: ["a"],
+  lines: [{ staffIds, durationMin, bufferMin }],
   businessHours: all("09:00", "12:00"),
   staffHours: all("09:00", "12:00").map((r) => ({ ...r, staffId: "a" })),
   timeOff: [],
@@ -113,4 +111,65 @@ test("NFR-05: 10 staff, busy day, well under 500 ms", () => {
   const ms = performance.now() - t;
   console.log(`getSlots, 10 staff: ${ms.toFixed(1)} ms`);
   assert.ok(ms < 500);
+});
+
+const both = [...all("09:00", "12:00").map((r) => ({ ...r, staffId: "a" })), ...all("09:00", "12:00").map((r) => ({ ...r, staffId: "b" }))];
+
+test("1.14: each booking keeps its own buffer; the larger of the two applies", () => {
+  const bookings = [{ staffId: "a", start: at("2027-03-10T16:00Z"), end: at("2027-03-10T17:00Z"), bufferMin: 30 }];
+  // 30-min line with no buffer of its own: the booking's 30 min still keep 09:30 and 11:00 local clear.
+  assert.deepEqual(times(getSlots(input({ bookings, slotIntervalMin: 30, durationMin: 30 }))), ["15:00", "17:30"]);
+  assert.deepEqual(times(getSlots(input({ bookings, slotIntervalMin: 30, durationMin: 30, bufferMin: 0 }))), ["15:00", "17:30"]);
+  const noBuf = [{ ...bookings[0], bufferMin: 0 }];
+  assert.deepEqual(times(getSlots(input({ bookings: noBuf, slotIntervalMin: 30, durationMin: 30 }))), ["15:00", "15:30", "17:00", "17:30"]);
+});
+
+test("1.15: duration per staff member (their level)", () => {
+  const lines = [{ staffIds: ["a", "b"], durationMin: 60, durations: { b: 120 }, bufferMin: 0 }];
+  const slots = getSlots(input({ lines, staffHours: both }));
+  assert.deepEqual(slots.map((s) => [s.start.toISOString().slice(11, 16), s.staffIds]),
+    [["15:00", ["a", "b"]], ["16:00", ["a", "b"]], ["17:00", ["a"]]]);
+});
+
+test("1.21: lines run back to back, with the same or different staff", () => {
+  // a is busy 10:00–11:00 local; a 60 + 60 visit at 09:00 needs b for the second hour.
+  const bookings = [{ staffId: "a", start: at("2027-03-10T16:00Z"), end: at("2027-03-10T17:00Z") }];
+  const lines = [{ staffIds: ["a"], durationMin: 60, bufferMin: 0 }, { staffIds: ["a", "b"], durationMin: 60, bufferMin: 0 }];
+  assert.deepEqual(times(getSlots(input({ lines, bookings, staffHours: both }))), ["15:00"]);
+  const plans = plansAt(input({ lines, bookings, staffHours: both }), at("2027-03-10T15:00Z"));
+  assert.deepEqual(plans.map((p) => p.map((l) => l.staffId)), [["a", "b"]]);
+  assert.equal(plans[0][1].start.toISOString(), "2027-03-10T16:00:00.000Z");
+  // Only a can do the second service: no slot at all that day except none.
+  const onlyA = [lines[0], { ...lines[1], staffIds: ["a"] }];
+  assert.deepEqual(times(getSlots(input({ lines: onlyA, bookings, staffHours: both }))), []);
+});
+
+test("1.16: an add-on goes to whoever does its main line", () => {
+  const lines = [{ staffIds: ["a", "b"], durationMin: 60, bufferMin: 0 }, { staffIds: ["a", "b"], durationMin: 60, bufferMin: 0, sameAs: 0 }];
+  const bookings = [{ staffId: "b", start: at("2027-03-10T16:00Z"), end: at("2027-03-10T17:00Z") }];
+  const plans = plansAt(input({ lines, bookings, staffHours: both }), at("2027-03-10T15:00Z"));
+  assert.deepEqual(plans.map((p) => p.map((l) => l.staffId)), [["a", "a"]]); // never a then b
+});
+
+test("1.18: a slot needs a free unit of every resource", () => {
+  const room = (busy) => ({ units: 2, busy });
+  const used = (unit, s, e) => ({ unit, start: at(s), end: at(e) });
+  const lines = (busy) => [{ staffIds: ["a"], durationMin: 60, bufferMin: 0, resources: [room(busy)] }];
+  assert.equal(getSlots(input({ lines: lines([used(0, "2027-03-10T15:00Z", "2027-03-10T16:00Z")]) })).length, 3);
+  const full = [used(0, "2027-03-10T15:00Z", "2027-03-10T16:00Z"), used(1, "2027-03-10T15:30Z", "2027-03-10T16:30Z")];
+  assert.deepEqual(times(getSlots(input({ lines: lines(full) }))), ["16:00", "17:00"]); // unit 0 is free again at 16:00Z
+});
+
+test("plansAt ranks any-staff by fewest bookings and returns [] off the grid", () => {
+  const lines = [{ staffIds: ["a", "b"], durationMin: 60, bufferMin: 0 }];
+  const bookings = [{ staffId: "a", start: at("2027-03-10T17:00Z"), end: at("2027-03-10T18:00Z") }];
+  assert.deepEqual(plansAt(input({ lines, bookings, staffHours: both }), at("2027-03-10T15:00Z")).map((p) => p[0].staffId), ["b", "a"]);
+  assert.deepEqual(plansAt(input({ lines, staffHours: both }), at("2027-03-10T15:30Z")), []);
+});
+
+test("1.17: bundle price splits in proportion, cents add up", () => {
+  assert.deepEqual(splitPrice(100, [60, 40]), [60, 40]);
+  assert.deepEqual(splitPrice(100, [1, 1, 1]), [33.33, 33.33, 33.34]);
+  assert.deepEqual(splitPrice(50, [0, 0]), [25, 25]);
+  assert.equal(splitPrice(99.99, [30, 45, 25]).reduce((a, b) => a + b, 0).toFixed(2), "99.99");
 });

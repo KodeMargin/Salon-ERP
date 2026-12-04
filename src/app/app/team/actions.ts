@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission, sha256, type TenantContext } from "@/lib/auth/server";
 import { withRequirements } from "@/lib/auth/permissions";
-import { withUser, type Db } from "@/lib/db";
+import { pool, withUser, type Db } from "@/lib/db";
 import { appUrl, invite, send } from "@/lib/email";
 import { firstIssue } from "@/lib/validation";
 
@@ -47,7 +47,7 @@ export async function inviteMember(_: FormState, form: FormData): Promise<FormSt
   if ("error" in result) return result;
   refresh();
   const link = `${appUrl()}/invite/${token}`;
-  after(() => send({ name: tenant.name, email: null }, invite(email, tenant.name, result.role, link)));
+  after(() => send(pool, "email", { id: tenant.id, name: tenant.name, email: null }, invite(email, tenant.name, result.role, link)));
   // The link is shown too, for when the email lands in spam or Resend isn't set up yet.
   return { ok: `Invite emailed to ${email}. You can also send them this link (works once, expires in 7 days): ${link}` };
 }

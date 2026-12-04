@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { FormDialog } from "@/components/form-dialog";
@@ -62,20 +62,20 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
       </Panel>
 
       {sp.created && (
-        <p role="status" className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-950">
+        <p role="status" className="rounded-xl bg-emerald-50 p-4 text-sm text-emerald-950">
           Salon created.{invites.length > 0 ? ` Owner invite emailed to ${invites[0].email}. Need the link? Use “Invite owner” to issue a fresh one.` : " Invite its owner below."}
         </p>
       )}
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {[["Services", t.services, "bg-indigo-50"], ["Staff", t.staff, "bg-lime-50"], ["Customers", t.customers, "bg-orange-50"], ["Bookings", t.bookings, "bg-card"]].map(([k, v, tone]) => (
-          <div key={k} className={`rounded-3xl p-5 ${tone}`}><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-1 text-3xl font-semibold">{v}</dd></div>
+        {[["Services", t.services], ["Staff", t.staff], ["Customers", t.customers], ["Bookings", t.bookings]].map(([k, v]) => (
+          <div key={k} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{v}</dd></div>
         ))}
       </dl>
 
       <div className="grid gap-4 md:grid-cols-2">
         <Panel className={card}>
-          <h2 className="text-lg font-semibold text-primary">Profile</h2>
+          <h2 className="text-lg font-medium">Profile</h2>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Time zone</dt><dd>{t.timezone.replaceAll("_", " ")}</dd>
             <dt className="text-muted-foreground">Currency</dt><dd>{t.currency}</dd>
@@ -85,7 +85,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
         </Panel>
 
         <Panel className={card}>
-          <h2 className="text-lg font-semibold text-primary">Subscription</h2>
+          <h2 className="text-lg font-medium">Subscription</h2>
           <p className="text-sm text-muted-foreground">Paused or cancelled takes the booking page offline.</p>
           <form action={setSubscription.bind(null, t.id)} className="flex items-center gap-2">
             <SelectField label="Subscription status" hideLabel name="status" defaultValue={t.subscription_status} className="w-44"
@@ -96,8 +96,8 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
 
         <Panel className={`${card} md:col-span-2`}>
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-auto text-lg font-semibold text-primary">Billing</h2>
-            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${BILLING_TONE[state]}`}>{BILLING_LABEL[state]}</span>
+            <h2 className="mr-auto text-lg font-medium">Billing</h2>
+            <Tag tone={BILLING_TONE[state]}>{BILLING_LABEL[state]}</Tag>
             <FormDialog label="Edit billing" title="Edit billing" variant="outline">
               <ActionForm action={updateBilling.bind(null, t.id)} submit="Save">
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -132,7 +132,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
         </Panel>
 
         <Panel className={card}>
-          <h2 className="text-lg font-semibold text-primary">People</h2>
+          <h2 className="text-lg font-medium">People</h2>
           {members.length === 0 ? <p className="text-sm text-muted-foreground">Nobody has joined yet.</p> : (
             <ul className="grid gap-1 text-sm">
               {members.map((m) => (
@@ -155,7 +155,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
         </Panel>
 
         <Panel className={card}>
-          <h2 className="text-lg font-semibold text-primary">Invite owner</h2>
+          <h2 className="text-lg font-medium">Invite owner</h2>
           <p className="text-sm text-muted-foreground">Emails a 7-day, single-use link with the Owner role. Re-inviting the same email replaces the old link.</p>
           <ActionForm action={inviteOwner.bind(null, t.id)} submit="Send invite">
             <Field label="Owner email" name="email" type="email" required />

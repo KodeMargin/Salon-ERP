@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-04, from comparing the feature list with the code on `feat/days-7-15`: **9 done, 35 partial, 40 not started.**
+Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **47 done, 22 partial, 15 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff and §8 inventory are done; §6 POS is done except the gateway (1.50).
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -25,80 +25,49 @@ The features that are already built don't fully work in production until these a
 
 ## 1. Schema decisions (settle before building)
 
-Many features depend on these tables. Doing them first means live data only has to be migrated once. Migrations start at `006_*.sql`.
+Many features depend on these tables. Doing them first means live data only has to be migrated once. All of D1–D6 are in [006_schema_decisions.sql](../db/migrations/006_schema_decisions.sql).
 
-- [ ] **D1 Appointments with several lines** (L): add an `appointments` parent table holding the customer, source, notes, manage token and recurrence. Keep each `bookings` row as one service line: it already has the staff, service, start/end, price and the `no_overlap` rule. Add `bookings.appointment_id` and backfill it one-to-one. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
-- [ ] **D2 Statuses** (M): add `booked` (not yet confirmed), `arrived` and `in_service`. Update:
-  - the status `check` constraint
-  - the `where` clause of the `no_overlap` rule, so it covers every active status
-  - `STATUS_CARD` and `StatusPill`
-  - the RLS policy for `my-bookings:update`
-
-  Unblocks 1.26 and 1.66.
-- [ ] **D3 Sales ledger** (L): add these tables:
-  - `sales`: number, customer, appointment, status open/paid/part-paid/void/refunded, totals
-  - `sale_lines`: kind (service, product or gift card), item id, staff, quantity, unit price, discount, tax, commission snapshot
-  - `payments`: method, amount, gateway reference
-  - `tips`: sale, staff, amount
-
-  From then on, revenue comes from the ledger, not from `bookings.price`. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
-- [ ] **D4 Tax** (S): a `tax_rates` table (name, rate) and a tax-inclusive or tax-exclusive setting for each salon. Services and products point to a rate. Unblocks 1.45 and 1.76.
-- [ ] **D5 Messaging log** (M): add a `messages` table (channel, recipient, template, status, provider id, cost, error) and one `send(channel, …)` function. Move `src/lib/email.ts` onto it. Unblocks 1.12 and 1.65–1.69.
-- [ ] **D6 Locations** (decision only): one location per salon for Phase 1; Phase 3 adds `location_id`. Write this decision down so nobody adds locations halfway.
+- [x] **D1 Appointments with several lines**: `appointments` holds the customer, source, both notes, manage token, reminder time and `series_id` (recurrence, 1.22). Each `bookings` row is one service line with `appointment_id`, backfilled one-to-one with the booking's own id. `bookings.customer_id` stays (RLS reads it); a foreign key keeps it equal to the appointment's customer. Manage links still use the booking id. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
+- [x] **D2 Statuses**: added `booked`, `arrived` and `in_service`. `no_overlap` and availability count every status except `cancelled` and `no_show`. Labels and colours are in `src/app/app/bookings/status.tsx`. New bookings are still created as `confirmed` until 1.66 uses `booked`. The `my-bookings:update` policy needed no change, because it doesn't check status. Unblocks 1.26 and 1.66.
+- [x] **D3 Sales ledger**: `sales`, `sale_lines`, `payments` (a negative amount is a refund) and `tips`. They aren't granted to `app_user` yet: POS (1.42) adds the grants and policies together with the `sales:*` permissions. Reports keep using `bookings.price` until sales are recorded. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
+- [x] **D4 Tax**: `tax_rates` (written with `settings:update`), `tenants.prices_include_tax` (default true, so adding a rate never raises a price) and `services.tax_rate_id`. Products get a rate in 1.60. Unblocks 1.45 and 1.76.
+- [x] **D5 Messaging log**: the `messages` table, and `send(db, channel, salon, mail)` in `src/lib/email.ts` logs every send. Only email for now; SMS and WhatsApp come with §9. Erasing a customer blanks their address in the log. Unblocks 1.12 and 1.65–1.69.
+- [x] **D6 Locations**: one location per salon in Phase 1. Phase 3 adds `location_id` to every table at once, so don't add it to single tables before then.
 
 ## 2. Foundations
 
-- [~] **1.04 Roles and permissions**: the model is built. Add new permissions as features ship:
-  - `sales:create`, `sales:refund`, `sales:discount`, `sales:discount-over-limit`
-  - `prices:update`, `reports:sales`, `inventory:manage`, `commission:manage`, `cash:close`, `audit:view`
+All in [007_foundations.sql](../db/migrations/007_foundations.sql).
 
-  Follow the four-step checklist at the top of `src/lib/auth/permissions.ts`.
-- [~] **1.05 Audit log** (M): today only platform admins and role changes are logged. Add a salon-level `audit_log` table (actor, action, entity, before/after `jsonb`), filled by triggers when:
-  - a service price changes
-  - a booking is cancelled or deleted
-  - a customer is edited or erased
-  - a sale is voided or refunded
-  - a discount goes over the limit
-
-  Show it at `/app/audit`, behind `audit:view`.
-- [~] **1.08 Business settings** (S): add tax rates (D4) and a receipt template (header and footer text, show logo, tax ID). Hours, closures, time zone, currency and logo are done.
-- [~] **1.12 Messaging layer**: build D5 with email first. SMS and WhatsApp are in §9.
+- [x] **1.04 Roles and permissions**: the model is built, and `audit:view` was added for 1.05. Each later permission is listed on the feature that needs it, so the role editor never shows a permission that does nothing yet. Add each one with the four-step checklist at the top of `src/lib/auth/permissions.ts`.
+- [x] **1.05 Audit log**: a salon-level `audit_log` table (actor, action, entity, before/after `jsonb`). Only triggers write to it. It logs service price changes, cancelled, restored and deleted bookings, customer edits and erasures, and voided or refunded sales (once POS writes sales). Erasing a customer blanks their earlier entries. Shown at `/app/audit`, behind `audit:view` (Owner only by default). Discounts over the limit are logged by 1.44.
+- [x] **1.08 Business settings**: Settings → Tax & receipts holds whether prices include tax, the tax rates, and the receipt template (header, footer, show logo, tax ID). Each service can be given a tax rate.
+- [x] **1.12 Messaging layer**: built as D5, email only. SMS and WhatsApp are in §9.
 
 ## 3. Services
 
-- [~] **1.13 Categories** (S): a `service_categories` table (name, sort order). Copy the existing free-text category values into it. Add up/down buttons for categories. The public page follows the same order.
-- [~] **1.14 Service setup** (S): add `services.buffer_min`, where null means the salon default. The availability engine reads it.
-- [ ] **1.15 Price by stylist level** (M):
-  - Tables: `staff_levels` (junior, senior, director…), `staff.level_id`, and `service_level_prices` (service, level, price, duration).
-  - Price and duration are worked out per staff member, both when booking and in the availability engine.
-  - The public page shows "from" when prices differ.
-- [ ] **1.16 Add-ons** (M): `services.is_addon` and a `service_addons` table linking a main service to its add-ons. Add an "Add extras" step to the public and desk booking flows. Each add-on becomes another line (D1).
-- [ ] **1.17 Bundles** (M): `bundles` (name, price) and `bundle_services` (in order). Booking a bundle creates several lines, with the bundle price split across them in proportion.
-- [ ] **1.18 Resources** (L): `resources` (name, type, quantity) and `service_resources`.
-  - A slot is only offered if a resource is free.
-  - The database guard is an exclusion rule on `booking_resources`, the same idea as `no_overlap`.
+All in [008_services_calendar_booking.sql](../db/migrations/008_services_calendar_booking.sql).
+
+- [x] **1.13 Categories**: `service_categories` (copied from the old free-text values), up/down buttons; the public page follows the order.
+- [x] **1.14 Service setup**: `services.buffer_min` (blank = salon default), read by the availability engine.
+- [x] **1.15 Price by stylist level**: `prices:update` (Owner and Manager; the `price_guard` trigger enforces it), `staff_levels`, `staff.level_id`, `service_level_prices` (price, optional duration). Booking and availability use the stylist's level; the public page shows "from".
+- [x] **1.16 Add-ons**: `services.is_addon` and `service_addons`. "Extras" step on the public page and add-on rows in the desk form; each add-on is its own line, same stylist, right after its service.
+- [x] **1.17 Bundles**: `bundles` and `bundle_services`. Booking one creates its lines, with the price split in proportion (`splitPrice`).
+- [x] **1.18 Resources**: `resources` (room or equipment, quantity) and `service_resources`. Slots need a free unit; a trigger fills `booking_resources`, whose exclusion rule `resource_no_overlap` is the database guard.
 
 ## 4. Calendar and appointments
 
 - [x] **1.19 Calendar views**
-- [x] **1.25 Conflict prevention**: extend it to resources with 1.18.
-- [~] **1.20 Create, edit, move** (M):
-  - Clicking an empty slot opens a new booking for that staff member and time.
-  - Dragging moves a booking; dragging its bottom edge resizes it. Both snap to the slot interval.
-  - If the move clashes (`23P01`), put the booking back and show a message.
-- [ ] **1.21 Several services per visit** (L, needs D1): the desk form and public flow take several services, one after another, with the same or different staff. The availability engine finds back-to-back slots.
-- [ ] **1.22 Recurring appointments** (M, needs D1):
-  - Repeat every N weeks, until a date or for a count (at most 52).
-  - All occurrences are created up front, and any clashes are listed one by one.
-  - Edit or cancel "this one" or "this and following".
-- [~] **1.23 Walk-ins and quick sale** (S): a "Next free stylist" button that reuses `rankStaff`. Selling without a booking is covered by POS (§6).
-- [~] **1.24 Blocked time** (S): a `blocks` table (one staff member or the whole salon, start/end, reason: break, meeting or other). Blocks show on the calendar and availability treats them as busy. Time off and closures already exist.
-- [~] **1.26 Appointment statuses** (M, needs D2): buttons for Arrived → In service → Completed, recording the arrival time.
-- [~] **1.27 Client alerts** (S): `customers.alerts text[]` (allergy, VIP, late payer, or custom). They show as a banner in the booking drawer and the new-booking form.
-- [~] **1.28 Cancellation and no-show policy** (M):
-  - Settings: cancellation window in hours, late-cancel fee, no-show fee, and "require a deposit after N no-shows".
-  - The manage page enforces the window.
-  - Until card on file (Phase 2, 2.04), a fee is added to the client's balance (1.53).
+- [x] **1.25 Conflict prevention**: staff (`no_overlap`) and resources (`resource_no_overlap`).
+- [x] **1.20 Create, edit, move**: click an empty slot to book; drag to move (also to another staff column), drag the bottom edge to resize, snapping to the slot interval. A clash puts the card back with a message. Mouse and pen only: touch drag comes with the 1.11 tablet layout.
+- [x] **1.21 Several services per visit**: up to 4 lines on the desk form and any number online, same or different staff, placed back to back.
+- [x] **1.22 Recurring appointments**: every N weeks, for a count or until a date (at most 52), all created up front with clashes listed. Move or cancel "this one" or "this and following". Only the first visit is emailed.
+- [x] **1.23 Walk-ins**: "Walk-in" on the calendar opens the form at the current time with "Next free stylist" (`rankStaff`). Selling without a booking is POS (§6).
+- [x] **1.24 Blocked time**: `blocks` (one staff member or the whole salon; break, meeting or other), shown on the calendar and busy for availability.
+- [x] **1.26 Appointment statuses**: Arrived → In service → Completed buttons; `appointments.arrived_at` is set by a trigger.
+- [x] **1.27 Client alerts**: `customers.alerts` (allergy, VIP, late payer, or custom), edited on the client page, shown in the booking drawer, the new-booking form and as a dot on calendar cards.
+- [~] **1.28 Cancellation and no-show policy**: the cancellation window, late-cancel fee and no-show fee are in Settings, the manage page enforces the window and both pages show the policy. Still open:
+  - Add the fees to the client's balance (needs 1.53).
+  - "Require a deposit after N no-shows" (needs 1.33).
 
 ## 5. Online booking
 
@@ -111,50 +80,50 @@ Many features depend on these tables. Doing them first means live data only has 
   - The public flow pays through a hosted checkout before the booking is confirmed.
   - The slot is held as `pending_payment` for N minutes, then released if unpaid.
   - At checkout the deposit becomes a payment on the sale. Refunds follow the policy (1.28).
-- [~] **1.34 Embed and social links** (S):
-  - A `/[slug]/embed` layout that other sites can frame (`frame-ancestors`).
-  - A copy-paste snippet and the Instagram, Facebook and Google links in Settings.
+- [x] **1.34 Embed and social links**: `/[slug]/embed` (no header, `frame-ancestors *`; the rest of the site is `'self'`), and Settings → Online booking has the link, the iframe snippet and the Instagram, Facebook and Google steps.
 
-## 6. POS (all new; needs D3 and D4)
+## 6. POS
 
-- [ ] **1.42 Checkout from appointment** (M): a "Check out" button in the drawer opens a sale filled with the visit's services, staff and prices. Paying it marks the visit completed.
-- [ ] **1.43 Mixed cart** (M): services, products (§8) and gift cards. Gift cards stay minimal (code and balance), redeemed as a payment method. Full gift cards come with 2.07.
-- [ ] **1.44 Discounts** (M): % or fixed, per line or for the whole bill. Above the salon's limit, someone with `sales:discount-over-limit` must approve, entering their PIN (1.80).
-- [ ] **1.45 Tax calculation** (M): inclusive or exclusive, several rates, rounding per line. Add a `node --test` suite for the money maths, like `availability.test.mjs`.
-- [ ] **1.46 Split payments** (S): cash, card, bank transfer, gift card and other; several methods on one bill. The wallet comes in Phase 2 (2.10).
-- [ ] **1.47 Tips** (S): a tip at checkout, assigned to one staff member or split between several.
-- [ ] **1.48 Refunds and voids** (M):
-  - Void before the day is closed; refund after it.
-  - Full or partial (chosen lines), with a reason and the right permission.
-  - Products go back into stock and the action is logged (1.05).
-- [ ] **1.49 Receipts** (S): a printable page (80 mm print CSS) and email, with the salon's branding. WhatsApp comes after §9.
+All in [010_pos.sql](../db/migrations/010_pos.sql). The money maths is `src/lib/money.ts`, with its tests in `money.test.mjs`. Pages: `/app/checkout`, `/app/sales`, `/app/sales/[id]` and `/app/cash`. A sale is written once, at checkout, already priced and numbered. Any later money is a `payments` row: positive for a payment, negative for a refund.
+
+- [x] **1.42 Checkout from appointment**: `sales:view`, `sales:create` and the D3 grants and policies. "Check out" in the booking drawer opens the cart with the visit's services, staff and prices; a trigger completes the visit. One sale per visit (`sales_appointment_once`). Changing a price needs `prices:update`, except raising a "from" price.
+- [x] **1.43 Mixed cart**: services, products and gift cards. `gift_cards` holds a code and a balance; a card is sold as a line and redeemed as a payment method, and a trigger takes the amount off the card. Only retail products are offered, and a trigger takes each one out of retail stock (`sale_line_stock`).
+- [~] **1.44 Discounts**: % or fixed amount, per line or on the bill, typed as "10%" or "5". `sales:discount` covers discounts up to `tenants.discount_limit_pct` (Settings → Tax & checkout). Above the limit needs `sales:discount-over-limit`; a trigger records the approver and writes `sale.discount_approved` to the audit log. Still open:
+  - Approving with a manager's PIN at the till (needs 1.80). Until then, the approver checks the sale out from their own login.
+- [x] **1.45 Tax calculation**: inclusive or exclusive, several rates, rounded per line, with a bill discount shared in proportion. Each line keeps a snapshot of its rate; `sales.tax_inclusive` keeps the salon's setting at the time of sale.
+- [x] **1.46 Split payments**: any mix of cash, card, bank, gift card and other. Cash can be more than what's due: the change is shown, and only the amount due is recorded.
+- [x] **1.47 Tips**: one amount, for one stylist or split equally between several.
+- [x] **1.48 Refunds and voids**: `sales:refund`. Void reverses the whole sale and every payment, and only while the sale's day is open (`sale_day_open`: same salon date, and the drawer not closed since). Refund takes chosen lines and pays back what was paid beyond what's still owed; tips aren't refunded. A gift card sold on the sale can be taken back only if it's unused. Both are logged with their reason (`refunds_audit`). Refunded and voided products go back into retail stock (`sale_lines_restock`, `sales_void_restock`).
+- [x] **1.49 Receipts**: one HTML renderer (`receiptHtml` in `email.ts`), shown on the sale page, printed at 80 mm from there, and emailed from there.
 - [ ] **1.50 Payment gateway** (L):
   - Stripe plus one local gateway; decide which, e.g. PayHere for Sri Lanka.
-  - Hosted checkout, with webhooks updating `payments`.
+  - Hosted checkout, with webhooks updating `payments` (`gateway_ref`).
   - Only gateway tokens are stored, never card data (1.81).
   - Write a shared interface only once the second gateway is being built.
-- [ ] **1.51 Invoices** (S): a gapless number per salon, using a counter row locked inside the transaction (a Postgres sequence leaves gaps). Tax details on the document; reprint.
-- [ ] **1.52 Cash drawer and day close** (M): a `cash_sessions` table (opening float, cash in and out with reasons, counted amount at close, variance). The Z report is the same as 1.77.
-- [ ] **1.53 Outstanding balances** (S): part-paid sales and fees add to the client's balance, shown on their profile. The balance can be paid later.
+- [x] **1.51 Invoices**: a gapless number per salon from `tenants.last_sale_number`, taken inside the sale's transaction. The invoice shows tax per rate and the salon's tax ID. Reprint from the sale page.
+- [x] **1.52 Cash drawer and day close**: `cash:close`, `cash_sessions` (one open at a time) and `cash_movements`. On close, the DB stores the expected amount, so the variance is fixed. Each closed drawer lists its takings by payment method; this is the Z report for 1.77.
+- [x] **1.53 Outstanding balances**: `sale_owed()` = lines not refunded + tips − payments. Part-paid sales need a customer. The balance shows on the client's profile and under Sales → Owed, and is paid off from the sale page. Fees join it with 1.28.
 
 ## 7. Staff
 
+All in [011_staff_inventory.sql](../db/migrations/011_staff_inventory.sql). Staff clock in and request time off on `/app/me` ("My time").
+
 - [x] **1.55 Working hours and rota**
-- [~] **1.54 Staff profiles** (S): add a phone number (E.164 format) and a level (1.15).
-- [~] **1.56 Time off** (M): staff request their own time off as pending, approved or rejected. Only approved time off blocks the calendar. The owner is notified (1.83).
-- [ ] **1.57 Commission setup** (M):
-  - A rule per staff member, for each service category, service or product: a percentage or a flat amount, with a default rate per staff member.
-  - Commission is worked out when a sale line is paid and stored on that line, so later rule changes don't alter past pay.
-- [ ] **1.58 Commission and tips report** (S): per staff member, for any period, with export.
-- [ ] **1.59 Attendance** (M): staff clock themselves in and out (`attendance` table) and see the hours worked. Owner edits are logged (1.05).
+- [x] **1.54 Staff profiles**: phone number (E.164) and level (1.15).
+- [x] **1.56 Time off**: `staff_time_off.status` is pending, approved or rejected. Staff request their own (RLS allows only pending, only their own) and can withdraw it while it's pending; `staff:manage` approves or declines from the staff page, which lists every waiting request. Only approved time off blocks availability. The salon's email address gets each request. Still to do with 1.83: also put it in the notifications centre.
+- [x] **1.57 Commission setup**: `commission:manage` (Owner only by default). `commission_rules` holds one rule per staff member and target (a service, a product, a service category, or none for their default), as a percent or a fixed amount per item. A trigger works it out when the line is written at checkout, from the price after discounts and before tax, and stores it on `sale_lines.commission`: the item's rule wins, then its category's, then the default. Refunded lines and voided sales don't count in the report.
+- [x] **1.58 Commission and tips report**: `/app/commission`, any date range, one staff member or everyone, with their lines; CSV export (`src/lib/csv.ts`, shared with the customer export).
+- [x] **1.59 Attendance**: `attendance` (one open shift per staff member). Staff clock themselves in and out, only at the current time (`attendance_guard`), and see their hours on `/app/me`. `staff:manage` adds, fixes and deletes shifts on the staff page; each change is in the audit log.
 
 ## 8. Inventory
 
-- [ ] **1.60 Product catalogue** (M): SKU, barcode, brand, cost, retail price, supplier, tax rate, and a retail or professional flag.
-- [ ] **1.61 Stock movements** (M): a `stock_movements` ledger (stock in, sale, refund, adjustment with a reason). Stock on hand is updated in the same transaction as each movement.
-- [ ] **1.62 Retail vs professional use** (S): separate stock on hand for each kind. Professional stock can't be sold at the POS.
-- [ ] **1.63 Low-stock alerts** (S): a reorder level per product, a low-stock list, and an alert in the notifications centre (1.83).
-- [ ] **1.64 Suppliers** (S): supplier contacts and the products each one supplies.
+All in [011_staff_inventory.sql](../db/migrations/011_staff_inventory.sql). Pages: `/app/inventory` (products, low stock, suppliers) and `/app/inventory/[id]`.
+
+- [x] **1.60 Product catalogue**: `inventory:manage` (Manager gets it). `products`: SKU and barcode (unique per salon), brand, cost, retail price, supplier, tax rate, use. The till and sales logins can read products; only `inventory:manage` writes them.
+- [x] **1.61 Stock movements**: `stock_movements` is append-only (stock in, sale, refund, adjustment with a reason). A trigger moves stock on hand in the same transaction, and column grants stop anything else writing it. Opening stock is the first movement. Stock may go negative when more is sold than was counted in; it shows in red.
+- [x] **1.62 Retail vs professional use**: a product is retail, professional or both, with `retail_stock` and `pro_stock`. Professional products are never offered at the till, and the sale trigger refuses them.
+- [x] **1.63 Low-stock alerts**: `reorder_level` per product; low when retail + professional stock is at or below it. Low-stock list on the inventory page and a notice on the dashboard. Still to do with 1.83: the notifications centre.
+- [x] **1.64 Suppliers**: `suppliers` (name, contact, email, phone, notes), each listing the products it supplies.
 
 ## 9. Reminders and messaging (needs D5)
 
@@ -171,7 +140,7 @@ Many features depend on these tables. Doing them first means live data only has 
 ## 10. Clients
 
 - [~] **1.35 Client profiles** (S): add birthday, gender, source, tags and a photo (upload to a Neon bucket; `/api/files` already exists).
-- [~] **1.36 Visit and purchase history** (S, needs §6): add products and payments to the history.
+- [~] **1.36 Visit and purchase history** (S): the profile lists the client's sales and what they owe. Still open: list the products they bought (§8 is done, so this is unblocked).
 - [~] **1.37 Notes and preferences** (S): preferred stylist, structured preferences (drinks, sensitivities) and an allergy flag that feeds 1.27.
 - [ ] **1.38 Formula records** (M): a `client_formulas` table (visit, staff, product, ratio, developer, processing time, notes). Shown on the profile and in the booking drawer.
 - [~] **1.39 Client search and filters** (S): filters by tag, last-visit range and spend range, plus sorting.
@@ -185,8 +154,8 @@ Many features depend on these tables. Doing them first means live data only has 
 
 Build these as one page: a filter bar (date range, staff) above report tabs, with one query per report.
 
-- [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales.
-- [ ] **1.71 Sales report** (M): by day, service, product, staff and payment method.
+- [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales (`sales` and `sale_lines` minus refunded lines; `payments` for cash flow).
+- [ ] **1.71 Sales report** (M), behind `reports:sales`: by day, service, product, staff and payment method.
 - [ ] **1.72 Staff performance** (S): revenue, services, retail sold and commission for each staff member.
 - [~] **1.73 Appointments report** (S): counts by status, no-show and cancellation rates, online vs desk.
 - [~] **1.74 Client report** (S): new vs returning, and top clients.
@@ -237,8 +206,8 @@ Build these as one page: a filter bar (date range, staff) above report tabs, wit
 
 1. §0 blockers, then put the current MVP in front of the first salons.
 2. §1 schema decisions D1–D5 (migrations 006 onwards).
-3. §2 foundations; §3 1.13 and 1.14; the quick wins in §4: 1.24, 1.26 and 1.27.
-4. §6 POS with 1.50 gateway, then 1.57–1.58 commission and §8 inventory.
-5. §9 messaging channels and templates; 1.33 deposits and 1.28 policy.
-6. §11 reports, §10 clients, the rest of §3 and §4 (1.15–1.18, 1.21, 1.22).
+3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
+4. ~~§6 POS~~ (done except 1.50 gateway), ~~1.57–1.58 commission and §8 inventory~~ (done).
+5. §9 messaging channels and templates; 1.33 deposits and the rest of 1.28.
+6. §11 reports, §10 clients.
 7. §12 and §13 platform and security. Move 1.03 2FA earlier if you sell to larger salons.

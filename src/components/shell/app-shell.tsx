@@ -13,9 +13,10 @@ type Props = {
   nav: keyof typeof NAVS;
   /** Already permission-filtered on the server (visibleHrefs). */
   hrefs: string[];
-  brand: { title: string; subtitle?: string; href: string };
-  /** "Hi Jenny!" */
-  greeting: string;
+  /** logo: the salon's logo URL; without one, a monogram tile stands in. */
+  brand: { title: string; subtitle?: string; href: string; logo?: string | null };
+  /** The header's context, e.g. today's date. */
+  title: string;
   /** Header search box: a plain GET form, e.g. to /app/customers?q=. */
   search?: { action: string; placeholder: string };
   /** Pinned under the nav, e.g. the public booking page. */
@@ -30,8 +31,8 @@ type Props = {
   children: ReactNode;
 };
 
-/** Grey canvas, sidebar on the left, borderless header, pages as white panels. Below md the sidebar moves into a drawer. */
-export function AppShell({ nav, hrefs, brand, greeting, search, external, collapsed: initial, dark: initialDark, actions, userMenu, banners, children }: Props) {
+/** Warm-grey canvas, sidebar on the left, borderless header, pages as white panels. Below md the sidebar moves into a drawer. */
+export function AppShell({ nav, hrefs, brand, title, search, external, collapsed: initial, dark: initialDark, actions, userMenu, banners, children }: Props) {
   const [collapsed, setCollapsed] = useState(initial);
   const [drawer, setDrawer] = useState(false);
   const toggle = () => {
@@ -47,20 +48,20 @@ export function AppShell({ nav, hrefs, brand, greeting, search, external, collap
 
   return (
     <div className={cn("console flex min-h-dvh w-full bg-background text-foreground", dark && "dark")}>
-      <a href="#main" className="sr-only z-50 rounded-full bg-card px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
-      <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width] md:flex", collapsed ? "w-20" : "w-64")}>
+      <a href="#main" className="sr-only z-50 rounded-lg bg-card px-4 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
+      <aside className={cn("sticky top-0 hidden h-dvh shrink-0 flex-col bg-sidebar text-sidebar-foreground transition-[width] md:flex", collapsed ? "w-16" : "w-64")}>
         <SidebarBody {...links} collapsed={collapsed} />
-        <div className={cn("flex px-4 pb-4", collapsed && "justify-center px-0")}>
-          <Button variant="ghost" size="icon" className="bg-card shadow-sm" onClick={toggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
+        <div className={cn("flex px-3 pb-4", collapsed && "justify-center px-0")}>
+          <Button variant="ghost" size="icon" className="text-muted-foreground" onClick={toggle} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
             {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
           </Button>
         </div>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-18 items-center gap-3 bg-background/90 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center gap-2 bg-background/90 px-4 backdrop-blur md:px-6">
           <Sheet open={drawer} onOpenChange={setDrawer}>
-            <SheetTrigger render={<Button variant="ghost" size="icon" className="bg-card shadow-sm md:hidden" aria-label="Open menu" />}>
+            <SheetTrigger render={<Button variant="ghost" size="icon" className="md:hidden" aria-label="Open menu" />}>
               <Menu />
             </SheetTrigger>
             <SheetContent side="left" className="w-72 gap-0 bg-sidebar p-0 text-sidebar-foreground">
@@ -68,22 +69,22 @@ export function AppShell({ nav, hrefs, brand, greeting, search, external, collap
               <SidebarBody {...links} collapsed={false} onNavigate={() => setDrawer(false)} />
             </SheetContent>
           </Sheet>
-          <p className="truncate text-xl font-semibold text-primary md:text-2xl">{greeting}</p>
-          <div className="ml-auto flex items-center gap-2 md:gap-3">
+          <p className="truncate text-sm font-medium text-muted-foreground">{title}</p>
+          <div className="ml-auto flex items-center gap-2">
             {search && (
               <form action={search.action} role="search" className="relative hidden lg:block">
-                <Search className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Search strokeWidth={1.5} className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   name="q"
                   type="search"
                   placeholder={search.placeholder}
                   aria-label={search.placeholder}
-                  className="h-10 w-64 rounded-full border-0 bg-card pr-4 pl-10 text-sm shadow-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="h-9 w-60 rounded-lg border bg-card pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
                 />
               </form>
             )}
             {actions}
-            <Button variant="ghost" size="icon" className="bg-card shadow-sm" onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
+            <Button variant="ghost" size="icon" className="text-muted-foreground" onClick={toggleTheme} aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
               {dark ? <Sun /> : <Moon />}
             </Button>
             {userMenu}
@@ -102,27 +103,31 @@ function SidebarBody({ nav, hrefs, brand, external, collapsed, onNavigate }: Pic
   const pathname = usePathname();
   const items = NAVS[nav].filter((i) => hrefs.includes(i.href));
   const item = (active: boolean) => cn(
-    "flex h-11 items-center gap-3 rounded-xl px-4 text-[13px] font-medium transition-colors",
+    "flex h-9 items-center gap-2.5 rounded-lg px-3 text-sm transition-colors",
     active
-      ? "bg-linear-to-r from-[#3b7bff] to-[#1d4ed8] text-white shadow-md shadow-primary/25"
+      ? "bg-card font-medium text-foreground ring-1 ring-foreground/[0.07] [&>svg]:text-brand"
       : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
     collapsed && "justify-center px-0",
   );
 
   return (
     <>
-      <Link href={brand.href} onClick={onNavigate} title={brand.title} className={cn("flex h-18 shrink-0 items-center gap-3 px-6", collapsed && "justify-center px-0")}>
-        {collapsed ? (
-          <span className="grid size-10 place-items-center rounded-xl bg-foreground text-lg font-bold text-background">{brand.title.charAt(0).toUpperCase()}</span>
+      <Link href={brand.href} onClick={onNavigate} title={brand.title} className={cn("flex h-20 shrink-0 items-center gap-3 px-5", collapsed && "justify-center px-0")}>
+        {brand.logo ? (
+          // eslint-disable-next-line @next/next/no-img-element -- any https host, set per salon
+          <img src={brand.logo} alt="" width={40} height={40} className="size-10 shrink-0 rounded-lg object-cover ring-1 ring-foreground/[0.07]" />
         ) : (
-          <span className="grid min-w-0 leading-tight">
-            <span className="truncate text-2xl font-bold tracking-tight text-foreground uppercase">{brand.title}</span>
+          <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary text-lg font-medium text-primary-foreground">{brand.title.charAt(0).toUpperCase()}</span>
+        )}
+        {!collapsed && (
+          <span className="grid min-w-0 gap-0.5 leading-tight">
+            <span className="truncate text-lg font-medium text-foreground">{brand.title}</span>
             {brand.subtitle && <span className="truncate text-xs text-muted-foreground">{brand.subtitle}</span>}
           </span>
         )}
       </Link>
 
-      <nav aria-label="Main" className="grid flex-1 content-start gap-1 overflow-y-auto px-4 py-2">
+      <nav aria-label="Main" className="grid flex-1 content-start gap-0.5 overflow-y-auto px-3 pt-4 pb-2">
         {items.map((it, i) => {
           const Icon = it.icon;
           const active = isActive(it, pathname);
@@ -134,9 +139,9 @@ function SidebarBody({ nav, hrefs, brand, external, collapsed, onNavigate }: Pic
               aria-current={active ? "page" : undefined}
               title={collapsed ? it.label : undefined}
               // A little air between groups instead of headings, as in the design.
-              className={cn(item(active), i > 0 && it.group !== items[i - 1].group && "mt-3")}
+              className={cn(item(active), i > 0 && it.group !== items[i - 1].group && "mt-4")}
             >
-              <Icon className="size-[18px] shrink-0" />
+              <Icon strokeWidth={1.5} className="size-4 shrink-0" />
               <span className={collapsed ? "sr-only" : "truncate"}>{it.label}</span>
             </Link>
           );
@@ -144,9 +149,9 @@ function SidebarBody({ nav, hrefs, brand, external, collapsed, onNavigate }: Pic
       </nav>
 
       {external && (
-        <div className="px-4 pb-3">
+        <div className="px-3 pb-2">
           <a href={external.href} target="_blank" rel="noreferrer" title={collapsed ? external.label : undefined} className={cn(item(false), "text-muted-foreground")}>
-            <ExternalLink className="size-[18px] shrink-0" />
+            <ExternalLink strokeWidth={1.5} className="size-4 shrink-0" />
             <span className={collapsed ? "sr-only" : "truncate"}>{external.label}</span>
           </a>
         </div>

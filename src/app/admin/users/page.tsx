@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -58,7 +58,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
               <TableRow key={u.id}>
                 <TableCell>
                   <Link href={`/admin/users/${u.id}`} className="flex items-center gap-3 hover:underline">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">{(u.name || u.email).charAt(0).toUpperCase()}</span>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-xs font-medium text-accent-foreground">{(u.name || u.email).charAt(0).toUpperCase()}</span>
                     <span className="grid">
                       <span className="font-medium">{u.name || "—"}</span>
                       <span className="text-xs text-muted-foreground">{u.email}</span>
@@ -66,13 +66,13 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                   </Link>
                 </TableCell>
                 <TableCell className="max-w-72 whitespace-normal">
-                  {u.role === "admin" && <span className="mr-2 rounded-full bg-primary px-2 py-0.5 text-xs font-medium text-primary-foreground">Platform admin</span>}
+                  {u.role === "admin" && <span className="mr-2 text-xs text-brand">Platform admin</span>}
                   <span className="text-sm text-muted-foreground">{u.salons ?? (u.role === "admin" ? "" : "No salon")}</span>
                 </TableCell>
                 <TableCell>
                   {u.banned
-                    ? <span className="rounded-full bg-red-600 px-2 py-0.5 text-xs font-medium text-white">Banned</span>
-                    : <span className="rounded-full bg-lime-600 px-2 py-0.5 text-xs font-medium text-white">Active</span>}
+                    ? <Tag tone="tone-red">Banned</Tag>
+                    : <Tag tone="tone-sage">Active</Tag>}
                 </TableCell>
                 <TableCell className="text-right">{u.sessions}</TableCell>
                 <TableCell className="text-muted-foreground">{formatDate(u.joined)}</TableCell>

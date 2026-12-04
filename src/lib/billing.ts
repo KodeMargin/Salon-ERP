@@ -24,10 +24,11 @@ export const BILLING_LABEL: Record<BillingState, string> = {
 };
 
 /** Pill colours per state. */
+/** Dot tone per state (tone-* in globals.css), shown with Tag. */
 export const BILLING_TONE: Record<BillingState, string> = {
-  overdue: "bg-red-600 text-white", due_soon: "bg-orange-500 text-white", trial_ended: "bg-orange-500 text-white",
-  trial: "bg-indigo-600 text-white", paid: "bg-lime-600 text-white", no_fee: "bg-zinc-200 text-zinc-800",
-  paused: "bg-zinc-500 text-white", cancelled: "bg-zinc-500 text-white",
+  overdue: "tone-red", due_soon: "tone-clay", trial_ended: "tone-clay",
+  trial: "tone-slate", paid: "tone-sage", no_fee: "tone-grey",
+  paused: "tone-stone", cancelled: "tone-grey",
 };
 
 /** Where a salon stands. "Due soon" = paid period ends within 7 days. */

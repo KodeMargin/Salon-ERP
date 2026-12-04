@@ -13,7 +13,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 export type FormState = { error?: string; sent?: boolean; ok?: string } | undefined;
 type State = FormState;
 
-/** A server-action form with pending, error, "ok" and "sent" states. */
+/**
+ * A server-action form with pending, error, "ok" and "sent" states.
+ * Sized by where it sits, not the screen: once the form is 42rem wide (a page panel, not a dialog or card),
+ * Field and SelectField go two to a row (they carry data-field); everything else keeps the full row.
+ */
 export function ActionForm({
   action,
   submit,
@@ -33,6 +37,7 @@ export function ActionForm({
   useEffect(() => { if (state?.ok && done) done(); }, [state, done]);
   if (state?.sent && sentMessage) return <p role="status" className="text-sm">{sentMessage}</p>;
   return (
+    <div className="@container">
     <form
       action={formAction} // before hydration React queues the submit (no GET fallback that leaks fields into the URL)
       onSubmit={(e) => {
@@ -41,19 +46,22 @@ export function ActionForm({
         const data = new FormData(e.currentTarget);
         startTransition(() => formAction(data));
       }}
-      className="grid gap-4"
+      className="grid gap-4 @2xl:grid-cols-2 *:col-span-full @2xl:*:data-field:col-span-1"
     >
       {children}
       {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       {state?.ok && !pending && <p role="status" className="text-sm text-muted-foreground wrap-anywhere">{/* long invite links */}{state.ok}</p>}
-      <Button type="submit" variant={variant} disabled={pending}>{pending ? "Please wait…" : submit}</Button>
+      <Button type="submit" variant={variant} disabled={pending} className="@2xl:min-w-40 @2xl:justify-self-start">
+        {pending ? "Please wait…" : submit}
+      </Button>
     </form>
+    </div>
   );
 }
 
 export function Field({ label, ...props }: { label: string } & React.ComponentProps<"input"> & { name: string }) {
   return (
-    <div className="grid gap-2">
+    <div data-field className="grid gap-2">
       <Label htmlFor={props.id ?? props.name}>{label}</Label>
       <Input id={props.name} {...props} />
     </div>
@@ -82,13 +90,14 @@ export function SelectField({ label, name, options, defaultValue, hideLabel, cla
   const trigger = "h-9 w-full rounded-lg border-input bg-card px-3 text-sm";
 
   return (
-    <div className={cn("grid gap-2", className)}>
+    <div data-field className={cn("grid gap-2", className)}>
       <Label id={`${id}-label`} className={hideLabel ? "sr-only" : undefined}>{label}</Label>
       {options.length > 15 ? (
         <Combobox
           name={name}
           items={options}
-          defaultValue={initial}
+          // A defaultValue that matches nothing (e.g. "") leaves it empty, showing the placeholder.
+          defaultValue={defaultValue === undefined ? initial : options.find((o) => o.value === defaultValue) ?? null}
           itemToStringLabel={(o: Option) => o.label}
           itemToStringValue={(o: Option) => o.value}
           isItemEqualToValue={(a: Option, b: Option) => a.value === b.value}
@@ -96,7 +105,7 @@ export function SelectField({ label, name, options, defaultValue, hideLabel, cla
           required={required}
           autoHighlight
         >
-          <ComboboxInput aria-labelledby={`${id}-label`} placeholder="Type to search…" className={cn(trigger, "px-0")} />
+          <ComboboxInput aria-labelledby={`${id}-label`} placeholder="Type to search…" onFocus={(e) => e.currentTarget.select()} className={cn(trigger, "px-0")} />
           <ComboboxContent className="rounded-xl p-1">
             <ComboboxEmpty>No matches.</ComboboxEmpty>
             <ComboboxList>

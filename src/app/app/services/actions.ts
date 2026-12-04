@@ -4,72 +4,130 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
-import { withUser } from "@/lib/db";
-import { checkbox, optional } from "@/lib/validation";
+import { withUser, type Db } from "@/lib/db";
+import { checkbox, firstIssue, optional } from "@/lib/validation";
+
+const isUuid = (id: string) => z.uuid().safeParse(id).success;
+// kept as a string so numeric(10,2) gets it exactly
+const money = z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter a price like 25 or 12.50.");
+const minutes = (what: string) => z.coerce.number().int(`${what} must be whole minutes.`).min(5, `${what} must be at least 5 minutes.`).max(720, `${what} can be at most 12 hours.`);
 
 const serviceSchema = z.object({
   id: z.union([z.literal(""), z.uuid()]).optional(),
   name: z.string().trim().min(1, "Enter the service name.").max(100),
   category: optional(50),
   description: optional(1000),
-  duration: z.coerce.number().int("Duration must be whole minutes.").min(5, "Duration must be at least 5 minutes.").max(720, "Duration can be at most 12 hours."),
-  // kept as a string so numeric(10,2) gets it exactly
-  price: z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter a price like 25 or 12.50."),
+  duration: minutes("Duration"),
+  price: money.optional(), // absent without prices:update (the field is disabled)
+  buffer: z.union([z.literal(""), z.coerce.number().int().min(0).max(240, "The buffer can be at most 240 minutes.")]).transform((v) => (v === "" ? null : v)),
   priceFrom: checkbox,
   isActive: checkbox,
+  isAddon: checkbox,
+  taxRateId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
 });
 
-export async function saveService(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
-  const input = serviceSchema.safeParse(Object.fromEntries(form));
-  if (!input.success) return { error: input.error.issues[0].message };
-  const s = input.data;
-  const values = [tenant.id, s.name, s.category, s.description, s.duration, s.price, s.priceFrom, s.isActive];
+/** The category with this name, created at the end of the list if it's new (1.13). */
+async function categoryId(c: Db, tenantId: string, name: string | null) {
+  if (!name) return null;
+  await c.query(
+    `insert into service_categories (tenant_id, name, sort_order)
+     select $1, $2, coalesce(max(sort_order) + 1, 0) from service_categories where tenant_id = $1 on conflict (tenant_id, name) do nothing`,
+    [tenantId, name]);
+  return (await c.query("select id from service_categories where tenant_id = $1 and name = $2", [tenantId, name])).rows[0].id as string;
+}
 
-  await withUser(user.id, (c) =>
-    s.id
-      ? c.query(
-          `update services set name = $2, category = $3, description = $4, duration_min = $5, price = $6, price_from = $7, is_active = $8
-            where tenant_id = $1 and id = $9`,
-          [...values, s.id],
-        )
-      : c.query(
-          `insert into services (tenant_id, name, category, description, duration_min, price, price_from, is_active, sort_order)
-           select $1, $2, $3, $4, $5, $6, $7, $8, coalesce(max(sort_order) + 1, 0) from services where tenant_id = $1`,
-          values,
-        ),
-  );
+/**
+ * Service, its category, add-ons (1.16), resources (1.18) and, with prices:update, its prices: base and per level (1.15).
+ * Without prices:update the price fields are disabled and not sent; the price_guard trigger refuses them anyway.
+ */
+export async function saveService(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, can } = await requirePermission("services:manage");
+  const input = serviceSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const s = input.data;
+  const pricing = can("prices:update");
+  const addons = form.getAll("addon").map(String).filter(isUuid);
+  const resources = form.getAll("resource").map(String).filter(isUuid);
+  const levelPrices: [string, string, number | null][] = [];
+  for (const [k, v] of form) {
+    if (!k.startsWith("lp_price_") || !pricing || !String(v).trim()) continue;
+    const level = k.slice(9), price = money.safeParse(v), dur = String(form.get(`lp_dur_${level}`) ?? "").trim();
+    if (!isUuid(level) || !price.success) return { error: "Enter level prices like 25 or 12.50." };
+    const d = dur ? minutes("A level's duration").safeParse(dur) : null;
+    if (d && !d.success) return { error: firstIssue(d.error) };
+    levelPrices.push([level, price.data, d ? d.data : null]);
+  }
+
+  await withUser(user.id, async (c) => {
+    const cat = await categoryId(c, tenant.id, s.category);
+    const values = [tenant.id, s.name, cat, s.description, s.duration, s.buffer, s.isActive, s.isAddon, s.taxRateId];
+    const id: string = s.id
+      ? (await c.query(
+          `update services set name = $2, category_id = $3, description = $4, duration_min = $5, buffer_min = $6, is_active = $7, is_addon = $8,
+                  tax_rate_id = $9 where tenant_id = $1 and id = $10 returning id`, [...values, s.id])).rows[0]?.id
+      : (await c.query(
+          `insert into services (tenant_id, name, category_id, description, duration_min, buffer_min, is_active, is_addon, tax_rate_id, sort_order)
+           select $1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(max(sort_order) + 1, 0) from services where tenant_id = $1 returning id`, values)).rows[0].id;
+    if (!id) return;
+    if (pricing) {
+      await c.query("update services set price = $3, price_from = $4 where tenant_id = $1 and id = $2", [tenant.id, id, s.price ?? "0", s.priceFrom]);
+      await c.query("delete from service_level_prices where tenant_id = $1 and service_id = $2", [tenant.id, id]);
+      await c.query(
+        `insert into service_level_prices (tenant_id, service_id, level_id, price, duration_min)
+         select $1, $2, * from unnest($3::uuid[], $4::numeric[], $5::int[])`,
+        [tenant.id, id, levelPrices.map((l) => l[0]), levelPrices.map((l) => l[1]), levelPrices.map((l) => l[2])]);
+    }
+    // An add-on has no add-ons of its own.
+    await c.query("delete from service_addons where tenant_id = $1 and service_id = $2", [tenant.id, id]);
+    if (!s.isAddon) await c.query(
+      `insert into service_addons (tenant_id, service_id, addon_id)
+       select $1, $2, v.id from services v where v.tenant_id = $1 and v.id = any($3) and v.is_addon and v.id <> $2`, [tenant.id, id, addons]);
+    await c.query("delete from service_resources where tenant_id = $1 and service_id = $2", [tenant.id, id]);
+    await c.query("insert into service_resources (tenant_id, service_id, resource_id) select $1, $2, unnest($3::uuid[])", [tenant.id, id, resources]);
+    await c.query("delete from service_categories k where tenant_id = $1 and not exists (select 1 from services v where v.category_id = k.id)", [tenant.id]);
+  });
   refresh();
   return { ok: s.id ? "Service saved." : "Service added." };
 }
 
-/** Swap a service with its neighbour in the same category, then renumber that category 0..n. */
+/** Swap with the neighbour in `ids` and renumber 0..n (handles default-0 ties). */
+async function reorder(c: Db, table: "services" | "service_categories" | "bundles", tenantId: string, ids: string[], id: string, dir: "up" | "down") {
+  const i = ids.indexOf(id), j = dir === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  await c.query(
+    `update ${table} s set sort_order = o.n - 1 from unnest($2::uuid[]) with ordinality o(id, n) where s.tenant_id = $1 and s.id = o.id`,
+    [tenantId, ids]);
+}
+
+/** Within its category. */
 export async function moveService(id: string, dir: "up" | "down") {
   const { user, tenant } = await requirePermission("services:manage");
-  if (!z.uuid().safeParse(id).success) return;
+  if (!isUuid(id)) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query(
       `select id from services
-        where tenant_id = $1 and category is not distinct from (select category from services where id = $2 and tenant_id = $1)
-        order by sort_order, name, id`,
-      [tenant.id, id],
-    );
-    const ids: string[] = rows.map((r) => r.id);
-    const i = ids.indexOf(id), j = dir === "up" ? i - 1 : i + 1;
-    if (i < 0 || j < 0 || j >= ids.length) return;
-    [ids[i], ids[j]] = [ids[j], ids[i]];
-    await c.query(
-      `update services s set sort_order = o.n - 1 from unnest($2::uuid[]) with ordinality o(id, n)
-        where s.tenant_id = $1 and s.id = o.id`,
-      [tenant.id, ids],
-    );
+        where tenant_id = $1 and category_id is not distinct from (select category_id from services where id = $2 and tenant_id = $1)
+        order by sort_order, name, id`, [tenant.id, id]);
+    await reorder(c, "services", tenant.id, rows.map((r) => r.id), id, dir);
+  });
+  refresh();
+}
+
+/** 1.13: category order, followed by the booking page. */
+export async function moveCategory(id: string, dir: "up" | "down") {
+  const { user, tenant } = await requirePermission("services:manage");
+  if (!isUuid(id)) return;
+  await withUser(user.id, async (c) => {
+    const { rows } = await c.query("select id from service_categories where tenant_id = $1 order by sort_order, name, id", [tenant.id]);
+    await reorder(c, "service_categories", tenant.id, rows.map((r) => r.id), id, dir);
   });
   refresh();
 }
 
 export async function deleteService(id: string): Promise<FormState> {
   const { user, tenant } = await requirePermission("services:manage");
-  if (!z.uuid().safeParse(id).success) return { error: "Unknown service." };
+  if (!isUuid(id)) return { error: "Unknown service." };
   try {
     await withUser(user.id, (c) => c.query("delete from services where id = $1 and tenant_id = $2", [id, tenant.id]));
   } catch (e) {
@@ -79,4 +137,77 @@ export async function deleteService(id: string): Promise<FormState> {
   }
   refresh();
   return { ok: "Service deleted." };
+}
+
+// ============ 1.17 packages ============
+
+const bundleSchema = z.object({
+  id: z.union([z.literal(""), z.uuid()]).optional(),
+  name: z.string().trim().min(1, "Enter the package name.").max(100),
+  description: optional(1000),
+  price: money.optional(),
+  isActive: checkbox,
+});
+
+export async function saveBundle(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, can } = await requirePermission("services:manage");
+  const input = bundleSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const b = input.data;
+  const services = [0, 1, 2, 3, 4, 5].map((i) => String(form.get(`svc_${i}`) ?? "")).filter(isUuid);
+  if (services.length < 2) return { error: "A package needs at least two services." };
+  await withUser(user.id, async (c) => {
+    const id: string = b.id
+      ? (await c.query("update bundles set name = $2, description = $3, is_active = $4 where tenant_id = $1 and id = $5 returning id",
+          [tenant.id, b.name, b.description, b.isActive, b.id])).rows[0]?.id
+      : (await c.query(
+          `insert into bundles (tenant_id, name, description, is_active, sort_order)
+           select $1, $2, $3, $4, coalesce(max(sort_order) + 1, 0) from bundles where tenant_id = $1 returning id`,
+          [tenant.id, b.name, b.description, b.isActive])).rows[0].id;
+    if (!id) return;
+    if (can("prices:update")) await c.query("update bundles set price = $3 where tenant_id = $1 and id = $2", [tenant.id, id, b.price ?? "0"]);
+    await c.query("delete from bundle_services where tenant_id = $1 and bundle_id = $2", [tenant.id, id]);
+    await c.query(
+      "insert into bundle_services (tenant_id, bundle_id, position, service_id) select $1, $2, n, id from unnest($3::uuid[]) with ordinality u(id, n)",
+      [tenant.id, id, services]);
+  });
+  refresh();
+  return { ok: b.id ? "Package saved." : "Package added." };
+}
+
+export async function deleteBundle(id: string): Promise<FormState> {
+  const { user, tenant } = await requirePermission("services:manage");
+  if (!isUuid(id)) return { error: "Unknown package." };
+  await withUser(user.id, (c) => c.query("delete from bundles where tenant_id = $1 and id = $2", [tenant.id, id]));
+  refresh();
+  return { ok: "Package deleted." };
+}
+
+// ============ 1.18 resources ============
+
+const resourceSchema = z.object({
+  id: z.union([z.literal(""), z.uuid()]).optional(),
+  name: z.string().trim().min(1, "Enter a name, e.g. Treatment room.").max(100),
+  kind: z.enum(["room", "equipment"]),
+  quantity: z.coerce.number().int().min(1, "At least 1.").max(50, "At most 50."),
+});
+
+export async function saveResource(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("services:manage");
+  const input = resourceSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const r = input.data;
+  await withUser(user.id, (c) => r.id
+    ? c.query("update resources set name = $3, kind = $4, quantity = $5 where tenant_id = $1 and id = $2", [tenant.id, r.id, r.name, r.kind, r.quantity])
+    : c.query("insert into resources (tenant_id, name, kind, quantity) values ($1, $2, $3, $4)", [tenant.id, r.name, r.kind, r.quantity]));
+  refresh();
+  return { ok: r.id ? "Saved." : "Resource added." };
+}
+
+export async function deleteResource(id: string): Promise<FormState> {
+  const { user, tenant } = await requirePermission("services:manage");
+  if (!isUuid(id)) return { error: "Unknown resource." };
+  await withUser(user.id, (c) => c.query("delete from resources where tenant_id = $1 and id = $2", [tenant.id, id]));
+  refresh();
+  return { ok: "Resource deleted." };
 }

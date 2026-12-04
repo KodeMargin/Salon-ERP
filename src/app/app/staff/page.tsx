@@ -5,34 +5,50 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
-import { addStaff, moveStaff } from "./actions";
+import { formatPeriod } from "@/lib/format";
+import { addLevel, addStaff, deleteLevel, moveStaff } from "./actions";
 
 export default async function StaffPage() {
   const { user, tenant, can } = await requirePermission("staff:view");
-  const staff = await withUser(user.id, async (c) => {
-    const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean }>(
-      `select s.id, s.name, s.email, s.is_active,
+  const { staff, levels, requests } = await withUser(user.id, async (c) => {
+    const levels = (await c.query("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id])).rows;
+    // 1.56: requests waiting for a decision, oldest first.
+    const requests = (await c.query(
+      `select o.staff_id, s.name, to_char(o.start_at at time zone $2, 'YYYY-MM-DD HH24:MI') s, to_char(o.end_at at time zone $2, 'YYYY-MM-DD HH24:MI') e
+         from staff_time_off o join staff s on s.tenant_id = o.tenant_id and s.id = o.staff_id
+        where o.tenant_id = $1 and o.status = 'pending' and o.end_at > now() order by o.created_at`, [tenant.id, tenant.timezone])).rows;
+    const { rows } = await c.query<{ id: string; name: string; email: string | null; is_active: boolean; services: number; has_login: boolean; level: string | null }>(
+      `select s.id, s.name, s.email, s.is_active, (select name from staff_levels l where l.id = s.level_id) level,
               (select count(*)::int from staff_services ss where ss.staff_id = s.id) services,
               exists (select 1 from tenant_members m where m.tenant_id = s.tenant_id and m.staff_id = s.id) has_login
          from staff s where s.tenant_id = $1 order by s.sort_order, s.name, s.id`,
       [tenant.id],
     );
-    return rows;
+    return { staff: rows, levels, requests };
   });
 
   return (
-    <Panel className="grid max-w-2xl gap-6">
+    <Panel className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
       <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
-      {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one below.</p>}
+      {requests.length > 0 && (
+        <section className="grid gap-1 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
+          <h2 className="font-medium">Time off waiting for approval</h2>
+          {requests.map((r, i) => (
+            <Link key={i} href={`/app/staff/${r.staff_id}?tab=time-off`} className="hover:underline">{r.name} · {formatPeriod(r.s, r.e)}</Link>
+          ))}
+        </section>
+      )}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one.</p>}
 
-      <ul className="grid gap-2">
+      <ul className={staff.length ? "grid gap-2 xl:grid-cols-2" : "hidden"}>
         {staff.map((s, i) => (
           <li key={s.id} className="flex items-center gap-2 rounded-lg border p-3">
             <Link href={`/app/staff/${s.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
               <span className="font-medium">{s.name}</span>
               <span className="text-sm text-muted-foreground">
-                {s.services} service{s.services === 1 ? "" : "s"}{s.has_login && " · has a login"}
+                {s.level && `${s.level} · `}{s.services} service{s.services === 1 ? "" : "s"}{s.has_login && " · has a login"}
               </span>
               {!s.is_active && <Badge variant="secondary">Inactive</Badge>}
             </Link>
@@ -46,6 +62,7 @@ export default async function StaffPage() {
         ))}
       </ul>
 
+      <div className="grid gap-6">
       <section className="grid gap-4 rounded-lg border p-4">
         <h2 className="font-heading text-xl">Add a staff member</h2>
         <ActionForm action={addStaff} submit="Add and set up">
@@ -53,6 +70,27 @@ export default async function StaffPage() {
           <Field label="Email (optional, needed to invite them to log in)" name="email" type="email" />
         </ActionForm>
       </section>
+      <section className="grid gap-3 rounded-lg border p-4">
+        <h2 className="font-heading text-xl">Levels</h2>
+        <p className="text-sm text-muted-foreground">Junior, senior, director… Give each service a price per level on the Services page, and each staff member a level.</p>
+        {levels.length > 0 && (
+          <ul className="grid gap-1">
+            {levels.map((l) => (
+              <li key={l.id} className="flex items-center gap-2 text-sm">
+                <span className="font-medium">{l.name}</span>
+                <form action={deleteLevel.bind(null, l.id)} className="ml-auto">
+                  <Button type="submit" variant="ghost" size="sm" aria-label={`Remove level ${l.name}`}>Remove</Button>
+                </form>
+              </li>
+            ))}
+          </ul>
+        )}
+        <ActionForm key={levels.length} action={addLevel} submit="Add level">
+          <Field label="Level" name="name" placeholder="Senior" required maxLength={50} />
+        </ActionForm>
+      </section>
+      </div>
+      </div>
       </fieldset>
     </Panel>
   );

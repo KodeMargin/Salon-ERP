@@ -9,7 +9,7 @@ import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { BookingPanel, STATUS_LABEL } from "./panel";
-import { StatusPill } from "./status";
+import { STATUSES, StatusPill } from "./status";
 
 const dateInput = "h-9 rounded-lg border border-input bg-card px-3";
 
@@ -22,14 +22,15 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
   const from = z.iso.date().safeParse(sp.from).data ?? today;
   const to = z.iso.date().safeParse(sp.to).data ?? addDays(from, 30);
   const staffId = z.uuid().safeParse(sp.staff).data ?? null;
-  const status = z.enum(["confirmed", "completed", "no_show", "cancelled"]).safeParse(sp.status).data ?? null;
+  const status = z.enum(STATUSES).safeParse(sp.status).data ?? null;
   const bookingId = z.uuid().safeParse(sp.booking).data;
 
   const { rows, staff } = await withUser(user.id, async (c) => {
     const [{ rows }, { rows: staff }] = await Promise.all([
       c.query(
-        `select b.id, b.start_at, b.status, b.price, b.source, c.name customer, v.name service, v.price_from, s.name staff
-           from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
+        `select b.id, b.start_at, b.status, b.price, a.source, c.name customer, v.name service, v.price_from, s.name staff
+           from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
+           join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
            join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
           where b.tenant_id = $1 and b.start_at >= $2::timestamp at time zone $4 and b.start_at < ($3::date + 1)::timestamp at time zone $4

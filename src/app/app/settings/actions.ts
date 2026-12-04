@@ -1,27 +1,29 @@
 "use server";
 
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
-import { firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
+import { Bucket, imageType, LOGO_KEY, LOGO_TYPES, s3 } from "@/lib/storage";
+import { checkbox, firstIssue, optional, optionalEmail, socialHandle, websiteUrl } from "@/lib/validation";
 
 const timezones = Intl.supportedValuesOf("timeZone");
 const currencies = Intl.supportedValuesOf("currency");
 
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Enter the salon name.").max(100),
-  logoUrl: httpsUrl("The logo must be an https:// link."),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a brand colour."),
   phone: z.string().trim().max(30),
   phoneCountry: z.string(),
   email: optionalEmail,
   address: optional(300),
-  instagram: optional(100)
-    .transform((s) => s && s.replace(/^(https?:\/\/)?(www\.)?instagram\.com\//i, "").replace(/^@/, "").replace(/\/$/, ""))
-    .refine((s) => !s || /^[A-Za-z0-9._]{1,30}$/.test(s), "Enter an Instagram handle, e.g. @yoursalon."),
+  instagram: socialHandle("instagram.com", /^[A-Za-z0-9._]{1,30}$/, "Enter an Instagram handle, e.g. @yoursalon."),
+  facebook: socialHandle("facebook.com", /^([A-Za-z0-9.-]{1,100}|profile\.php\?id=\d{1,20})$/, "Enter your Facebook page, e.g. facebook.com/yoursalon."),
+  tiktok: socialHandle("tiktok.com", /^[A-Za-z0-9._]{2,24}$/, "Enter a TikTok handle, e.g. @yoursalon."),
+  website: websiteUrl,
   about: optional(1000),
   timezone: z.string(),
   currency: z.string().refine((c) => currencies.includes(c), "Pick a currency."),
@@ -39,14 +41,52 @@ export async function saveProfile(_: FormState, form: FormData): Promise<FormSta
 
   await withUser(user.id, (c) =>
     c.query(
-      `update tenants set name = $2, logo_url = $3, brand_color = $4, phone = $5, email = $6, address = $7,
-              instagram = $8, about = $9, timezone = $10, currency = $11
+      `update tenants set name = $2, brand_color = $3, phone = $4, email = $5, address = $6,
+              instagram = $7, facebook = $8, tiktok = $9, website = $10, about = $11, timezone = $12, currency = $13
         where id = $1`,
-      [tenant.id, p.name, p.logoUrl, p.brandColor.toLowerCase(), phone, p.email, p.address, p.instagram, p.about, p.timezone, p.currency],
+      [tenant.id, p.name, p.brandColor.toLowerCase(), phone, p.email, p.address, p.instagram, p.facebook, p.tiktok, p.website, p.about, p.timezone, p.currency],
     ),
   );
   refresh();
   return { ok: "Profile saved." };
+}
+
+const MAX_LOGO = 512 * 1024; // under the 1 MB Server Action body limit, with room for the form's overhead
+
+/** Points the salon at `url` (or none) and deletes the logo it replaces, if that one was an upload. */
+async function setLogo(userId: string, tenantId: string, url: string | null) {
+  const old = await withUser(userId, async (c) => {
+    const { rows: [t] } = await c.query("select logo_url from tenants where id = $1", [tenantId]);
+    await c.query("update tenants set logo_url = $2 where id = $1", [tenantId, url]);
+    return t?.logo_url as string | null;
+  });
+  const oldKey = old?.startsWith("/api/logo?key=") ? decodeURIComponent(old.slice(14)) : null;
+  // ponytail: best effort; a failed delete leaves an orphan object, sweep logos/ if that ever matters
+  if (oldKey && LOGO_KEY.test(oldKey)) await s3.send(new DeleteObjectCommand({ Bucket, Key: oldKey })).catch(() => {});
+}
+
+/** Logo upload: PNG, JPEG or WebP up to 512 KB, checked by its bytes. Stored in object storage, served by /api/logo. */
+export async function saveLogo(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const file = form.get("logo");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose an image to upload." };
+  if (file.size > MAX_LOGO) return { error: "The logo can be at most 512 KB. Try a smaller or compressed image." };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const ext = imageType(bytes);
+  if (!ext) return { error: "Upload a PNG, JPEG or WebP image." };
+
+  const key = `logos/${tenant.id}/${crypto.randomUUID()}.${ext}`;
+  await s3.send(new PutObjectCommand({ Bucket, Key: key, Body: bytes, ContentType: LOGO_TYPES[ext] }));
+  await setLogo(user.id, tenant.id, `/api/logo?key=${encodeURIComponent(key)}`);
+  refresh();
+  return { ok: "Logo uploaded." };
+}
+
+export async function removeLogo(): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  await setLogo(user.id, tenant.id, null);
+  refresh();
+  return { ok: "Logo removed." };
 }
 
 const time = z.string().regex(/^\d{2}:\d{2}$/, "Enter opening hours as HH:MM.");
@@ -82,6 +122,11 @@ const rulesSchema = z.object({
   minNotice: z.coerce.number().int("Minimum notice must be whole minutes.").min(0).max(10080, "Minimum notice can be at most 7 days."),
   maxAdvance: z.coerce.number().int().min(1, "Allow booking at least 1 day ahead.").max(365, "Booking ahead is limited to 365 days."),
   buffer: z.coerce.number().int("Buffer must be whole minutes.").min(0).max(240, "Buffer can be at most 240 minutes."),
+  // 1.28 cancellation policy; blank = none
+  cancelWindow: z.union([z.literal(""), z.coerce.number().int("Enter whole hours.").min(0).max(336, "The window can be at most 14 days (336 hours).")])
+    .transform((v) => (v === "" ? null : v)),
+  lateCancelFee: z.union([z.literal(""), z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter fees like 10 or 12.50.")]).transform((v) => v || null),
+  noShowFee: z.union([z.literal(""), z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter fees like 10 or 12.50.")]).transform((v) => v || null),
 });
 
 export async function saveRules(_: FormState, form: FormData): Promise<FormState> {
@@ -91,8 +136,9 @@ export async function saveRules(_: FormState, form: FormData): Promise<FormState
   const r = input.data;
   await withUser(user.id, (c) =>
     c.query(
-      "update tenants set slot_interval_min = $2, min_notice_min = $3, max_advance_days = $4, buffer_min = $5 where id = $1",
-      [tenant.id, r.slotInterval, r.minNotice, r.maxAdvance, r.buffer],
+      `update tenants set slot_interval_min = $2, min_notice_min = $3, max_advance_days = $4, buffer_min = $5,
+              cancel_window_hours = $6, late_cancel_fee = $7, no_show_fee = $8 where id = $1`,
+      [tenant.id, r.slotInterval, r.minNotice, r.maxAdvance, r.buffer, r.cancelWindow, r.lateCancelFee, r.noShowFee],
     ),
   );
   refresh();
@@ -120,4 +166,70 @@ export async function deleteClosure(id: string) {
   if (!z.uuid().safeParse(id).success) return;
   await withUser(user.id, (c) => c.query("delete from closures where id = $1 and tenant_id = $2", [id, tenant.id]));
   refresh();
+}
+
+// ============ 1.08 tax (D4) and receipts ============
+
+export async function saveTaxMode(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const inclusive = form.get("pricesIncludeTax") === "yes";
+  await withUser(user.id, (c) => c.query("update tenants set prices_include_tax = $2 where id = $1", [tenant.id, inclusive]));
+  refresh();
+  return { ok: "Tax setting saved." };
+}
+
+const taxRateSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name, e.g. VAT.").max(50),
+  // kept as a string so numeric(5,2) gets it exactly
+  rate: z.string().trim().regex(/^\d{1,2}(\.\d{1,2})?$/, "Enter a rate from 0 to 99.99, e.g. 18 or 7.5."),
+});
+
+export async function addTaxRate(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const input = taxRateSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  await withUser(user.id, (c) =>
+    c.query("insert into tax_rates (tenant_id, name, rate) values ($1, $2, $3)", [tenant.id, input.data.name, input.data.rate]),
+  );
+  refresh();
+  return { ok: "Tax rate added." };
+}
+
+/** Services on this rate go back to no tax (on delete set null). */
+export async function deleteTaxRate(id: string) {
+  const { user, tenant } = await requirePermission("settings:update");
+  if (!z.uuid().safeParse(id).success) return;
+  await withUser(user.id, (c) => c.query("delete from tax_rates where id = $1 and tenant_id = $2", [id, tenant.id]));
+  refresh();
+}
+
+const receiptSchema = z.object({
+  header: optional(500),
+  footer: optional(500),
+  showLogo: checkbox,
+  taxId: optional(50),
+});
+
+export async function saveReceipt(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const input = receiptSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const r = input.data;
+  await withUser(user.id, (c) =>
+    c.query("update tenants set receipt_header = $2, receipt_footer = $3, receipt_show_logo = $4, tax_id = $5 where id = $1",
+      [tenant.id, r.header, r.footer, r.showLogo, r.taxId]),
+  );
+  refresh();
+  return { ok: "Receipt saved." };
+}
+
+/** 1.44: discounts above this percent of the bill need sales:discount-over-limit. Blank = no limit. */
+export async function saveDiscountLimit(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const limit = z.union([z.literal(""), z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).refine((v) => Number(v) <= 100)])
+    .safeParse(String(form.get("limit") ?? "").trim());
+  if (!limit.success) return { error: "Enter a percentage from 0 to 100, or leave it blank for no limit." };
+  await withUser(user.id, (c) => c.query("update tenants set discount_limit_pct = $2 where id = $1", [tenant.id, limit.data || null]));
+  refresh();
+  return { ok: "Discount limit saved." };
 }
