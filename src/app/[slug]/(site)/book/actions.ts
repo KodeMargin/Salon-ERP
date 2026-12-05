@@ -52,6 +52,11 @@ export async function book(slug: string, base: string, picked: z.input<typeof ch
       const plans = a ? plansAt(a.input, start) : [];
       if (!a || !plans.length) throw TAKEN;
       const customerId = await findOrCreateCustomer(db, t.id, { name: d.name, email: d.email, phone }, false);
+      // 1.41: opt-ins ticked on the form, recorded once (an earlier opt-in keeps its date). Unticked withdraws nothing.
+      const consent = ["email", "sms", "whatsapp"].filter((ch) => form.getAll("consent").includes(ch));
+      if (consent.length) await db.query(
+        `insert into customer_consents (tenant_id, customer_id, channel, source, given_by)
+         select $1, $2, unnest($3::text[]), 'online_booking', null on conflict do nothing`, [t.id, customerId, consent]);
       const b = await insertAppointment(db, { tenantId: t.id, customerId, source: "online", note: d.note, tokenHash: token.hash }, visit.lines, plans, a.priceOf);
       if (!b) throw TAKEN; // rolls back the new customer too
       return b;

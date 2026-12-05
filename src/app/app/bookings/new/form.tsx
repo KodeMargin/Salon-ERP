@@ -31,7 +31,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       c.query("select id, name, price from bundles where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select phone from tenants where id = $1", [tenant.id]),
-      c.query("select id, name, email, phone, alerts from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
+      c.query("select id, name, email, phone, alerts, allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
     ]);
     return { services, bundles, staff, customer, country: t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : "" };
   });
@@ -43,7 +43,8 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
   const nowRounded = `${now.slice(0, 3)}${String(Math.floor(Number(now.slice(3)) / 5) * 5).padStart(2, "0")}`;
   const date = z.iso.date().safeParse(one(sp.date)).data ?? localDate(new Date(), tenant.timezone);
   const time = /^\d{2}:\d{2}$/.test(one(sp.time) ?? "") ? one(sp.time) : walkIn ? nowRounded : undefined;
-  const staffId = staff.some((s) => s.id === one(sp.staff)) ? one(sp.staff) : "any";
+  // 1.37: the customer's preferred stylist, unless the calendar click picked a column.
+  const staffId = [one(sp.staff), customer?.preferred_staff_id].find((id) => staff.some((s) => s.id === id)) ?? "any";
 
   const items = [
     ...services.map((s) => ({ value: s.id, label: `${s.is_addon ? "Add-on: " : ""}${s.name} (${formatDuration(s.duration_min)})${s.is_active ? "" : " · hidden"}` })),
@@ -57,7 +58,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
 
   return (
     <ActionForm action={createManualBooking} submit="Add booking">
-      {customer && <Alerts alerts={customer.alerts} />}
+      {customer && <Alerts alerts={customer.alerts} allergies={customer.allergies} />}
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
           <SelectField label={i ? `Then (optional)` : "Service"} name={`item_${i}`} options={i ? [{ value: "", label: "—" }, ...items] : items} />

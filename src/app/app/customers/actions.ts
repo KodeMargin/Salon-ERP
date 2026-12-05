@@ -1,12 +1,14 @@
 "use server";
 
+import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { getTenantContext, requirePermission } from "@/lib/auth/server";
 import { pool, withUser } from "@/lib/db";
-import { optional } from "@/lib/validation";
+import { Bucket, s3 } from "@/lib/storage";
+import { firstIssue, optional } from "@/lib/validation";
 import { ALERTS } from "../bookings/status";
 
 const unknown = { error: "Unknown customer." };
@@ -34,26 +36,156 @@ export async function saveAlerts(id: string, _: FormState, form: FormData): Prom
 }
 
 /**
+ * Deletes a customer photo from storage. Not exported: every export of a "use server" file is callable from the browser.
+ * ponytail: best effort; a failed delete leaves an orphan object under customers/.
+ */
+async function deletePhoto(key: string | null | undefined) {
+  if (key) await s3.send(new DeleteObjectCommand({ Bucket, Key: key })).catch(() => {});
+}
+
+/**
  * FR-47 GDPR erasure. bookings.customer_id is not null, so the customer row stays as "Deleted customer" with every
- * personal field cleared, plus the free-text notes on their appointments, their manage links and their address in the
- * message log. Visit history stays as numbers.
+ * personal field cleared, plus the free-text notes on their appointments, their manage links, formulas, marketing consent,
+ * photo and their address in the message log. Visit history stays as numbers.
  */
 export async function anonymiseCustomer(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requirePermission("customers:delete");
   if (!z.uuid().safeParse(id).success) return unknown;
   if (form.get("confirm") !== "yes") return { error: "Tick the box to confirm. This can't be undone." };
   const old = await withUser(user.id, async (c) => {
-    const { rows: [old] } = await c.query("select email, phone from customers where tenant_id = $1 and id = $2", [tenant.id, id]);
+    const { rows: [old] } = await c.query("select email, phone, photo_key from customers where tenant_id = $1 and id = $2", [tenant.id, id]);
     await c.query(
-      `update customers set name = 'Deleted customer', email = null, phone = null, notes = null, alerts = '{}', anonymised_at = now()
+      `update customers set name = 'Deleted customer', email = null, phone = null, notes = null, alerts = '{}', tags = '{}',
+              birthday = null, gender = null, source = null, photo_key = null, preferred_staff_id = null, drink = null,
+              sensitivities = null, allergies = null, anonymised_at = now()
         where tenant_id = $1 and id = $2`, [tenant.id, id]);
     await c.query(
       "update appointments set customer_note = null, internal_note = null, manage_token_hash = null where tenant_id = $1 and customer_id = $2",
       [tenant.id, id]);
+    await c.query("delete from client_formulas where tenant_id = $1 and customer_id = $2", [tenant.id, id]);
+    await c.query("delete from customer_consents where tenant_id = $1 and customer_id = $2", [tenant.id, id]);
     return old;
   });
   // messages isn't granted to app_user (006_schema_decisions.sql), so this runs as the owner role, scoped to the salon.
   if (old) await pool.query("update messages set recipient = 'erased' where tenant_id = $1 and recipient = any($2)",
     [tenant.id, [old.email, old.phone].filter(Boolean)]);
+  await deletePhoto(old?.photo_key);
   redirect("/app/customers");
+}
+
+const date = z.union([z.literal(""), z.iso.date("Enter the birthday as a date.")]).transform((v) => v || null);
+const profileSchema = z.object({
+  birthday: date,
+  gender: optional(30),
+  source: optional(60),
+  tags: z.string().max(700).transform((v) => [...new Set(v.split(",").map((t) => t.trim()).filter(Boolean))])
+    .refine((t) => t.length <= 20 && t.every((x) => x.length <= 30), "At most 20 tags of up to 30 characters each."),
+  preferredStaff: z.union([z.literal(""), z.uuid()]).transform((v) => v || null),
+  drink: optional(100),
+  sensitivities: optional(500),
+  allergies: optional(300),
+});
+
+/**
+ * 1.35, 1.37: profile fields and preferences. Allergies feed the "Allergy" alert (1.27): set it when there are any, clear it
+ * when they're removed.
+ */
+export async function saveProfile(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("customers:update");
+  if (!z.uuid().safeParse(id).success) return unknown;
+  const input = profileSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const p = input.data;
+  await withUser(user.id, (c) => c.query(
+    `update customers set birthday = $3, gender = $4, source = $5, tags = $6, preferred_staff_id = $7, drink = $8,
+            sensitivities = $9, allergies = $10,
+            alerts = case when $10::text is null then array_remove(alerts, 'Allergy')
+                          when 'Allergy' = any(alerts) or cardinality(alerts) >= 10 then alerts
+                          else 'Allergy'::text || alerts end
+      where tenant_id = $1 and id = $2`,
+    [tenant.id, id, p.birthday, p.gender, p.source, p.tags, p.preferredStaff, p.drink, p.sensitivities, p.allergies]));
+  refresh();
+  return { ok: "Profile saved." };
+}
+
+const CHANNELS = ["email", "sms", "whatsapp"];
+
+/** 1.41: marketing opt-ins per channel. A new tick is recorded as given at the desk now; an untick withdraws it. */
+export async function saveConsents(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("customers:update");
+  if (!z.uuid().safeParse(id).success) return unknown;
+  const on = CHANNELS.filter((c) => form.getAll("channel").includes(c));
+  await withUser(user.id, async (c) => {
+    await c.query("delete from customer_consents where tenant_id = $1 and customer_id = $2 and not (channel = any($3))", [tenant.id, id, on]);
+    await c.query(
+      `insert into customer_consents (tenant_id, customer_id, channel, source) select $1, $2, unnest($3::text[]), 'desk'
+       on conflict do nothing`, [tenant.id, id, on]);
+  });
+  refresh();
+  return { ok: "Marketing consent saved." };
+}
+
+const formulaSchema = z.object({
+  product: z.string().trim().min(1, "Enter the colour or product.").max(200),
+  ratio: optional(50),
+  developer: optional(50),
+  processing: z.union([z.literal(""), z.coerce.number().int("Enter whole minutes.").min(0).max(600, "At most 600 minutes.")])
+    .transform((v) => (v === "" ? null : v)),
+  notes: optional(1000),
+  staffId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
+  appointmentId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
+});
+
+/**
+ * 1.38: a formula record. With customers:update, for any staff member; otherwise (RLS) only under your own staff profile,
+ * for a customer you can see. staffId and appointmentId come from the form (profile) or are fixed by the booking drawer.
+ */
+export async function addFormula(customerId: string, fixed: { staffId?: string; appointmentId?: string } | null, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, can, staffId } = await getTenantContext();
+  if (!z.uuid().safeParse(customerId).success) return unknown;
+  const input = formulaSchema.safeParse({ ...Object.fromEntries(form), ...fixed });
+  if (!input.success) return { error: firstIssue(input.error) };
+  const f = input.data;
+  const staff = can("customers:update") ? f.staffId : staffId;
+  if (!staff && !can("customers:update")) return { error: "Only staff with a staff profile, or who can edit customers, can record formulas." };
+  try {
+    await withUser(user.id, (c) => c.query(
+      `insert into client_formulas (tenant_id, customer_id, appointment_id, staff_id, product, ratio, developer, processing_min, notes)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [tenant.id, customerId, f.appointmentId, staff, f.product, f.ratio, f.developer, f.processing, f.notes]));
+  } catch (e) {
+    if ((e as { code?: string }).code === "42501") return { error: "You can't record a formula for this customer." };
+    throw e;
+  }
+  refresh();
+  return { ok: "Formula saved." };
+}
+
+export async function deleteFormula(id: string) {
+  const { user, tenant } = await requirePermission("customers:update");
+  if (!z.uuid().safeParse(id).success) return;
+  await withUser(user.id, (c) => c.query("delete from client_formulas where tenant_id = $1 and id = $2", [tenant.id, id]));
+  refresh();
+}
+
+/**
+ * 1.40: merges two profiles of the same person. `other` is a suggested duplicate's id or a pasted profile link;
+ * `keep` says which survives. Everything moves in one transaction (merge_customers, 012), and the merge is in the audit log.
+ */
+export async function mergeCustomers(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("customers:delete");
+  const other = String(form.get("other") || form.get("link") || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
+  if (!z.uuid().safeParse(id).success || !other) return { error: "Pick the duplicate, or paste the link to its profile." };
+  if (other === id) return { error: "That's this profile. Pick the other one." };
+  if (form.get("confirm") !== "yes") return { error: "Tick the box to confirm. A merge can't be undone." };
+  const [keep, dup] = form.get("keep") === "other" ? [other, id] : [id, other];
+  try {
+    const orphan = await withUser(user.id, async (c) =>
+      (await c.query("select merge_customers($1, $2, $3) photo", [tenant.id, keep, dup])).rows[0].photo as string | null);
+    await deletePhoto(orphan);
+  } catch (e) {
+    if ((e as { code?: string }).code === "22023") return { error: "One of the profiles doesn't exist or was already deleted." };
+    throw e;
+  }
+  redirect(`/app/customers/${keep}`);
 }

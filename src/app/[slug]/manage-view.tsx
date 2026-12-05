@@ -9,7 +9,7 @@ import { bookingDetails, loadAvailability, pinnedLines, tokenMatches } from "@/l
 import { formatPhone } from "@/lib/country";
 import { pool } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
-import { cancelBooking, rescheduleBooking } from "./(site)/booking/[id]/actions";
+import { cancelBooking, confirmBooking, rescheduleBooking } from "./(site)/booking/[id]/actions";
 import { changeCutoffMin, getPublicTenant, policyText } from "./data";
 import { DatePicker, SlotList } from "./parts";
 
@@ -62,6 +62,13 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
           <a href={`${base}/booking/${id}/ics?t=${encodeURIComponent(token)}`} className={buttonVariants({ variant: "outline", className: "justify-self-start" })}>Add to calendar</a>
         )}
       </section>
+
+      {b.status === "booked" && +b.start_at > new Date().getTime() && (
+        <section className="grid gap-2 rounded-lg border border-primary/40 p-4">
+          <p className="text-sm">Please let {t.name} know you&apos;re coming.</p>
+          <ActionForm action={confirmBooking.bind(null, slug, base, id, token)} submit="Confirm I'm coming"><></></ActionForm>
+        </section>
+      )}
 
       {b.status === "cancelled" && <Link href={base} className={buttonVariants({ className: "justify-self-start" })}>Book again</Link>}
 

@@ -202,6 +202,15 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
               <Label htmlFor="note">Note for the salon (optional)</Label>
               <Textarea id="note" name="note" rows={2} maxLength={500} />
             </div>
+            {/* 1.41: optional marketing opt-in per channel; the booking itself never depends on it. */}
+            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
+              <legend className="mb-1">Send me news and offers from {t.name} by (optional):</legend>
+              {[["email", "Email"], ["sms", "SMS"], ["whatsapp", "WhatsApp"]].map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2">
+                  <input type="checkbox" name="consent" value={v} className="size-4 accent-primary" /> {label}
+                </label>
+              ))}
+            </fieldset>
             {/* Honeypot: hidden from people, bots fill it in. */}
             <div aria-hidden className="absolute -left-[9999px]">
               <label>Website <input name="website" tabIndex={-1} autoComplete="off" defaultValue="" /></label>

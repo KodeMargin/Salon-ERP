@@ -347,6 +347,34 @@ try {
   assert.equal((await c.query("select 1 from products")).rowCount, 0);
   ok("refunded and voided products go back into stock; a stylist sees no products");
 
+  // §10 clients: formulas (1.38), marketing consent (1.41), duplicate merge (1.40).
+  await asOwner();
+  const person = (name) => one("insert into customers (tenant_id, name, email) values ($1, $2, $3) returning id", [A, name, `${name}@rls.test`]).then((r) => r.id);
+  const [fan, stranger, twin] = [await person("fan"), await person("stranger"), await person("twin")];
+  await c.query(booking, [A, fan, s1, svcA, "2031-01-01T10:00Z", null]);
+  await c.query(booking, [A, twin, s2, svcA, "2031-01-01T10:00Z", null]);
+  await as(staffUser);
+  const formula = "insert into client_formulas (tenant_id, customer_id, staff_id, product) values ($1, $2, $3, '7/0')";
+  await c.query(formula, [A, fan, s1]);
+  await fails("42501", formula, [A, fan, s2]);
+  await fails("42501", formula, [A, stranger, s1]);
+  assert.equal((await c.query("delete from client_formulas")).rowCount, 0);
+  ok("a stylist records formulas under their own name for customers booked with them, and can't delete them");
+  await asOwner();
+  await as(tillUser); // the Receptionist now (deskUser became a Stylist above)
+  await c.query("insert into customer_consents (tenant_id, customer_id, channel, source) values ($1, $2, 'email', 'desk')", [A, twin]);
+  await fails("42501", "select merge_customers($1, $2, $3)", [A, fan, twin]);
+  ok("the desk records marketing consent but can't merge customers");
+  await asOwner();
+  await as(ownerA);
+  await c.query("select merge_customers($1, $2, $3)", [A, fan, twin]);
+  assert.equal((await one("select count(*)::int n from bookings where tenant_id = $1 and customer_id = $2", [A, fan])).n, 2);
+  assert.ok((await one("select anonymised_at is not null gone, email from customers where id = $1", [twin])).gone);
+  assert.equal((await one("select customer_id from customer_consents where channel = 'email' and tenant_id = $1", [A])).customer_id, fan);
+  assert.equal((await one("select actor from audit_log where action = 'customer.merged' and entity_id = $1", [fan])).actor, ownerA);
+  await fails("22023", "select merge_customers($1, $2, $3)", [A, fan, twin]);
+  ok("merging moves visits and consent to the profile kept, erases the other, and is logged");
+
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");
   assert.equal((await c.query("select 1 from tenants")).rowCount, 0);

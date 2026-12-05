@@ -35,7 +35,8 @@ const NOT_FREE =
 
 /**
  * FR-41, 1.26. Cancelling or un-cancelling needs bookings:cancel. Any other status change needs bookings:update,
- * or my-bookings:update for a booking on your own staff profile. "Arrived" checks in the whole visit (every line you may change).
+ * or my-bookings:update for a booking on your own staff profile. "Arrived" checks in, and "Confirmed" (1.66) confirms, the whole
+ * visit (every line you may change).
  */
 export async function setStatus(id: string, status: string): Promise<FormState> {
   const { user, tenant, can, staffId } = await getTenantContext();
@@ -49,7 +50,7 @@ export async function setStatus(id: string, status: string): Promise<FormState> 
       `with old as (select status, appointment_id from bookings where tenant_id = $1 and id = $2)
        update bookings set status = $3, cancelled_at = case when $3 = 'cancelled' then now() end
         where tenant_id = $1
-          and (id = $2 or ($3 = 'arrived' and appointment_id = (select appointment_id from old) and status = any($7)))
+          and (id = $2 or ($3 in ('arrived','confirmed') and appointment_id = (select appointment_id from old) and status = any($7)))
           and case when $3 = 'cancelled' or status = 'cancelled' then $4 else $5 or staff_id = $6::uuid end
         returning id = $2 self, start_at > now() future, (select status from old) was`,
       [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null, UPCOMING],
@@ -132,7 +133,7 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
       a.input.lines[0] = { ...a.input.lines[0], durationMin: len, durations: {} };
       if (!plansAt(deskRules(a.input), start, 1).length && !w.override) return { error: NOT_FREE };
       await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: w.staffId, start, end: new Date(+start + len * 60_000) }]);
-      await c.query("update appointments set manage_token_hash = $3, reminder_sent_at = null where tenant_id = $1 and id = $2",
+      await c.query("update appointments set manage_token_hash = $3, reminded_hours = '{}' where tenant_id = $1 and id = $2",
         [tenant.id, b.appointment_id, token.hash]);
       let more = 0;
       if (w.scope === "following" && b.series_id) {
@@ -185,7 +186,7 @@ export async function dragBooking(id: string, date: string, time: string, length
       await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: staffId ?? b.staff_id, start, end: new Date(+start + lengthMin * 60_000) }]);
       const moved = +b.start_at !== +start || (staffId !== null && staffId !== b.staff_id);
       const tell = moved && UPCOMING.includes(b.status) && Boolean(b.email);
-      if (tell) await c.query("update appointments set manage_token_hash = $3, reminder_sent_at = null where tenant_id = $1 and id = $2",
+      if (tell) await c.query("update appointments set manage_token_hash = $3, reminded_hours = '{}' where tenant_id = $1 and id = $2",
         [tenant.id, b.appointment_id, token.hash]);
       return { tell };
     });

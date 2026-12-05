@@ -34,7 +34,7 @@ export type BookingDetails = {
 type Salon = { id: string; name: string; email: string | null };
 type Mail = { template: string; to: string | null; subject: string; html: string; ics?: string; from?: string };
 type Result = { status: "sent" | "failed" | "skipped"; providerId?: string; error?: string };
-/** SMS and WhatsApp join with §9. */
+/** Email only for now; SMS and WhatsApp come later (§9). */
 export type Channel = "email";
 
 /**
@@ -102,42 +102,65 @@ const button = (href: string, label: string) =>
 
 export const manageUrl = (b: BookingDetails, token: string) => `${appUrl()}/${b.tenant.slug}/booking/${b.id}?t=${token}`;
 
-// ---- customer ----
+// ---- customer (1.69: the salon may reword these; see message_templates) ----
 
-export const confirmation = (b: BookingDetails, token: string): Mail => ({
-  template: "confirmation",
-  to: b.customer_email,
-  subject: `Booking confirmed: ${b.service_name} at ${b.tenant.name}`,
-  html: layout(`You're booked, ${b.customer_name}`, `<p>See you at ${esc(b.tenant.name)}. Payment is taken at the salon.</p>`, b)
-    + button(manageUrl(b, token), "Cancel or reschedule"),
-  ics: ics(b, manageUrl(b, token)),
-});
+export type TemplateEvent = "confirmation" | "reminder" | "rescheduled" | "cancelled";
+export type Template = { subject: string; body: string };
 
-export const reminder = (b: BookingDetails, token: string): Mail => ({
-  template: "reminder",
-  to: b.customer_email,
-  subject: `Reminder: ${b.service_name} at ${b.tenant.name}`,
-  html: layout(`See you soon, ${b.customer_name}`, "<p>A reminder of your appointment. Links in earlier emails no longer work; use this one.</p>", b)
-    + button(manageUrl(b, token), "Cancel or reschedule"),
-});
+/** The default wording. A body's first paragraph is the email's heading; blank lines separate paragraphs. */
+export const TEMPLATES: Record<TemplateEvent, Template & { label: string }> = {
+  confirmation: {
+    label: "Booking confirmation",
+    subject: "Booking confirmed: {service} at {salon}",
+    body: "You're booked, {name}\n\nSee you at {salon}. Payment is taken at the salon.",
+  },
+  reminder: {
+    label: "Reminder",
+    subject: "Reminder: {service} at {salon}",
+    body: "See you soon, {name}\n\nA reminder of your appointment. Please confirm you're coming with the button below. Links in earlier emails no longer work; use this one.",
+  },
+  rescheduled: {
+    label: "Booking moved",
+    subject: "Booking moved: {service} at {salon}",
+    body: "Your booking has a new time\n\nLinks in earlier emails no longer work; use this one.",
+  },
+  cancelled: {
+    label: "Booking cancelled",
+    subject: "Booking cancelled: {service} at {salon}",
+    body: "Your booking is cancelled\n\nWant another time? Book again with the button below.",
+  },
+};
+export const PLACEHOLDERS = ["name", "service", "time", "stylist", "salon", "link"] as const;
 
-export const rescheduled = (b: BookingDetails, token: string): Mail => ({
-  template: "rescheduled",
-  to: b.customer_email,
-  subject: `Booking moved: ${b.service_name} at ${b.tenant.name}`,
-  html: layout("Your booking has a new time", "<p>Links in earlier emails no longer work; use this one.</p>", b)
-    + button(manageUrl(b, token), "Cancel or reschedule"),
-  ics: ics(b, manageUrl(b, token)),
-});
+/** Fills {placeholders}; unknown ones stay as typed. Plain text in, plain text out: escape the result for HTML. */
+export const fill = (text: string, v: Record<string, string>) => text.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? v[k] : m));
 
-export const cancelled = (b: BookingDetails): Mail => ({
-  template: "cancelled",
-  to: b.customer_email,
-  subject: `Booking cancelled: ${b.service_name} at ${b.tenant.name}`,
-  html: layout("Your booking is cancelled", `<p>Want another time? <a href="${esc(`${appUrl()}/${b.tenant.slug}`)}">Book again</a>.</p>`, b),
-});
+function customerMail(event: TemplateEvent, b: BookingDetails, link: string, cta: string, tpl?: Template | null, ics?: string): Mail {
+  const t = tpl ?? TEMPLATES[event];
+  const v = { name: b.customer_name, service: b.service_name, time: when(b), stylist: b.staff_name, salon: b.tenant.name, link };
+  const [title, ...rest] = fill(t.body, v).trim().split(/\n\s*\n/);
+  return {
+    template: event,
+    to: b.customer_email,
+    subject: fill(t.subject, v).replace(/\s+/g, " ").trim(),
+    html: layout(title, rest.map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`).join(""), b) + button(link, cta),
+    ics,
+  };
+}
 
-// ---- salon owner (the salon's email address) ----
+export const confirmation = (b: BookingDetails, token: string, tpl?: Template | null) =>
+  customerMail("confirmation", b, manageUrl(b, token), "Cancel or reschedule", tpl, ics(b, manageUrl(b, token)));
+
+export const reminder = (b: BookingDetails, token: string, tpl?: Template | null) =>
+  customerMail("reminder", b, manageUrl(b, token), b.status === "booked" ? "Confirm, cancel or reschedule" : "Cancel or reschedule", tpl);
+
+export const rescheduled = (b: BookingDetails, token: string, tpl?: Template | null) =>
+  customerMail("rescheduled", b, manageUrl(b, token), "Cancel or reschedule", tpl, ics(b, manageUrl(b, token)));
+
+export const cancelled = (b: BookingDetails, tpl?: Template | null) =>
+  customerMail("cancelled", b, `${appUrl()}/${b.tenant.slug}`, "Book again", tpl);
+
+// ---- salon owner (the salon's email address) and the stylists on the visit (1.68) ----
 
 const ownerLines = (b: BookingDetails) =>
   `<p>${esc(b.customer_name)}${b.customer_phone ? ` · ${esc(b.customer_phone)}` : ""}${b.customer_email ? ` · ${esc(b.customer_email)}` : ""}</p>`

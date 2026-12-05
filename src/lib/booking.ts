@@ -296,18 +296,37 @@ export function tokenMatches(token: string | undefined, hash: string | null) {
 
 export type Event = "created" | "created_manual" | "cancelled_by_customer" | "cancelled_by_salon" | "rescheduled_by_customer" | "rescheduled_by_salon";
 
-/** Emails for a booking event. Call inside after() with `pool`: the booking is committed, a failed email only gets logged. */
+/** 1.69: the salon's own email wording, by event; a missing event uses the default in email.ts. */
+export async function loadTemplates(db: Db, tenantId: string) {
+  const { rows } = await db.query<mail.Template & { event: mail.TemplateEvent }>(
+    "select event, subject, body from message_templates where tenant_id = $1 and channel = 'email'", [tenantId]);
+  return Object.fromEntries(rows.map((r) => [r.event, r])) as Partial<Record<mail.TemplateEvent, mail.Template>>;
+}
+
+/**
+ * Emails for a booking event. Call inside after() with `pool`: the booking is committed, a failed email only gets logged.
+ * What the customer did also goes to the salon's address and (1.68) to each stylist on the visit with an email.
+ */
 export async function notify(db: Db, tenantId: string, bookingId: string, event: Event, token?: string) {
   const b = await bookingDetails(db, tenantId, bookingId);
   if (!b) return;
   const salon = b.tenant;
+  const tpl = await loadTemplates(db, tenantId);
+  const alert = { created: "New booking", cancelled_by_customer: "Booking cancelled", rescheduled_by_customer: "Booking moved" } as const;
   const out: Parameters<typeof mail.send>[3][] = {
-    created: [mail.confirmation(b, token!), mail.ownerAlert(b, "New booking")],
-    created_manual: [mail.confirmation(b, token!)],
-    cancelled_by_customer: [mail.cancelled(b), mail.ownerAlert(b, "Booking cancelled")],
-    cancelled_by_salon: [mail.cancelled(b)],
-    rescheduled_by_customer: [mail.rescheduled(b, token!), mail.ownerAlert(b, "Booking moved")],
-    rescheduled_by_salon: [mail.rescheduled(b, token!)],
+    created: [mail.confirmation(b, token!, tpl.confirmation)],
+    created_manual: [mail.confirmation(b, token!, tpl.confirmation)],
+    cancelled_by_customer: [mail.cancelled(b, tpl.cancelled)],
+    cancelled_by_salon: [mail.cancelled(b, tpl.cancelled)],
+    rescheduled_by_customer: [mail.rescheduled(b, token!, tpl.rescheduled)],
+    rescheduled_by_salon: [mail.rescheduled(b, token!, tpl.rescheduled)],
   }[event];
+  if (event in alert) {
+    const owner = mail.ownerAlert(b, alert[event as keyof typeof alert]);
+    const { rows } = await db.query<{ email: string }>(
+      `select distinct lower(s.email) email from bookings x join staff s on s.tenant_id = x.tenant_id and s.id = x.staff_id
+        where x.tenant_id = $1 and x.appointment_id = $2 and s.email is not null`, [tenantId, b.appointment_id]);
+    out.push(owner, ...rows.filter((r) => r.email !== salon.email?.toLowerCase()).map((r) => ({ ...owner, template: "staff_alert", to: r.email })));
+  }
   await Promise.all(out.map((m) => mail.send(db, "email", salon, m)));
 }

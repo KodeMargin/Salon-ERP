@@ -35,6 +35,15 @@ export async function cancelBooking(slug: string, base: string, id: string, toke
   redirect(`${base}/booking/${id}?t=${token}`);
 }
 
+/** 1.66: the customer confirms they're coming (the reminder email links here). Booked → confirmed, for the whole visit. */
+export async function confirmBooking(slug: string, base: string, id: string, token: string): Promise<FormState> {
+  const x = await load(slug, base, id, token);
+  if (!x) return INVALID;
+  await pool.query("update bookings set status = 'confirmed' where tenant_id = $1 and appointment_id = $2 and status = 'booked'",
+    [x.t.id, x.b.appointment_id]);
+  redirect(`${base}/booking/${id}?t=${token}`);
+}
+
 /** FR-33: same services and staff, new time. The token rotates, so older links stop working. */
 export async function rescheduleBooking(slug: string, base: string, id: string, token: string, slot: string): Promise<FormState> {
   const x = await load(slug, base, id, token);
@@ -50,7 +59,7 @@ export async function rescheduleBooking(slug: string, base: string, id: string, 
       const [plan] = a ? plansAt(a.input, start, 1) : [];
       if (!plan) return false;
       await moveLines(db, t.id, b.lines, plan);
-      await db.query("update appointments set manage_token_hash = $3, reminder_sent_at = null where tenant_id = $1 and id = $2",
+      await db.query("update appointments set manage_token_hash = $3, reminded_hours = '{}' where tenant_id = $1 and id = $2",
         [t.id, b.appointment_id, next.hash]);
       return true;
     });
