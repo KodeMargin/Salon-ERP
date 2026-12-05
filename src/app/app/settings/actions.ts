@@ -7,6 +7,7 @@ import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
+import { TEMPLATES } from "@/lib/email";
 import { Bucket, imageType, LOGO_KEY, LOGO_TYPES, s3 } from "@/lib/storage";
 import { checkbox, firstIssue, optional, optionalEmail, socialHandle, websiteUrl } from "@/lib/validation";
 
@@ -233,3 +234,44 @@ export async function saveDiscountLimit(_: FormState, form: FormData): Promise<F
   refresh();
   return { ok: "Discount limit saved." };
 }
+
+// ============ 1.66 reminders and 1.69 message templates (§9) ============
+
+/** Up to 3 reminder times, in hours before the visit, e.g. "24, 2". Blank = no reminders. */
+export async function saveReminders(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const parts = String(form.get("hours") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  const hours = [...new Set(parts.map(Number))].sort((a, b) => b - a);
+  if (parts.length > 3 || hours.some((h) => !Number.isInteger(h) || h < 1 || h > 336)) {
+    return { error: "Enter up to 3 whole hours from 1 to 336, separated by commas, e.g. 24, 2." };
+  }
+  await withUser(user.id, (c) => c.query("update tenants set reminder_hours = $2 where id = $1", [tenant.id, hours]));
+  refresh();
+  return { ok: hours.length ? "Reminder times saved." : "Reminders turned off." };
+}
+
+const templateSchema = z.object({
+  subject: z.string().trim().min(1, "Enter a subject.").max(200, "The subject can be at most 200 characters."),
+  body: z.string().trim().min(1, "Enter the message.").max(2000, "The message can be at most 2000 characters."),
+});
+
+export async function saveTemplate(event: string, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  if (!(event in TEMPLATES)) return { error: "Unknown message." };
+  const input = templateSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  await withUser(user.id, (c) => c.query(
+    `insert into message_templates (tenant_id, event, channel, subject, body) values ($1, $2, 'email', $3, $4)
+     on conflict (tenant_id, event, channel) do update set subject = excluded.subject, body = excluded.body`,
+    [tenant.id, event, input.data.subject, input.data.body]));
+  refresh();
+  return { ok: "Message saved." };
+}
+
+export async function resetTemplate(event: string): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  await withUser(user.id, (c) => c.query("delete from message_templates where tenant_id = $1 and event = $2 and channel = 'email'", [tenant.id, event]));
+  refresh();
+  return { ok: "Back to the default wording." };
+}
+

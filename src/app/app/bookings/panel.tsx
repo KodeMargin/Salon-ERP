@@ -7,6 +7,7 @@ import type { TenantContext } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice, formatTime } from "@/lib/format";
+import { FORMULA_COLUMNS, FormulaForm, FormulaList, type Formula } from "../customers/formulas";
 import { cancelFollowing, moveBooking, saveNote, setStatus } from "./actions";
 
 import { Alerts, NEXT_STATUS, OPEN, StatusPill, UPCOMING } from "./status";
@@ -23,6 +24,10 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
                 extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
                 v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
+                c.allergies, c.drink, c.sensitivities, ps.name preferred_staff,
+                (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
+                   select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
+                    where f.tenant_id = b.tenant_id and f.customer_id = b.customer_id order by f.created_at desc limit 3) f) formulas,
                 (select x.id from sales x where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.status <> 'void') sale_id,
                 (select json_agg(json_build_object('id', x.id, 'start_at', x.start_at, 'service', xv.name, 'staff', xs.name, 'status', x.status) order by x.start_at)
                    from bookings x join services xv on xv.id = x.service_id join staff xs on xs.id = x.staff_id
@@ -31,6 +36,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
            join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
            join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
+           left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
           where b.tenant_id = $1 and b.id = $2`,
         [tenant.id, id, tenant.timezone],
       ),
@@ -51,7 +57,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
       </div>
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
         <>
-          <Alerts alerts={b.alerts} />
+          <Alerts alerts={b.alerts} allergies={b.allergies} />
           <section className="grid gap-1">
             <p className="flex items-center gap-2 text-lg font-medium">
               {can("customers:view") ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
@@ -69,6 +75,22 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
               {b.arrived_at && ` · arrived ${formatTime(b.arrived_at, tenant.timezone)}`}
             </p>
             {b.customer_note && <p className="rounded-lg bg-muted p-2">Customer note: {b.customer_note}</p>}
+            {(b.drink || b.sensitivities || b.preferred_staff) && (
+              <p className="text-muted-foreground">
+                {[b.preferred_staff && `Prefers ${b.preferred_staff}`, b.drink && `Drink: ${b.drink}`, b.sensitivities && `Sensitivities: ${b.sensitivities}`].filter(Boolean).join(" · ")}
+              </p>
+            )}
+          </section>
+          {/* 1.38: the latest formulas; the stylist on this line (or anyone who edits customers) records today's. */}
+          <section className="grid gap-2">
+            <h3 className="text-sm font-medium">Formulas</h3>
+            <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
+            {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
+              <details className="rounded-lg border p-3">
+                <summary className="cursor-pointer text-sm font-medium">Add a formula for this visit</summary>
+                <div className="pt-3"><FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} /></div>
+              </details>
+            )}
           </section>
           {b.others && (
             <section className="grid gap-1 text-sm">
@@ -92,6 +114,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
             {OPEN.includes(b.status) ? (
               <>
                 {canStatus && next && <ActionForm action={setStatus.bind(null, b.id, next.status)} submit={next.label}><></></ActionForm>}
+                {canStatus && b.status === "booked" && <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Confirmed" variant="outline"><></></ActionForm>}
                 {canStatus && UPCOMING.includes(b.status) && <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="No-show" variant="outline"><></></ActionForm>}
                 {can("bookings:cancel") && <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Cancel booking" variant="outline"><></></ActionForm>}
                 {can("bookings:cancel") && b.series_id && UPCOMING.includes(b.status) && (

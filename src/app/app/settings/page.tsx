@@ -1,5 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -8,9 +8,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
 import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
-import { appUrl } from "@/lib/email";
+import { appUrl, cancelled, confirmation, reminder, rescheduled, TEMPLATES, type BookingDetails, type Template, type TemplateEvent } from "@/lib/email";
 import { formatDate, tzOptions, WEEK } from "@/lib/format";
-import { addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, saveDiscountLimit, saveHours, saveLogo, saveProfile, saveReceipt, saveRules, saveTaxMode } from "./actions";
+import {
+  addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, resetTemplate, saveDiscountLimit, saveHours, saveLogo, saveProfile, saveReceipt,
+  saveReminders, saveRules, saveTaxMode, saveTemplate,
+} from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
@@ -19,8 +22,8 @@ const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), l
 export default async function SettingsPage() {
   const { user, tenant, can } = await requirePermission("settings:view");
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
-  const { t, hours, closures, rates } = await withUser(user.id, async (c) => {
-    const [t, hours, closures, rates] = await Promise.all([
+  const { t, hours, closures, rates, templates } = await withUser(user.id, async (c) => {
+    const [t, hours, closures, rates, templates] = await Promise.all([
       c.query("select * from tenants where id = $1", [tenant.id]),
       c.query(
         `select weekday, to_char(open_time, 'HH24:MI') open, to_char(close_time, 'HH24:MI') close
@@ -30,13 +33,14 @@ export default async function SettingsPage() {
       // date::text: pg would turn a date into a Date at server-local midnight.
       c.query("select id, date::text date, reason from closures where tenant_id = $1 order by date", [tenant.id]),
       c.query("select id, name, rate::float8 rate from tax_rates where tenant_id = $1 order by name", [tenant.id]),
+      c.query("select event, subject, body from message_templates where tenant_id = $1 and channel = 'email'", [tenant.id]),
     ]);
-    return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows };
+    return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows, templates: templates.rows };
   });
 
   return (
     <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, and your booking link." />
+      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -44,6 +48,8 @@ export default async function SettingsPage() {
           <TabsTrigger value="rules">Booking rules</TabsTrigger>
           <TabsTrigger value="closures">Closures</TabsTrigger>
           <TabsTrigger value="tax">Tax &amp; checkout</TabsTrigger>
+          <TabsTrigger value="emails">Emails</TabsTrigger>
+          <TabsTrigger value="texts">Text messages</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
         </TabsList>
 
@@ -221,6 +227,16 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
+        <TabsContent value="emails" className="grid gap-8 pt-4">
+          <fieldset disabled={readOnly} className="contents">
+            <Emails t={t} own={templates} />
+          </fieldset>
+        </TabsContent>
+
+        <TabsContent value="texts" className="grid gap-4 pt-4">
+          <TextMessages t={t} />
+        </TabsContent>
+
         <TabsContent value="online" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
           <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} />
         </TabsContent>
@@ -255,5 +271,89 @@ function OnlineBooking({ url, name }: { url: string; name: string }) {
         </ul>
       </section>
     </>
+  );
+}
+
+/** 1.66 reminder times and 1.69 the customer emails' wording, each with a preview of what's sent (sample booking). */
+function Emails({ t, own }: {
+  t: BookingDetails["tenant"] & { reminder_hours: number[] };
+  own: (Template & { event: TemplateEvent })[] }) {
+  const start = new Date(); // the sample visit: tomorrow
+  start.setUTCDate(start.getUTCDate() + 1);
+  const sample: BookingDetails = {
+    id: "00000000-0000-0000-0000-000000000000", start_at: start, end_at: new Date(+start + 36e5), status: "booked", price: "45",
+    customer_note: null, service_name: "Cut & blow-dry", price_from: false, staff_name: "Sam", customer_name: "Alex",
+    customer_email: null, customer_phone: null, tenant: t,
+  };
+  const build: Record<TemplateEvent, (tpl?: Template) => { subject: string; html: string }> = {
+    confirmation: (tpl) => confirmation(sample, "preview", tpl),
+    reminder: (tpl) => reminder(sample, "preview", tpl),
+    rescheduled: (tpl) => rescheduled(sample, "preview", tpl),
+    cancelled: (tpl) => cancelled(sample, tpl),
+  };
+  return (
+    <>
+      <ActionForm action={saveReminders} submit="Save reminder times">
+        <Field label="Reminder emails (hours before; up to 3, e.g. 24, 2; blank = none)" name="hours" defaultValue={t.reminder_hours.join(", ")} />
+        <p className="text-xs text-muted-foreground">
+          New bookings start as Booked. The reminder asks the customer to confirm, and their booking then shows as Confirmed.
+        </p>
+      </ActionForm>
+      <p className="text-sm text-muted-foreground">
+        Placeholders: {"{name} {service} {time} {stylist} {salon} {link}"}. The first paragraph is the heading; leave a blank line
+        between paragraphs. The booking details and a button with the link are added under your text.
+      </p>
+      {(Object.keys(TEMPLATES) as TemplateEvent[]).map((event) => {
+        const d = TEMPLATES[event], mine = own.find((x) => x.event === event), mail = build[event](mine);
+        return (
+          <section key={event} className="grid items-start gap-4 border-t pt-6 lg:grid-cols-2">
+            <div className="grid gap-2">
+              <h2 className="font-medium">{d.label}{mine && <span className="font-normal text-muted-foreground"> · your wording</span>}</h2>
+              <ActionForm key={`${mine?.subject}${mine?.body}`} action={saveTemplate.bind(null, event)} submit="Save">
+                <Field label="Subject" name="subject" defaultValue={mine?.subject ?? d.subject} required maxLength={200} />
+                <div className="grid gap-2">
+                  <Label htmlFor={`body-${event}`}>Message</Label>
+                  <Textarea id={`body-${event}`} name="body" rows={5} maxLength={2000} defaultValue={mine?.body ?? d.body} required />
+                </div>
+              </ActionForm>
+              {mine && <ActionForm action={resetTemplate.bind(null, event)} submit="Use the default wording" variant="outline"><></></ActionForm>}
+            </div>
+            <figure className="grid gap-1">
+              <figcaption className="text-sm text-muted-foreground">Preview · <span className="text-foreground">{mail.subject}</span></figcaption>
+              {/* sandbox="": no scripts, links or forms; everything in it is already escaped (email.ts) */}
+              <iframe title={`Preview: ${d.label}`} srcDoc={mail.html} sandbox="" className="h-96 w-full rounded-lg border bg-white" />
+            </figure>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+/** §9: SMS and WhatsApp, coming soon. View only: the fields show what salons will choose, and nothing can be saved yet. */
+function TextMessages({ t }: { t: { text_channels: string[]; messaging_account: string | null } }) {
+  const none = { value: "", label: "None" }, sms = { value: "sms", label: "SMS" }, wa = { value: "whatsapp", label: "WhatsApp" };
+  return (
+    <section className="grid max-w-3xl gap-4">
+      <h2 className="flex items-center gap-2 font-medium">Text messages (SMS and WhatsApp) <Tag tone="tone-sand">Coming soon</Tag></h2>
+      <p className="text-sm text-muted-foreground">
+        Booking confirmations and reminders by SMS and WhatsApp are on the way; email works today. Once they&apos;re live, you&apos;ll
+        choose here how they&apos;re sent: your first choice, a second channel if it isn&apos;t delivered, and whether we send them
+        for you or through your own provider account.
+      </p>
+      <div className="grid gap-4 opacity-60 sm:grid-cols-2">
+        <SelectField label="First choice" name="first" options={[none, wa, sms]} defaultValue={t.text_channels[0] ?? ""} disabled />
+        <SelectField label="If it isn't delivered, send by" name="fallback" options={[none, sms, wa]} defaultValue={t.text_channels[1] ?? ""} disabled />
+        <SelectField label="Sent through" name="account" defaultValue={t.messaging_account ?? ""} disabled options={[
+          { value: "", label: "Not decided yet" },
+          { value: "platform", label: "Aura messaging (we send them; a paid add-on to your plan)" },
+          { value: "own", label: "My own provider account" },
+        ]} />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Popular choices: Sri Lanka and South Africa, WhatsApp then SMS. USA, SMS (it shows in the iPhone Messages app;
+        businesses can&apos;t send iMessages).
+      </p>
+    </section>
   );
 }

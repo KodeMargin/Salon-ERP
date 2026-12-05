@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **47 done, 22 partial, 15 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff and §8 inventory are done; §6 POS is done except the gateway (1.50).
+Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **57 done, 16 partial, 11 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff, §8 inventory and §10 clients are done; §6 POS is done except the gateway (1.50); §9 is done for email, and SMS and WhatsApp wait for a later stage.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -28,7 +28,7 @@ The features that are already built don't fully work in production until these a
 Many features depend on these tables. Doing them first means live data only has to be migrated once. All of D1–D6 are in [006_schema_decisions.sql](../db/migrations/006_schema_decisions.sql).
 
 - [x] **D1 Appointments with several lines**: `appointments` holds the customer, source, both notes, manage token, reminder time and `series_id` (recurrence, 1.22). Each `bookings` row is one service line with `appointment_id`, backfilled one-to-one with the booking's own id. `bookings.customer_id` stays (RLS reads it); a foreign key keeps it equal to the appointment's customer. Manage links still use the booking id. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
-- [x] **D2 Statuses**: added `booked`, `arrived` and `in_service`. `no_overlap` and availability count every status except `cancelled` and `no_show`. Labels and colours are in `src/app/app/bookings/status.tsx`. New bookings are still created as `confirmed` until 1.66 uses `booked`. The `my-bookings:update` policy needed no change, because it doesn't check status. Unblocks 1.26 and 1.66.
+- [x] **D2 Statuses**: added `booked`, `arrived` and `in_service`. `no_overlap` and availability count every status except `cancelled` and `no_show`. Labels and colours are in `src/app/app/bookings/status.tsx`. New bookings start as `booked` (1.66). The `my-bookings:update` policy needed no change, because it doesn't check status. Unblocks 1.26 and 1.66.
 - [x] **D3 Sales ledger**: `sales`, `sale_lines`, `payments` (a negative amount is a refund) and `tips`. They aren't granted to `app_user` yet: POS (1.42) adds the grants and policies together with the `sales:*` permissions. Reports keep using `bookings.price` until sales are recorded. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
 - [x] **D4 Tax**: `tax_rates` (written with `settings:update`), `tenants.prices_include_tax` (default true, so adding a rate never raises a price) and `services.tax_rate_id`. Products get a rate in 1.60. Unblocks 1.45 and 1.76.
 - [x] **D5 Messaging log**: the `messages` table, and `send(db, channel, salon, mail)` in `src/lib/email.ts` logs every send. Only email for now; SMS and WhatsApp come with §9. Erasing a customer blanks their address in the log. Unblocks 1.12 and 1.65–1.69.
@@ -127,28 +127,30 @@ All in [011_staff_inventory.sql](../db/migrations/011_staff_inventory.sql). Page
 
 ## 9. Reminders and messaging (needs D5)
 
-- [ ] Choose SMS and WhatsApp providers by cost in your target countries. WhatsApp needs message templates approved by Meta. Delivery webhooks update `messages`.
-- [~] **1.65 Booking confirmation** (M): add SMS and WhatsApp, respecting the client's consent (1.41) and the salon's channel settings.
-- [~] **1.66 Automated reminders** (M, needs D2): offsets set per salon, e.g. 24 h and 2 h before. A confirm link changes the status from `booked` to `confirmed`. Reply buttons come with WhatsApp templates.
+Email only for now: SMS and WhatsApp are a later stage. The email parts are in [012_messaging_clients.sql](../db/migrations/012_messaging_clients.sql), `src/lib/email.ts` (templates) and `src/app/api/cron/reminders/route.ts`.
+
+- [~] **Text channels (decided, sending later)**: Settings → Text messages shows the choice as "Coming soon", view only (disabled fields, nothing saved yet). The columns are ready: `tenants.text_channels` is `[first choice, fallback]` (SMS and/or WhatsApp); the fallback goes out only when a delivery webhook reports the first wasn't delivered. `tenants.messaging_account` is `platform` (our paid service, billed through 1.06 plans and SMS credits) or `own` (the salon connects its own provider account). In the USA, SMS is the option: businesses can't send iMessages (Apple Messages for Business only works when the customer starts the chat), and an SMS shows in the iPhone Messages app. Still open:
+  - Pick providers per country (they may differ), with WhatsApp templates approved by Meta, and delivery webhooks that update `messages` and trigger the fallback.
+  - Enable the Settings form (a save action writing `text_channels` and `messaging_account`, `settings:update`).
+  - Provider keys in Settings for `own` accounts; usage limits and billing for `platform`.
+  - SMS wording in `message_templates` (channel `sms`).
+- [~] **1.65 Booking confirmation** (M): email is done. Add SMS and WhatsApp with the provider, following the salon's channel settings. Booking messages don't depend on marketing consent (1.41).
+- [x] **1.66 Automated reminders**: `tenants.reminder_hours` (up to 3, e.g. 24 and 2; Settings → Emails), one email per offset, tracked in `appointments.reminded_hours`, which a move clears. An offset is skipped when the visit was booked inside it. New bookings start as `booked`; the reminder links to the manage page, where "Confirm I'm coming" sets the whole visit to `confirmed`, and the desk can mark it Confirmed in the booking drawer. Reply buttons come with WhatsApp templates.
 - [x] **1.67 Change notices**: done for email; add the new channels when 1.65 lands.
-- [~] **1.68 Staff alerts** (S): also send to the assigned stylist (`staff.email`), not only the salon's email address, and to the notifications centre (1.83).
-- [ ] **1.69 Message templates** (M):
-  - A `message_templates` table (event, channel, subject, body), with placeholders `{name} {time} {stylist} {salon} {link}`.
-  - The defaults are the current wording in `email.ts`.
-  - A preview; placeholder values are HTML-escaped.
+- [x] **1.68 Staff alerts**: what the customer books, cancels or moves also goes to each stylist on the visit with a `staff.email`, besides the salon's address. Still to do with 1.83: the notifications centre.
+- [x] **1.69 Message templates**: `message_templates` (event, channel, subject, body), email only for now, for the confirmation, reminder, booking-moved and cancelled emails. Placeholders `{name} {service} {time} {stylist} {salon} {link}`. No row = the default wording (`TEMPLATES` in `email.ts`). Settings → Emails edits them, with a preview of each, and resets to the default. The salon's text is plain text: everything is HTML-escaped. Tested in `email.test.mjs`.
 
 ## 10. Clients
 
-- [~] **1.35 Client profiles** (S): add birthday, gender, source, tags and a photo (upload to a Neon bucket; `/api/files` already exists).
-- [~] **1.36 Visit and purchase history** (S): the profile lists the client's sales and what they owe. Still open: list the products they bought (§8 is done, so this is unblocked).
-- [~] **1.37 Notes and preferences** (S): preferred stylist, structured preferences (drinks, sensitivities) and an allergy flag that feeds 1.27.
-- [ ] **1.38 Formula records** (M): a `client_formulas` table (visit, staff, product, ratio, developer, processing time, notes). Shown on the profile and in the booking drawer.
-- [~] **1.39 Client search and filters** (S): filters by tag, last-visit range and spend range, plus sorting.
-- [ ] **1.40 Duplicate merge** (M): pick the profile to keep. In one transaction, move bookings, sales, formulas and notes to it, then anonymise the other profile and log the merge (1.05).
-- [ ] **1.41 Marketing consent** (S):
-  - An opt-in for each channel, stored with when and where it was given.
-  - A checkbox on the public booking form.
-  - Booking messages are sent with or without consent.
+All in [012_messaging_clients.sql](../db/migrations/012_messaging_clients.sql); RLS checks in `db/check-rls.mjs`.
+
+- [x] **1.35 Client profiles**: birthday, gender, source ("how they found you"), tags and a photo. The photo is in the uploads bucket under `customers/<salon>/`, uploaded (up to 4 MB) and served by `/api/customer-photo` to whoever may see the customer. Erasure and merges delete it.
+- [x] **1.36 Visit and purchase history**: the profile lists visits, sales, what they owe and the products they bought (refunded and voided ones left out).
+- [x] **1.37 Notes and preferences**: preferred stylist (the default in the new-booking form), drink, sensitivities and allergies. Allergies set the "Allergy" alert (1.27), which shows the allergy text. The booking drawer shows them too.
+- [x] **1.38 Formula records**: `client_formulas` (visit, staff, product, ratio, developer, processing time, notes). Shown on the profile and the latest three in the booking drawer. A stylist records one for their own visit from the drawer; `customers:update` records and deletes any.
+- [x] **1.39 Client search and filters**: by tag, last-visit range and spend range, sorted by name, last visit, spend, visits or newest.
+- [x] **1.40 Duplicate merge**: `merge_customers()` in one transaction (needs `customers:delete`): visits, sales, formulas and consent move to the profile kept, its blank fields are filled from the other, notes, alerts and tags are combined, the other profile is erased, and `customer.merged` goes to the audit log. The profile suggests likely duplicates (same name or email before the @), or takes a pasted profile link.
+- [x] **1.41 Marketing consent**: `customer_consents`, one row per channel opted in to, with when, where (online booking or desk) and who. Checkboxes on the public booking form and the profile; unticking withdraws. Booking messages are sent with or without consent. Included in the customer CSV.
 
 ## 11. Reports (money figures need §6)
 
@@ -208,6 +210,6 @@ Build these as one page: a filter bar (date range, staff) above report tabs, wit
 2. §1 schema decisions D1–D5 (migrations 006 onwards).
 3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
 4. ~~§6 POS~~ (done except 1.50 gateway), ~~1.57–1.58 commission and §8 inventory~~ (done).
-5. §9 messaging channels and templates; 1.33 deposits and the rest of 1.28.
-6. §11 reports, §10 clients.
+5. ~~§9 templates and reminders, §10 clients~~ (done; SMS and WhatsApp later); 1.33 deposits and the rest of 1.28.
+6. §11 reports.
 7. §12 and §13 platform and security. Move 1.03 2FA earlier if you sell to larger salons.

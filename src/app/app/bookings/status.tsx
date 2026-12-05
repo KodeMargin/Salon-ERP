@@ -27,13 +27,13 @@ export function StatusPill({ status, className }: { status: string; className?: 
 /** 1.27: the standard alerts; salons add their own as free text. */
 export const ALERTS = ["Allergy", "VIP", "Late payer"];
 
-/** 1.27: a client's alerts (allergy, VIP, late payer, custom), as a banner wherever they're booked. */
-export function Alerts({ alerts }: { alerts: string[] | null | undefined }) {
+/** 1.27: a client's alerts (allergy, VIP, late payer, custom), as a banner wherever they're booked. 1.37: what they're allergic to. */
+export function Alerts({ alerts, allergies }: { alerts: string[] | null | undefined; allergies?: string | null }) {
   if (!alerts?.length) return null;
   return (
     <p role="note" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-destructive/8 px-3 py-2 text-sm text-destructive">
       <span className="font-medium">Alerts</span>
-      {alerts.map((a) => <Tag key={a} tone="tone-red" className="text-sm text-foreground">{a}</Tag>)}
+      {alerts.map((a) => <Tag key={a} tone="tone-red" className="text-sm text-foreground">{a === "Allergy" && allergies ? `Allergy: ${allergies}` : a}</Tag>)}
     </p>
   );
 }
