@@ -17,7 +17,8 @@ async function Tabs() {
 
 export default function PosLayout({ children }: LayoutProps<"/app/pos">) {
   return (
-    <div className="grid gap-4">
+    // --fill-above: the tab bar (2rem) and the gap (1rem), only when the tabs show; Panel `fill` takes it off its height.
+    <div className="grid gap-4 has-[>[data-tabs]]:[--fill-above:3rem]">
       {/* The session read sits inside the boundary, per the Cache Components auth guide. */}
       <Suspense><Tabs /></Suspense>
       {children}

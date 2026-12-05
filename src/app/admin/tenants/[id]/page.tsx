@@ -75,7 +75,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Services", t.services], ["Staff", t.staff], ["Customers", t.customers], ["Bookings", t.bookings]].map(([k, v]) => (
-          <div key={k} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{v}</dd></div>
+          <div key={k} className="rounded-2xl bg-card p-5 shadow-panel"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{v}</dd></div>
         ))}
       </dl>
 

@@ -37,7 +37,7 @@ export function DatePicker({ t, selected, href, hidden }: {
         {hidden.map(([k, v], i) => <input key={i} type="hidden" name={k} value={v} />)}
         <label className="grid gap-1 text-sm">
           Another date
-          <input type="date" name="date" min={today} max={last} defaultValue={selected} required className="h-8 rounded-lg border border-input bg-background px-2" />
+          <input type="date" name="date" min={today} max={last} defaultValue={selected} required className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />
         </label>
         <button type="submit" className={buttonVariants({ variant: "outline" })}>Show times</button>
       </form>

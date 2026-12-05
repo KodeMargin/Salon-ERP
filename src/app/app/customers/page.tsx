@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SelectField } from "@/components/action-form";
-import { PageHeader, Panel, Tag } from "@/components/page-header";
+import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -17,7 +17,7 @@ const SORTS: Record<string, { label: string; sql: string }> = {
   visits: { label: "Visits, most", sql: "visits desc, c.name" },
   new: { label: "Newest customers", sql: "c.created_at desc" },
 };
-const field = "h-9 rounded-lg border border-input bg-transparent px-2 text-sm";
+const field = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2 text-sm";
 
 /** FR-45: list + search on name, email or phone. 1.39: filter by tag, last visit and spend; sort. */
 export default async function CustomersPage({ searchParams }: PageProps<"/app/customers">) {
@@ -59,7 +59,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
   });
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Customers">
         {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </PageHeader>
@@ -84,6 +85,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
           </div>
         </details>
       </form>
+      </StickyHead>
+      <Panel className="grid gap-4">
       {rows.length === 0 ? <p className="text-muted-foreground">{q || filtered ? "No customers match." : "No customers yet. They're added when someone books."}</p> : (
         <Table>
           <TableHeader>
@@ -111,6 +114,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
         </Table>
       )}
       {rows.length === 200 && <p className="text-sm text-muted-foreground">Showing the first 200. Search or filter to narrow it down.</p>}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

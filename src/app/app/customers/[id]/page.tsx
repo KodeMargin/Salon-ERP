@@ -103,7 +103,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
               {/* A plain form to a route handler: up to 4 MB, no client code. */}
               <form action={`/api/customer-photo?id=${c.id}`} method="post" encType="multipart/form-data" className="flex flex-wrap items-center gap-2">
                 <input type="file" name="photo" accept="image/png,image/jpeg,image/webp" required aria-label="Photo"
-                  className="max-w-56 text-muted-foreground file:mr-2 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm file:font-medium file:text-foreground" />
+                  className="max-w-56 text-muted-foreground file:mr-2 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-card file:shadow-[0_1px_2px_rgb(60_20_30/0.05)] file:px-3 file:text-sm file:font-medium file:text-foreground" />
                 <Button type="submit" variant="outline" size="sm">{c.photo_key ? "Replace" : "Upload"}</Button>
               </form>
               {c.photo_key && (
@@ -120,7 +120,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
 
       <dl className="grid grid-cols-3 gap-2 text-center">
         {[["Visits", completed.length], ["Total spent", formatPrice(spent, tenant.currency)], ["No-shows", noShows]].map(([k, v]) => (
-          <div key={k} className="rounded-lg border p-3"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="text-xl font-medium">{v}</dd></div>
+          <div key={k} className="rounded-xl bg-muted/50 p-3"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="text-xl font-medium">{v}</dd></div>
         ))}
       </dl>
 
@@ -133,7 +133,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       {c.tags.length > 0 && <p className="flex flex-wrap gap-1">{c.tags.map((t: string) => <Tag key={t} tone="tone-slate">{t}</Tag>)}</p>}
       {live && (
         <fieldset disabled={!canEdit} className="contents">
-        <details className="rounded-lg border p-3" open={!c.source && !c.tags.length && !c.birthday}>
+        <details className="rounded-xl bg-muted/50 p-3" open={!c.source && !c.tags.length && !c.birthday}>
           <summary className="cursor-pointer font-medium">Profile and preferences</summary>
           <div className="pt-3">
             <ActionForm action={saveProfile.bind(null, c.id)} submit="Save profile">
@@ -162,7 +162,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <label className="grid gap-2 text-sm font-medium">
             Other alerts, separated by commas
             <input name="custom" maxLength={400} defaultValue={c.alerts.filter((a: string) => !ALERTS.includes(a)).join(", ")}
-              placeholder="Nut allergy, needs a ramp" className="h-9 rounded-lg border border-input px-3 font-normal" />
+              placeholder="Nut allergy, needs a ramp" className="h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3 font-normal" />
           </label>
         </ActionForm>
         <ActionForm action={saveCustomerNotes.bind(null, c.id)} submit="Save notes">
@@ -190,7 +190,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </fieldset>
       )}
       {live && can("customers:delete") && (
-        <details className="rounded-lg border p-3">
+        <details className="rounded-xl bg-muted/50 p-3">
           <summary className="cursor-pointer font-medium">Merge a duplicate</summary>
           <div className="pt-3">
             <ActionForm action={mergeCustomers.bind(null, c.id)} submit="Merge profiles">
@@ -213,7 +213,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         </details>
       )}
       {live && can("customers:delete") && (
-        <section className="grid gap-2 rounded-lg border border-destructive/40 p-4">
+        <section className="grid gap-2 rounded-xl bg-destructive/5 p-4 ring-1 ring-destructive/15">
           <h2 className="font-heading text-xl">Delete personal data</h2>
           <ActionForm action={anonymiseCustomer.bind(null, c.id)} submit="Delete personal data">
             <p className="text-sm text-muted-foreground">
@@ -234,7 +234,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <h2 className="font-heading text-xl">Formulas</h2>
           <FormulaList formulas={formulas} tz={tenant.timezone} canDelete={canEdit} />
           {canEdit && (
-            <details className="rounded-lg border p-3">
+            <details className="rounded-xl bg-muted/50 p-3">
               <summary className="cursor-pointer text-sm font-medium">Add a formula</summary>
               <div className="pt-3">
                 <FormulaForm customerId={c.id}>

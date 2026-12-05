@@ -15,8 +15,8 @@ export function HoursForm({ hours, timezone }: { hours: { weekday: number; open:
               <input type="checkbox" name={`open_${d}`} defaultChecked={!!h} className="size-4 accent-primary" />
               {name}
             </label>
-            <input type="time" name={`from_${d}`} aria-label={`${name} opens`} defaultValue={h?.open ?? "09:00"} className="h-8 rounded-lg border border-input px-2" />
-            <input type="time" name={`to_${d}`} aria-label={`${name} closes`} defaultValue={h?.close ?? "18:00"} className="h-8 rounded-lg border border-input px-2" />
+            <input type="time" name={`from_${d}`} aria-label={`${name} opens`} defaultValue={h?.open ?? "09:00"} className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />
+            <input type="time" name={`to_${d}`} aria-label={`${name} closes`} defaultValue={h?.close ?? "18:00"} className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />
           </fieldset>
         );
       })}

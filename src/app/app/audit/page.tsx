@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, StickyHead } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
@@ -60,10 +60,13 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
   const customerId = (r: Row) => (r.entity === "customer" ? r.entity_id : (r.before?.customer_id as string | undefined));
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts, attendance fixes." />
       <Segmented label="Show" options={Object.entries(ENTITIES).map(([e, label]) => ({
         href: e ? `/app/audit?entity=${e}` : "/app/audit", label, active: e === entity }))} />
+      </StickyHead>
+      <Panel className="grid gap-4">
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing logged yet.</p> : (
         <Table>
           <TableHeader>
@@ -90,6 +93,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
           </TableBody>
         </Table>
       )}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
-import { PageHeader, Panel, Tag } from "@/components/page-header";
+import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -47,9 +47,9 @@ export default async function SettingsPage() {
   });
 
   return (
-    <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
-      <Tabs defaultValue="profile">
+    <Tabs defaultValue="profile" className="gap-3">
+        <StickyHead>
+        <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="hours">Hours</TabsTrigger>
@@ -62,10 +62,12 @@ export default async function SettingsPage() {
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="plan">Plan &amp; data</TabsTrigger>
         </TabsList>
+        </StickyHead>
+        <Panel>
 
-        <TabsContent value="profile" className="grid gap-6 pt-4">
+        <TabsContent value="profile" className="grid gap-6">
           <fieldset disabled={readOnly} className="contents">
-          <section aria-labelledby="logo-heading" className="flex flex-wrap items-start gap-4 rounded-xl border p-4">
+          <section aria-labelledby="logo-heading" className="flex flex-wrap items-start gap-4 rounded-xl bg-muted/50 p-4">
             {t.logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element -- an upload served by /api/logo, or an older https link
               <img src={t.logo_url} alt="Current logo" width={64} height={64} className="size-16 rounded-lg object-cover ring-1 ring-foreground/[0.07]" />
@@ -79,7 +81,7 @@ export default async function SettingsPage() {
               <div className="grid max-w-sm gap-2 pt-2">
                 <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
                   <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required aria-label="Logo image"
-                    className="text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
+                    className="text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-card file:shadow-[0_1px_2px_rgb(60_20_30/0.05)] file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
                 </ActionForm>
                 {t.logo_url && <ActionForm action={removeLogo} submit="Remove logo" variant="outline"><></></ActionForm>}
               </div>
@@ -109,13 +111,13 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="hours" className="pt-4">
+        <TabsContent value="hours">
           <fieldset disabled={readOnly} className="contents">
           <HoursForm hours={hours} timezone={t.timezone} />
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="rules" className="pt-4">
+        <TabsContent value="rules">
           <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveRules} submit="Save booking rules">
             <SelectField label="Slot interval" name="slotInterval" options={SLOT_INTERVALS} defaultValue={String(t.slot_interval_min)} />
@@ -140,7 +142,7 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="closures" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+        <TabsContent value="closures" className="grid items-start gap-6 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
           {closures.length ? (
             <ul className="grid gap-2">
@@ -165,7 +167,7 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="tax" className="grid items-start gap-8 pt-4 lg:grid-cols-2">
+        <TabsContent value="tax" className="grid items-start gap-8 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
           <div className="grid gap-8">
           <ActionForm action={saveTaxMode} submit="Save tax setting">
@@ -228,21 +230,21 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="emails" className="grid gap-8 pt-4">
+        <TabsContent value="emails" className="grid gap-8">
           <fieldset disabled={readOnly} className="contents">
             <Emails t={t} own={templates} />
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="texts" className="grid gap-4 pt-4">
+        <TabsContent value="texts" className="grid gap-4">
           <TextMessages t={t} />
         </TabsContent>
 
-        <TabsContent value="online" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+        <TabsContent value="online" className="grid items-start gap-6 lg:grid-cols-2">
           <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} />
         </TabsContent>
 
-        <TabsContent value="security" className="grid items-start gap-8 pt-4 lg:grid-cols-2">
+        <TabsContent value="security" className="grid items-start gap-8 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
             <ActionForm action={saveSecurity} submit="Save security settings">
               <Field label="Sign out after no activity for (minutes, blank = never)" name="idleLogout" type="number" min={5} max={720}
@@ -271,7 +273,7 @@ export default async function SettingsPage() {
           </section>
         </TabsContent>
 
-        <TabsContent value="plan" className="grid items-start gap-8 pt-4 lg:grid-cols-2">
+        <TabsContent value="plan" className="grid items-start gap-8 lg:grid-cols-2">
           <section className="grid gap-3">
             <h2 className="font-medium">Your plan{plan.name ? `: ${plan.name}` : ""}</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -292,12 +294,12 @@ export default async function SettingsPage() {
             </> : <p className="text-xs text-muted-foreground">Only the owner can download all data.</p>}
           </section>
         </TabsContent>
-      </Tabs>
-    </Panel>
+        </Panel>
+    </Tabs>
   );
 }
 
-const snippet = "h-auto w-full rounded-lg border border-input bg-muted p-2 font-mono text-xs";
+const snippet = "h-auto w-full rounded-lg bg-muted p-2 font-mono text-xs";
 
 /** 1.34: the booking link, the embed for the salon's own website, and where to paste the link on social profiles. */
 function OnlineBooking({ url, name }: { url: string; name: string }) {
@@ -373,7 +375,7 @@ function Emails({ t, own }: {
             <figure className="grid gap-1">
               <figcaption className="text-sm text-muted-foreground">Preview · <span className="text-foreground">{mail.subject}</span></figcaption>
               {/* sandbox="": no scripts, links or forms; everything in it is already escaped (email.ts) */}
-              <iframe title={`Preview: ${d.label}`} srcDoc={mail.html} sandbox="" className="h-96 w-full rounded-lg border bg-white" />
+              <iframe title={`Preview: ${d.label}`} srcDoc={mail.html} sandbox="" className="h-96 w-full rounded-xl bg-white shadow-panel" />
             </figure>
           </section>
         );

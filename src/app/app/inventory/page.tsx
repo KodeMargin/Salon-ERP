@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ActionForm, Field } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
-import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
+import { PageHeader, Panel, SPLIT, Segmented, Tag, StickyHead } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
@@ -39,7 +39,10 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
   const money = (v: string) => formatPrice(v, tenant.currency);
 
   return (
-    <Panel className="grid gap-4">
+    // Suppliers: the page fits the screen (the list and the form scroll on their own), so the content panel takes the
+    // height left under the head.
+    <div className={`grid gap-3 ${show === "suppliers" ? "lg:flex lg:h-[calc(100dvh-6rem)] lg:flex-col" : ""}`}>
+      <StickyHead>
       <PageHeader title="Inventory" description="Products for sale and for use in the salon, with what's on the shelf.">
         <Segmented label="Show" options={[
           { href: "/app/inventory", label: "Products", active: show === "products" },
@@ -56,16 +59,17 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           </FormDialog>
         )}
       </PageHeader>
-
+      {show === "products" && (
+        <form className="flex gap-2">
+          <input name="q" defaultValue={q} placeholder="Search by name, brand, SKU or barcode" aria-label="Search products"
+            className="h-9 w-full max-w-sm rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3 text-sm" />
+          <Button type="submit" variant="outline">Search</Button>
+        </form>
+      )}
+      </StickyHead>
+      <Panel className={`grid gap-4 ${show === "suppliers" ? "lg:flex lg:min-h-0 lg:flex-1 lg:flex-col" : ""}`}>
       {show !== "suppliers" ? (
         <>
-          {show === "products" && (
-            <form className="flex gap-2">
-              <input name="q" defaultValue={q} placeholder="Search by name, brand, SKU or barcode" aria-label="Search products"
-                className="h-9 w-full max-w-sm rounded-lg border border-input bg-card px-3 text-sm" />
-              <Button type="submit" variant="outline">Search</Button>
-            </form>
-          )}
           {products.length === 0 ? (
             <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">
               {show === "low" ? "Nothing is low. Set a reorder level on a product to have it listed here." : q ? "No products match." : "No products yet."}
@@ -101,11 +105,11 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           )}
         </>
       ) : (
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className={`grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
           <ul className="grid gap-3">
             {suppliers.length === 0 && <p className="text-muted-foreground">No suppliers yet.</p>}
             {suppliers.map((s) => (
-              <li key={s.id} className="grid gap-1 rounded-lg border p-3 text-sm">
+              <li key={s.id} className="grid gap-1 rounded-xl bg-muted/50 p-3 text-sm">
                 <span className="flex items-center gap-2">
                   <span className="font-medium">{s.name}</span>
                   <span className="ml-auto flex">
@@ -123,7 +127,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
               </li>
             ))}
           </ul>
-          <section className="grid gap-2 rounded-lg border p-4">
+          <section className="grid gap-2 rounded-xl bg-muted/50 p-4">
             <h2 className="font-heading text-xl">Add a supplier</h2>
             <ActionForm key={suppliers.length} action={addSupplier} submit="Add supplier">
               <SupplierFields />
@@ -131,7 +135,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           </section>
         </div>
       )}
-    </Panel>
+      </Panel>
+    </div>
   );
 }
 

@@ -52,7 +52,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
   return (
     <aside className="fixed inset-y-2 right-2 z-40 grid w-[calc(100%-1rem)] max-w-md content-start gap-4 overflow-y-auto rounded-2xl bg-card p-5 shadow-[0_8px_24px_rgba(28,25,23,0.10)] ring-1 ring-foreground/[0.07]">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-medium">Booking details</h2>
+        <h2 className="font-heading text-2xl font-medium tracking-tight">Booking details</h2>
         <Link href={closeHref} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })} aria-label="Close"><X strokeWidth={1.5} /></Link>
       </div>
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
@@ -86,7 +86,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
             <h3 className="text-sm font-medium">Formulas</h3>
             <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
             {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
-              <details className="rounded-lg border p-3">
+              <details className="rounded-xl bg-muted/50 p-3">
                 <summary className="cursor-pointer text-sm font-medium">Add a formula for this visit</summary>
                 <div className="pt-3"><FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} /></div>
               </details>
@@ -135,7 +135,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 </label>
               </ActionForm>
               {UPCOMING.includes(b.status) && (
-                <details className="rounded-lg border p-3">
+                <details className="rounded-xl bg-muted/50 p-3">
                   <summary className="cursor-pointer font-medium">Reschedule</summary>
                   <div className="pt-3">
                     <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">

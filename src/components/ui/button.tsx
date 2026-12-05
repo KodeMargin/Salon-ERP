@@ -7,9 +7,9 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/80",
+        default: "bg-primary bg-linear-to-b from-white/12 to-transparent text-primary-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(60_20_30/0.25),0_4px_12px_-4px_color-mix(in_oklab,var(--primary)_60%,transparent)] hover:bg-primary/90 hover:shadow-[inset_0_1px_0_rgb(255_255_255/0.18),0_1px_2px_rgb(60_20_30/0.25),0_8px_18px_-6px_color-mix(in_oklab,var(--primary)_70%,transparent)]",
         outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
+          "border-border bg-card shadow-[0_1px_2px_rgb(60_20_30/0.05)] hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
         ghost:

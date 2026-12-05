@@ -25,13 +25,13 @@ export default async function AdminOverview() {
     <div className="grid gap-4">
       <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3 xl:grid-cols-6">
         {STATUSES.map((s) => (
-          <Link key={s} href={`/admin/tenants?status=${s}`} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05] transition-colors hover:bg-muted">
+          <Link key={s} href={`/admin/tenants?status=${s}`} className="rounded-2xl bg-card p-5 shadow-panel transition-colors hover:bg-muted">
             <dt><StatusBadge status={s} /></dt>
-            <dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k[s]}</dd>
+            <dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{k[s]}</dd>
           </Link>
         ))}
-        <div className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">New salons, 30 days</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k.new30}</dd></div>
-        <div className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">Bookings made, 7 days</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{k.bookings7}</dd></div>
+        <div className="rounded-2xl bg-card p-5 shadow-panel"><dt className="text-sm text-muted-foreground">New salons, 30 days</dt><dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{k.new30}</dd></div>
+        <div className="rounded-2xl bg-card p-5 shadow-panel"><dt className="text-sm text-muted-foreground">Bookings made, 7 days</dt><dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{k.bookings7}</dd></div>
       </dl>
 
       <Panel className="grid gap-4">

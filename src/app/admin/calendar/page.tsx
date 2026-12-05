@@ -100,7 +100,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
             </ul>
           )
         ) : (
-          <div className="overflow-x-auto rounded-2xl border">
+          <div className="overflow-x-auto rounded-2xl bg-card shadow-panel">
             <div className="grid min-w-[44rem] grid-cols-7">
               {Array.from({ length: 7 }, (_, i) => (
                 <div key={i} className="border-b py-2 text-center text-xs font-medium text-muted-foreground">{fmt(addDaysIso(gridStart, i), { weekday: "short" })}</div>

@@ -62,7 +62,8 @@ export default async function Dashboard() {
   ];
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+    // xl: as on the calendar, each column scrolls on its own (p-2/-m-2: room for the panels' shadows inside the scroller).
+    <div className="grid items-start gap-4 xl:h-[calc(100dvh-6rem)] xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-rows-[minmax(0,1fr)] xl:*:relative xl:*:-m-2 xl:*:max-h-[calc(100%+1rem)] xl:*:overflow-y-auto xl:*:p-2">
       <div className="grid min-w-0 gap-4">
         {can("settings:update") && <Checklist ctx={ctx} />}
         {low.n > 0 && (
@@ -73,9 +74,9 @@ export default async function Dashboard() {
         {figures && (
           <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-5">
             {tiles.map((t) => (
-              <div key={t.label} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]">
-                <dt className="text-sm text-muted-foreground">{t.label}</dt>
-                <dd className={`pt-2 text-3xl leading-none font-medium tabular-nums ${t.key ? "text-brand" : ""}`}>{t.value}</dd>
+              <div key={t.label} className={`rounded-2xl p-5 ${t.key ? "surface-brand" : "bg-card shadow-panel"}`}>
+                <dt className={`text-sm ${t.key ? "text-primary-foreground/75" : "text-muted-foreground"}`}>{t.label}</dt>
+                <dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{t.value}</dd>
               </div>
             ))}
           </dl>

@@ -54,7 +54,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
   }
 
   return (
-    <Panel className="grid gap-4">
+    <Panel fill className="grid gap-4">
       <PageHeader
         title={appointmentId ? "Check out visit" : "New sale"}
         description={data.customer
@@ -68,7 +68,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
           <ul className="grid gap-1">
             {data.waiting.map((w) => (
               <li key={w.id}>
-                <Link href={`/app/pos?appointment=${w.id}`} className="flex items-baseline gap-3 rounded-lg border px-3 py-2 hover:bg-muted">
+                <Link href={`/app/pos?appointment=${w.id}`} className="flex items-baseline gap-3 rounded-xl bg-muted/50 px-3 py-2 transition-colors hover:bg-muted">
                   <span className="font-medium">{w.customer ?? "Walk-in"}</span>
                   <span className="text-sm text-muted-foreground">{formatTime(w.start_at, tenant.timezone)} · {w.lines}</span>
                   <span className="ml-auto tabular-nums">{formatPrice(w.total, tenant.currency)}</span>

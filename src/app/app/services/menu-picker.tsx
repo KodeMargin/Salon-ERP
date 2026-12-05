@@ -68,8 +68,8 @@ export function MenuPicker({ have, staff, pricing, currency }: {
             {c.services.map(([name, mins], si) => {
               const key = `${ci}:${si}`, added = isOwned(ci, si), on = picked.has(key);
               return (
-                <div key={key} className={cn("grid content-start gap-3 rounded-xl border p-3 transition-colors",
-                  on ? "border-primary bg-primary/5" : !added && "hover:bg-muted", added && "bg-muted/50")}>
+                <div key={key} className={cn("grid content-start gap-3 rounded-xl bg-card p-3 shadow-panel transition",
+                  on ? "bg-primary/5 ring-2 ring-primary/70" : !added && "hover:shadow-raised", added && "bg-muted/50 shadow-none")}>
                   <button type="button" disabled={added} aria-pressed={on} onClick={() => toggle(key)} className="flex items-start gap-3 text-left disabled:cursor-default">
                     <span className={cn("mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border bg-card",
                       on && "border-primary bg-primary text-primary-foreground", added && "border-transparent bg-muted-foreground/30 text-card")}>
@@ -98,7 +98,7 @@ export function MenuPicker({ have, staff, pricing, currency }: {
               );
             })}
             {own.filter((o) => o.ci === ci).map(({ key }) => (
-              <div key={key} className="grid content-start gap-2 rounded-xl border border-primary bg-primary/5 p-3">
+              <div key={key} className="grid content-start gap-2 rounded-xl bg-primary/5 p-3 ring-2 ring-primary/70">
                 <input type="hidden" name="own" value={key} />
                 <div className="flex items-end gap-2">
                   <label className="grid flex-1 gap-1 text-xs text-muted-foreground">

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, StickyHead } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -41,7 +41,8 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
   const link = (s: string) => `/admin/audit?${new URLSearchParams({ ...(q && { q }), ...(s && { source: s }) })}`;
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Audit log" description="Times in UTC. Salon permission changes made by the system (new salons) show “system”." />
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="Source" options={Object.entries(SOURCES).map(([s, label]) => ({ href: link(s), label, active: s === source }))} />
@@ -51,6 +52,8 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
           <Button type="submit" variant="outline">Search</Button>
         </form>
       </div>
+      </StickyHead>
+      <Panel className="grid gap-4">
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing logged yet.</p> : (
         <Table>
           <TableHeader>
@@ -77,6 +80,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/admin/audi
           </TableBody>
         </Table>
       )}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

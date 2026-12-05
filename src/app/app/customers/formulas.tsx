@@ -16,7 +16,7 @@ export function FormulaList({ formulas, tz, canDelete }: { formulas: Formula[]; 
   return (
     <ul className="grid gap-2 text-sm">
       {formulas.map((f) => (
-        <li key={f.id} className="grid gap-0.5 rounded-lg border p-2">
+        <li key={f.id} className="grid gap-0.5 rounded-xl bg-muted/50 p-2">
           <p className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium">{f.product}</span>
             {[f.ratio && `ratio ${f.ratio}`, f.developer && `developer ${f.developer}`, f.processing_min != null && `${f.processing_min} min`]

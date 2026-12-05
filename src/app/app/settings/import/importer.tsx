@@ -56,7 +56,7 @@ export function Importer({ kinds }: { kinds: ImportKind[] }) {
         <div className="grid gap-1">
           <Label htmlFor="file" className="text-sm">CSV file (first row = column names)</Label>
           <input id="file" type="file" accept=".csv,text/csv,text/plain" onChange={(e) => load(e.target.files?.[0])}
-            className="h-9 text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm file:font-medium file:text-foreground" />
+            className="h-9 text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-card file:shadow-[0_1px_2px_rgb(60_20_30/0.05)] file:px-3 file:text-sm file:font-medium file:text-foreground" />
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -97,7 +97,7 @@ export function Importer({ kinds }: { kinds: ImportKind[] }) {
       </>}
 
       {result && (
-        <section role="status" className="grid gap-2 rounded-xl border p-4 text-sm">
+        <section role="status" className="grid gap-2 rounded-xl bg-muted/50 p-4 text-sm">
           {result.error ? <p className="text-destructive">{result.error}</p> : <>
             <p className="font-medium">
               {result.dryRun ? `Dry run: ${result.created} would be imported` : `Imported ${result.created}`}

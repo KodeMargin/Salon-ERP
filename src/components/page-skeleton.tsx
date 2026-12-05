@@ -24,13 +24,13 @@ export function PageSkeleton() {
 export function ShellSkeleton() {
   return (
     <div className="group/shell console flex min-h-dvh w-full bg-background" aria-busy="true" aria-label="Loading">
-      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-2 bg-sidebar px-3 group-data-collapsed/shell:w-16 md:flex">
+      <aside className="sticky top-3 my-3 ml-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 self-start flex-col rounded-2xl bg-sidebar shadow-panel w-64 gap-2 px-3 group-data-collapsed/shell:w-16 md:flex">
         <div className="flex h-20 items-center gap-3 px-2 group-data-collapsed/shell:justify-center group-data-collapsed/shell:px-0">
-          <div className="size-10 shrink-0 animate-pulse rounded-lg bg-muted" />
-          <div className="h-4 w-28 animate-pulse rounded bg-muted group-data-collapsed/shell:hidden" />
+          <div className="size-10 shrink-0 animate-pulse rounded-lg bg-sidebar-accent" />
+          <div className="h-4 w-28 animate-pulse rounded bg-sidebar-accent group-data-collapsed/shell:hidden" />
         </div>
         {Array.from({ length: 10 }, (_, i) => (
-          <div key={i} className="mx-2 h-5 w-32 animate-pulse rounded bg-muted group-data-collapsed/shell:mx-auto group-data-collapsed/shell:w-5" />
+          <div key={i} className="mx-2 h-5 w-32 animate-pulse rounded bg-sidebar-accent group-data-collapsed/shell:mx-auto group-data-collapsed/shell:w-5" />
         ))}
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">

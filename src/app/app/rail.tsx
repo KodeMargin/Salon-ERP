@@ -70,7 +70,7 @@ export async function NewBookings({ ctx, hrefFor }: { ctx: TenantContext; hrefFo
 
   return (
     <Panel className="grid content-start gap-4">
-      <h2 className="text-2xl font-medium">New bookings</h2>
+      <h2 className="font-heading text-2xl font-medium tracking-tight">New bookings</h2>
       {rows.length === 0 && <p className="text-sm text-muted-foreground">No upcoming bookings yet</p>}
       {rows.map((b) => (
         <article key={b.id} className="grid gap-2 border-b pb-4 last:border-0 last:pb-0">

@@ -1,12 +1,23 @@
 import type { Permission } from "@/lib/auth/permissions";
-import type { Db } from "@/lib/db";
+import { requirePermission } from "@/lib/auth/server";
+import { type Db, withUser } from "@/lib/db";
 import { PAYMENT_METHOD } from "@/lib/email";
+import { formatDay, formatPrice } from "@/lib/format";
 import { STATUS_LABEL } from "../bookings/status";
-import { commissionReport, type ReportFilter } from "../commission/data";
+import { commissionReport, type ReportFilter, reportFilter } from "../commission/data";
 
 /** How a column is shown on the page; the CSV gets the raw value. Money, hours and counts get a total row. */
-export type Col = { key: string; label: string; kind?: "money" | "pct" | "hours" | "count" };
-export type Section = { title: string; note?: string; cols: Col[]; rows: Record<string, unknown>[]; total?: boolean };
+export type Col = { key: string; label: string; kind?: "money" | "pct" | "hours" | "count" | "date" | "month" };
+/**
+ * One table of a report. The page only: `bar` draws each row's share of that column under the row's label,
+ * `trend` charts that column over the period (rows keyed by a `day` date), `wide` takes the full width.
+ */
+export type Section = {
+  title: string; note?: string; cols: Col[]; rows: Record<string, unknown>[]; total?: boolean;
+  bar?: string; trend?: string; wide?: boolean;
+};
+/** A headline figure over a report: what someone should see first. */
+export type Kpi = { label: string; value: number | string | null; kind?: Col["kind"]; hint?: string };
 type Ctx = { db: Db; tenantId: string; timezone: string; f: ReportFilter; can: (p: Permission) => boolean };
 
 // Every query gets [tenant, from, to, timezone, staff]: salon dates, both included. Postgres refuses unused parameters,
@@ -70,16 +81,23 @@ export const VISITS = `
           from v join f using (customer_id) where ${IN_PERIOD("v.start_at")} and ($5::uuid is null or v.staff_id = $5)
          group by v.customer_id, f.first_at)`;
 
-export const REPORTS: Record<string, { label: string; perm: Permission; staff: boolean; run: (c: Ctx) => Promise<Section[]> }> = {
+const sum = (rows: Record<string, unknown>[], key: string) => rows.reduce((a, r) => a + Number(r[key] ?? 0), 0);
+const ratio = (a: number, b: number) => (b ? a / b : null);
+
+/** about: the question the report answers, in plain words. summary: its headline figures, from the sections' own rows. */
+export const REPORTS: Record<string, {
+  label: string; about: string; perm: Permission; staff: boolean;
+  run: (c: Ctx) => Promise<Section[]>; summary: (s: Section[]) => Kpi[];
+}> = {
   // 1.71
   sales: {
-    label: "Sales", perm: "reports:sales", staff: true,
+    label: "Sales", about: "What you sold, who sold it, and how customers paid.", perm: "reports:sales", staff: true,
     run: async (c) => {
       const [days, items, staff, pays] = await Promise.all([
         query(c, `with l as (${LINES}) select day::text, count(distinct sale_id)::int sales, sum(total - tax) net, sum(tax) tax, sum(total) gross
                     from l group by day order by day`),
         query(c, `with l as (${LINES}) select initcap(replace(kind, '_', ' ')) kind, name, sum(quantity)::int quantity,
-                         sum(total - tax) net, sum(tax) tax, sum(total) gross from l group by kind, name order by kind, net desc, name`),
+                         sum(total - tax) net, sum(tax) tax, sum(total) gross from l group by kind, name order by net desc, name`),
         query(c, `with l as (${LINES}) select coalesce(st.name, 'No staff') staff, sum(l.quantity)::int quantity, sum(l.total - l.tax) net, sum(l.total) gross
                     from l left join staff st on st.tenant_id = l.tenant_id and st.id = l.staff_id
                    group by st.id, st.name order by net desc`),
@@ -89,21 +107,30 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
       const money = (key: string, label: string): Col => ({ key, label, kind: "money" });
       const sums = [money("net", "Before tax"), money("tax", "Tax"), money("gross", "With tax")];
       return [
-        { title: "By day", note: "After discounts. Refunded lines and voided sales don't count.", total: true,
-          cols: [{ key: "day", label: "Day" }, { key: "sales", label: "Sales", kind: "count" }, ...sums], rows: days },
-        { title: "By service and product", total: true,
-          cols: [{ key: "kind", label: "Kind" }, { key: "name", label: "Item" }, { key: "quantity", label: "Sold", kind: "count" }, ...sums], rows: items },
-        { title: "By staff", total: true,
+        { title: "By day", note: "After discounts. Refunded lines and voided sales don't count.", total: true, trend: "net", wide: true,
+          cols: [{ key: "day", label: "Day", kind: "date" }, { key: "sales", label: "Sales", kind: "count" }, ...sums], rows: days },
+        { title: "By service and product", total: true, bar: "net",
+          cols: [{ key: "name", label: "Item" }, { key: "kind", label: "Kind" }, { key: "quantity", label: "Sold", kind: "count" }, ...sums], rows: items },
+        { title: "By staff", total: true, bar: "net",
           cols: [{ key: "staff", label: "Staff" }, { key: "quantity", label: "Items", kind: "count" }, money("net", "Before tax"), money("gross", "With tax")], rows: staff },
-        { title: "By payment method", note: "Money taken and paid back in the period, by the day it moved, for every staff member.", total: true,
+        { title: "By payment method", note: "Money taken and paid back in the period, by the day it moved, for every staff member.", total: true, bar: "net",
           cols: [{ key: "method", label: "Method" }, money("received", "Received"), money("refunded", "Refunded"), money("net", "Net")],
           rows: pays.map((r) => ({ ...r, method: PAYMENT_METHOD[r.method] ?? r.method })) },
+      ];
+    },
+    summary: ([days, , , pays]) => {
+      const net = sum(days.rows, "net"), count = sum(days.rows, "sales");
+      return [
+        { label: "Sales before tax", value: net, kind: "money", hint: `${count} ${count === 1 ? "sale" : "sales"}, after discounts` },
+        { label: "Average sale", value: ratio(net, count), kind: "money", hint: "Before tax" },
+        { label: "Tax collected", value: sum(days.rows, "tax"), kind: "money" },
+        { label: "Money received", value: sum(pays.rows, "net"), kind: "money", hint: "All payments, less refunds" },
       ];
     },
   },
   // 1.72
   staff: {
-    label: "Staff", perm: "reports:sales", staff: true,
+    label: "Staff", about: "How much each person sold, earned in tips, and how busy their diary was.", perm: "reports:sales", staff: true,
     run: async (c) => {
       const [{ staff }, occ] = await Promise.all([commissionReport(c.db, c.tenantId, c.timezone, c.f), query(c, OCCUPANCY)]);
       const hours = new Map(occ.map((o) => [o.id, o]));
@@ -113,7 +140,7 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
                  occupancy: o?.available ? o.booked / o.available : null };
       });
       return [{
-        title: "Staff performance", total: true,
+        title: "Staff performance", total: true, bar: "sales", wide: true,
         note: "Sales after discounts and before tax. Occupancy: booked hours out of the hours they could work, less time off.",
         cols: [
           { key: "name", label: "Staff" }, { key: "services", label: "Services", kind: "count" },
@@ -126,10 +153,19 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
         rows,
       }];
     },
+    summary: ([s]) => {
+      const top = [...s.rows].sort((a, b) => Number(b.sales) - Number(a.sales))[0];
+      return [
+        { label: "Total sales", value: sum(s.rows, "sales"), kind: "money", hint: "Services and retail, before tax" },
+        { label: "Top seller", value: top && Number(top.sales) > 0 ? String(top.name) : null, hint: top && Number(top.sales) > 0 ? "Most sales in the period" : undefined },
+        { label: "Occupancy", value: ratio(sum(s.rows, "booked"), sum(s.rows, "available")), kind: "pct", hint: "Booked hours out of hours available" },
+        { label: "Tips", value: sum(s.rows, "tips"), kind: "money" },
+      ];
+    },
   },
   // 1.73
   appointments: {
-    label: "Appointments", perm: "reports:view", staff: true,
+    label: "Appointments", about: "How many visits were booked, where they came from, and how many fell through.", perm: "reports:view", staff: true,
     run: async (c) => {
       const range = `b.tenant_id = $1 and ${IN_PERIOD("b.start_at")} and ($5::uuid is null or b.staff_id = $5)`;
       const [sources, statuses] = await Promise.all([
@@ -146,15 +182,24 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
           cols: [{ key: "source", label: "Booked" }, { key: "visits", label: "Visits", kind: "count" }, { key: "services", label: "Services", kind: "count" },
                  { key: "cancelled", label: "Cancelled", kind: "pct" }, { key: "no_show", label: "No-shows", kind: "pct" }],
           rows: sources.filter((r) => r.services).map((r) => ({ ...r, source: r.source === null ? "All" : r.source === "online" ? "Online" : "Desk" })) },
-        { title: "By status", total: true,
+        { title: "By status", total: true, bar: "services",
           cols: [{ key: "status", label: "Status" }, { key: "services", label: "Services", kind: "count" }, { key: "share", label: "Share", kind: "pct" }],
           rows: statuses.map((r) => ({ ...r, status: STATUS_LABEL[r.status] ?? r.status })) },
+      ];
+    },
+    summary: ([sources]) => {
+      const all = sources.rows.find((r) => r.source === "All"), online = sources.rows.find((r) => r.source === "Online");
+      return [
+        { label: "Visits", value: all ? Number(all.visits) : 0, kind: "count", hint: all ? `${all.services} services booked` : undefined },
+        { label: "Booked online", value: all ? ratio(Number(online?.visits ?? 0), Number(all.visits)) : null, kind: "pct", hint: "Share of visits" },
+        { label: "Cancelled", value: all ? Number(all.cancelled) : null, kind: "pct", hint: "Of services booked" },
+        { label: "No-shows", value: all ? Number(all.no_show) : null, kind: "pct", hint: "Of services booked" },
       ];
     },
   },
   // 1.74
   clients: {
-    label: "Clients", perm: "reports:view", staff: true,
+    label: "Clients", about: "Who came in: new faces, regulars, and your best clients.", perm: "reports:view", staff: true,
     run: async (c) => {
       const spend = c.can("reports:sales");
       const [split, top] = await Promise.all([
@@ -170,16 +215,26 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
         { title: "New and returning", note: "New: their first visit ever is in this period.", total: true,
           cols: [{ key: "client", label: "Clients" }, { key: "clients", label: "Count", kind: "count" }, { key: "visits", label: "Visits", kind: "count" }],
           rows: split },
-        { title: "Top clients", note: spend ? "By spend in the period (with tax), then visits." : "By visits in the period.",
+        { title: "Top clients", note: spend ? "By spend in the period (with tax), then visits." : "By visits in the period.", bar: spend ? "spend" : "visits",
           cols: [{ key: "name", label: "Client" }, { key: "visits", label: "Visits", kind: "count" },
                  ...(spend ? [{ key: "spend", label: "Spend", kind: "money" } as Col] : [])],
           rows: top },
       ];
     },
+    summary: ([split]) => {
+      const n = (k: string) => Number(split.rows.find((r) => r.client === k)?.clients ?? 0);
+      const clients = sum(split.rows, "clients"), visits = sum(split.rows, "visits");
+      return [
+        { label: "Clients seen", value: clients, kind: "count" },
+        { label: "New clients", value: n("New"), kind: "count", hint: "First visit ever" },
+        { label: "Returning", value: n("Returning"), kind: "count" },
+        { label: "Visits per client", value: ratio(visits, clients), hint: `${visits} visits in all` },
+      ];
+    },
   },
   // 1.75
   stock: {
-    label: "Stock", perm: "reports:sales", staff: false,
+    label: "Stock", about: "What's on the shelf, what it's worth, and what moved in the period.", perm: "reports:sales", staff: false,
     run: async (c) => {
       const [onHand, moves] = await Promise.all([
         query(c, `select name, sku, retail_stock, pro_stock, cost, (greatest(retail_stock, 0) + greatest(pro_stock, 0)) * coalesce(cost, 0) value
@@ -190,31 +245,43 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
                    where m.tenant_id = $1 and ${IN_PERIOD("m.created_at")} group by p.id, p.name order by p.name`),
       ]);
       return [
-        { title: "On hand now", note: "Value at cost; stock below zero counts as none.", total: true,
+        { title: "On hand now", note: "Value at cost; stock below zero counts as none.", total: true, bar: "value", wide: true,
           cols: [{ key: "name", label: "Product" }, { key: "sku", label: "SKU" }, { key: "retail_stock", label: "Retail", kind: "count" },
                  { key: "pro_stock", label: "Professional", kind: "count" }, { key: "cost", label: "Cost", kind: "money" }, { key: "value", label: "Value", kind: "money" }],
           rows: onHand },
-        { title: "Movements in the period", total: true,
+        { title: "Movements in the period", total: true, wide: true,
           cols: [{ key: "name", label: "Product" }, { key: "in", label: "Stock in", kind: "count" }, { key: "sale", label: "Sold", kind: "count" },
                  { key: "refund", label: "Returned", kind: "count" }, { key: "adjust", label: "Adjusted", kind: "count" }, { key: "net", label: "Change", kind: "count" }],
           rows: moves },
       ];
     },
+    summary: ([onHand, moves]) => [
+      { label: "Stock value", value: sum(onHand.rows, "value"), kind: "money", hint: "At cost" },
+      { label: "Products", value: onHand.rows.length, kind: "count", hint: "Active" },
+      { label: "Units on hand", value: onHand.rows.reduce((a, r) => a + Math.max(Number(r.retail_stock), 0) + Math.max(Number(r.pro_stock), 0), 0), kind: "count" },
+      { label: "Units sold", value: -sum(moves.rows, "sale"), kind: "count", hint: "In the period" },
+    ],
   },
   // 1.76
   tax: {
-    label: "Tax", perm: "reports:sales", staff: false,
+    label: "Tax", about: "The tax you collected, by month and rate, ready for your return.", perm: "reports:sales", staff: false,
     run: async (c) => [{
-      title: "Tax collected", note: "By month and rate, from each line's rate when sold. Refunded lines and voided sales don't count.", total: true,
-      cols: [{ key: "month", label: "Month" }, { key: "rate", label: "Rate" }, { key: "net", label: "Before tax", kind: "money" },
+      title: "Tax collected", note: "By month and rate, from each line's rate when sold. Refunded lines and voided sales don't count.", total: true, wide: true,
+      cols: [{ key: "month", label: "Month", kind: "month" }, { key: "rate", label: "Rate" }, { key: "net", label: "Before tax", kind: "money" },
              { key: "tax", label: "Tax", kind: "money" }, { key: "gross", label: "With tax", kind: "money" }],
       rows: await query(c, `with l as (${LINES}) select to_char(day, 'YYYY-MM') as month, trim_scale(tax_rate)::text || '%' rate,
                                    sum(total - tax) net, sum(tax) tax, sum(total) gross from l group by 1, tax_rate order by 1, tax_rate`),
     }],
+    summary: ([t]) => [
+      { label: "Tax collected", value: sum(t.rows, "tax"), kind: "money" },
+      { label: "Sales before tax", value: sum(t.rows, "net"), kind: "money" },
+      { label: "Sales with tax", value: sum(t.rows, "gross"), kind: "money" },
+      { label: "Effective rate", value: ratio(sum(t.rows, "tax"), sum(t.rows, "net")), kind: "pct", hint: "Tax out of sales before tax" },
+    ],
   },
   // 1.77: the Z report of each closed drawer (1.52), and takings per day.
   "day-end": {
-    label: "Day end", perm: "reports:sales", staff: false,
+    label: "Day end", about: "The money that came in each day, and whether each closed drawer balanced.", perm: "reports:sales", staff: false,
     run: async (c) => {
       const [days, drawers] = await Promise.all([
         query(c, `select (created_at at time zone $4)::date::text as day, ${byMethod("amount")}, sum(amount) total
@@ -228,15 +295,21 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
                    where s.tenant_id = $1 and ${IN_PERIOD("s.closed_at")} order by s.closed_at`),
       ]);
       return [
-        { title: "Takings by day", note: "Payments less refunds, by method.", total: true,
-          cols: [{ key: "day", label: "Day" }, ...methodCols, { key: "total", label: "Total", kind: "money" }], rows: days },
-        { title: "Closed drawers", note: "Variance: counted cash less what should have been in the drawer.", total: true,
+        { title: "Takings by day", note: "Payments less refunds, by method.", total: true, trend: "total", wide: true,
+          cols: [{ key: "day", label: "Day", kind: "date" }, ...methodCols, { key: "total", label: "Total", kind: "money" }], rows: days },
+        { title: "Closed drawers", note: "Variance: counted cash less what should have been in the drawer.", total: true, wide: true,
           cols: [{ key: "closed", label: "Closed" }, { key: "opening_float", label: "Float", kind: "money" }, ...methodCols,
                  { key: "moved", label: "Cash in/out", kind: "money" }, { key: "expected", label: "Expected", kind: "money" },
                  { key: "counted", label: "Counted", kind: "money" }, { key: "variance", label: "Variance", kind: "money" }],
           rows: drawers },
       ];
     },
+    summary: ([days, drawers]) => [
+      { label: "Takings", value: sum(days.rows, "total"), kind: "money", hint: "Payments less refunds" },
+      { label: "Cash", value: sum(days.rows, "cash"), kind: "money" },
+      { label: "Drawers closed", value: drawers.rows.length, kind: "count" },
+      { label: "Cash variance", value: drawers.rows.length ? sum(drawers.rows, "variance") : null, kind: "money", hint: "Counted less expected; 0 is balanced" },
+    ],
   },
 };
 
@@ -244,4 +317,57 @@ export const REPORTS: Record<string, { label: string; perm: Permission; staff: b
 export function pickReport(tab: unknown, can: (p: Permission) => boolean) {
   const keys = Object.keys(REPORTS).filter((k) => can(REPORTS[k].perm));
   return typeof tab === "string" && keys.includes(tab) ? tab : keys[0];
+}
+
+/**
+ * One report as the page, the CSV export and the print view all load it: this login's tab, the period filter (no staff
+ * filter on reports without one), the sections, the headline figures and the staff list for the filter.
+ */
+export async function loadReport(sp: Record<string, string | string[] | undefined>) {
+  const ctx = await requirePermission("reports:view");
+  const { user, tenant, can } = ctx;
+  const tab = pickReport(sp.tab, can);
+  const report = REPORTS[tab];
+  const f = reportFilter(sp, tenant.timezone);
+  if (!report.staff) f.staff = null;
+  const { sections, staff } = await withUser(user.id, async (db) => ({
+    sections: await report.run({ db, tenantId: tenant.id, timezone: tenant.timezone, f, can }),
+    staff: report.staff ? (await db.query("select id, name from staff where tenant_id = $1 order by sort_order, name", [tenant.id])).rows as { id: string; name: string }[] : [],
+  }));
+  return { ...ctx, tab, report, f, sections, kpis: report.summary(sections), staff, staffName: staff.find((s) => s.id === f.staff)?.name };
+}
+
+export const TOTALLED = new Set(["money", "hours", "count"]);
+export const NUMERIC = new Set(["money", "pct", "hours", "count"]);
+export const utc = (d: string, o: Intl.DateTimeFormatOptions) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en", { ...o, timeZone: "UTC" });
+export const monthName = (ym: string) => utc(`${ym}-01`, { month: "long", year: "numeric" });
+
+/** How cells, headers, totals and headline figures read, on screen and on paper alike. */
+export function formatters(currency: string) {
+  // Money columns name the currency in their header; cells are plain amounts with the currency's decimals.
+  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+  const amount = new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const show = (col: Col, v: unknown) => {
+    if (v == null) return "–";
+    if (col.kind === "money") return amount.format(Number(v));
+    if (col.kind === "pct") return `${(Number(v) * 100).toFixed(1)}%`;
+    if (col.kind === "hours") return `${Number(v).toFixed(1)} h`;
+    if (col.kind === "date") return formatDay(String(v));
+    if (col.kind === "month") return monthName(String(v));
+    return String(v);
+  };
+  return {
+    show,
+    head: (col: Col) => (col.kind === "money" ? `${col.label} (${currency})` : col.label),
+    /** The total row's cell for a column: "Total" first, sums under money, hours and counts, blank elsewhere. */
+    total: (s: Section, col: Col, i: number) =>
+      i === 0 ? "Total" : TOTALLED.has(col.kind ?? "") ? show(col, s.rows.reduce((a, r) => a + Number(r[col.key] ?? 0), 0)) : "",
+    figure: (k: Kpi) => {
+      if (k.value == null) return "–";
+      if (typeof k.value === "string") return k.value;
+      if (k.kind === "money") return formatPrice(k.value, currency);
+      if (k.kind === "pct") return `${(k.value * 100).toFixed(k.value > 0 && k.value < 0.1 ? 1 : 0)}%`;
+      return Number.isInteger(k.value) ? k.value.toLocaleString("en") : k.value.toFixed(1);
+    },
+  };
 }

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
@@ -39,7 +39,7 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
   const pools = POOLS[p.usage];
 
   return (
-    <Panel className="grid gap-6">
+    <Panel fill className="grid gap-6">
       <PageHeader title={p.name} back={{ href: "/app/inventory", label: "Inventory" }} description={
         <span className="flex flex-wrap gap-x-4">
           {USAGE[p.usage]}
@@ -48,7 +48,7 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
         </span>
       } />
 
-      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={`grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
         <ActionForm action={saveProduct.bind(null, p.id)} submit="Save product">
           <ProductFields p={p} suppliers={data.suppliers} taxRates={data.taxRates} />
           <label className="flex items-center gap-2 text-sm">

@@ -2,6 +2,7 @@
 
 import { Gift, Search, X } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
+import { SPLIT } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -42,13 +43,13 @@ function Catalogue({ services, products, currency, counts, onService, onProduct,
   const hit = (name: string) => name.toLowerCase().includes(q.trim().toLowerCase());
   const groups = Map.groupBy(services.filter((s) => hit(s.name)), (s) => s.category ?? "Other");
   const shown = products.filter((p) => hit(p.name));
-  const tile = "relative grid min-h-20 content-between gap-1 rounded-xl border bg-card p-3 text-left text-sm transition hover:border-primary/40 hover:bg-muted active:scale-[0.98]";
+  const tile = "relative grid min-h-20 content-between gap-1 rounded-xl bg-card p-3 text-left text-sm shadow-panel transition hover:-translate-y-px hover:shadow-raised active:scale-[0.98]";
   const badge = (id: string) => counts.get(id) ? (
     <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-primary text-xs font-medium text-primary-foreground">{counts.get(id)}</span>
   ) : null;
 
   return (
-    <section className="grid content-start gap-3">
+    <section className="grid content-start gap-3 lg:-m-1 lg:p-1">
       <div className="flex flex-wrap items-center gap-2">
         {products.length > 0 && (
           <div role="tablist" aria-label="Catalogue" className="flex rounded-lg bg-muted p-0.5 text-sm">
@@ -180,12 +181,12 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
   return (
     // Dispatched by hand, as in ActionForm, so an error doesn't reset the form.
     <form action={action} onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => action(data)); }}
-      className="grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+      className={`grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${SPLIT}`}>
       <input type="hidden" name="cart" value={JSON.stringify(cart)} />
       <Catalogue services={services} products={products} currency={currency} counts={counts} onService={addService} onProduct={addProduct} onGiftCard={addGiftCard} />
 
-      {/* The bill: stays in view while tiles are tapped on a wide screen. */}
-      <section className="grid gap-4 rounded-xl bg-muted/50 p-4 lg:sticky lg:top-4">
+      {/* The bill: its own column on a wide screen (SPLIT), so it stays in view while tiles are tapped. */}
+      <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
         <h2 className="font-medium">Bill</h2>
         {lines.length === 0 && <p className="rounded-xl bg-card p-4 text-sm text-muted-foreground">Tap a service, a product or a gift card to add it.</p>}
         <ul className="grid gap-2">
@@ -195,7 +196,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
             const editPrice = l.kind === "gift_card" || can.price || s?.price_from;
             const badDiscount = parseDiscount(l.discount) === undefined;
             return (
-              <li key={l.key} className="grid gap-2 rounded-xl border bg-card p-3">
+              <li key={l.key} className="grid gap-2 rounded-xl bg-muted/50 p-3">
                 <div className="flex items-center gap-2">
                   <span className="mr-auto font-medium">{l.kind === "gift_card" ? "Gift card" : (s ?? p)?.name ?? "Item"}</span>
                   <span className="text-sm tabular-nums">{money(priced.lines[i].total)}</span>

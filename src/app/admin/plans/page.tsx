@@ -40,7 +40,7 @@ export default async function PlansPage() {
       {plans.length === 0 ? <p className="text-sm text-muted-foreground">No plans yet. Salons without a plan have no limits.</p> : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {plans.map((p) => (
-            <li key={p.id} className="grid gap-2 rounded-xl border p-4">
+            <li key={p.id} className="grid gap-2 rounded-xl bg-muted/50 p-4">
               <div className="flex items-center gap-2">
                 <h2 className="mr-auto text-lg font-medium">{p.name}</h2>
                 {!p.is_active && <Tag tone="tone-grey">Retired</Tag>}

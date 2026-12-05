@@ -51,7 +51,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* The same markup the customer gets by email. */}
-        <div id="receipt" className="rounded-xl border bg-white p-4" dangerouslySetInnerHTML={{ __html: receiptHtml(toReceipt(s)) }} />
+        <div id="receipt" className="rounded-xl bg-white p-4 shadow-panel" dangerouslySetInnerHTML={{ __html: receiptHtml(toReceipt(s)) }} />
 
         <div className="grid gap-6">
           {live && owed > 0 && can("sales:create") && (
@@ -88,7 +88,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
           )}
 
           {live && can("sales:refund") && (
-            <section className="grid gap-4 rounded-xl border p-4">
+            <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
               <h2 className="font-medium">Refund or void</h2>
               {s.day_open && open.length === s.lines.length && (
                 <ActionForm action={refundSale.bind(null, s.id)} submit="Void sale" variant="destructive">

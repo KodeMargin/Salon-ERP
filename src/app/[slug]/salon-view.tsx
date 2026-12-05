@@ -75,7 +75,7 @@ export async function SalonView({ slug, base }: { slug: string; base: string }) 
           {category && <h2 className="font-heading text-xl font-medium">{category}</h2>}
           <ul className="grid gap-2">
             {list.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 rounded-lg border bg-card p-3">
+              <li key={s.id} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel">
                 <div className="grid flex-1 gap-0.5">
                   <span className="font-medium">{s.name}</span>
                   <span className="text-sm text-muted-foreground">{formatDuration(s.duration_min)} · {formatPrice(s.min_price, t.currency, s.price_from)}</span>
@@ -92,7 +92,7 @@ export async function SalonView({ slug, base }: { slug: string; base: string }) 
           <h2 className="font-heading text-xl font-medium">Packages</h2>
           <ul className="grid gap-2">
             {bundles.map((b) => (
-              <li key={b.id} className="flex items-center gap-3 rounded-lg border bg-card p-3">
+              <li key={b.id} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel">
                 <div className="grid flex-1 gap-0.5">
                   <span className="font-medium">{b.name}</span>
                   <span className="text-sm text-muted-foreground">{b.services.join(" + ")} · {formatPrice(b.price, t.currency)}</span>

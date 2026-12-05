@@ -1,6 +1,6 @@
 import { SelectField } from "@/components/action-form";
 import Link from "next/link";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -29,7 +29,8 @@ export default async function TenantsPage({ searchParams }: PageProps<"/admin/te
   );
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Salons" description={`${rows.length} ${rows.length === 1 ? "salon" : "salons"}${q || status ? " match" : ""}`} />
 
       <form className="flex flex-wrap gap-2">
@@ -39,6 +40,8 @@ export default async function TenantsPage({ searchParams }: PageProps<"/admin/te
         <Button type="submit" variant="outline">Filter</Button>
         {(q || status) && <Link href="/admin/tenants" className={buttonVariants({ variant: "ghost" })}>Clear</Link>}
       </form>
+      </StickyHead>
+      <Panel className="grid gap-4">
 
       {rows.length === 0 ? <p className="text-muted-foreground">No salons found.</p> : (
         <Table>
@@ -61,6 +64,7 @@ export default async function TenantsPage({ searchParams }: PageProps<"/admin/te
           </TableBody>
         </Table>
       )}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

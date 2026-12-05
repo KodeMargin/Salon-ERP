@@ -1,5 +1,5 @@
 import { ActionForm, Field, SelectField, SuggestField } from "@/components/action-form";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,7 +21,7 @@ type Option = { value: string; label: string };
 type Ctx = { categories: string[]; taxes: Option[]; levels: Option[]; addons: Service[]; resources: { id: string; name: string }[]; staff: Option[] | null; pricing: boolean; buffer: number };
 
 const check = "size-4 accent-primary";
-const group = "grid gap-2 rounded-lg border p-3 text-sm";
+const group = "grid gap-2 rounded-xl bg-card p-3 text-sm shadow-panel";
 
 /** Same fields for "add" and "edit"; `p` prefixes ids so many forms can share the page. */
 function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
@@ -93,9 +93,9 @@ function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
             <div key={l.value} className="grid grid-cols-[minmax(0,1fr)_6rem_6rem] items-center gap-2">
               <span>{l.label}</span>
               <input name={`lp_price_${l.value}`} type="number" inputMode="decimal" min={0} step={0.01} aria-label={`${l.label} price`} placeholder="Price"
-                defaultValue={s?.level_prices[l.value]?.price ?? ""} className="h-8 rounded-lg border border-input px-2" />
+                defaultValue={s?.level_prices[l.value]?.price ?? ""} className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />
               <input name={`lp_dur_${l.value}`} type="number" min={5} max={720} step={5} aria-label={`${l.label} minutes`} placeholder="Minutes"
-                defaultValue={s?.level_prices[l.value]?.duration ?? ""} className="h-8 rounded-lg border border-input px-2" />
+                defaultValue={s?.level_prices[l.value]?.duration ?? ""} className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />
             </div>
           ))}
         </fieldset>
@@ -168,14 +168,14 @@ export default async function ServicesPage() {
   const name = (id: string) => services.find((s) => s.id === id)?.name;
 
   return (
-    <Panel className="grid gap-6">
+    <Panel fill className="grid gap-6">
       <fieldset disabled={!can("services:manage")} className="contents">
       <PageHeader title="Services" description="What customers can book: services, extras, packages, and the rooms and equipment they need." />
 
       {/* Wide screens: the list on the left, the add form beside it. */}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={`grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
       <div className="grid gap-6">
-      <details open={services.length < 5} className="group rounded-lg border p-4">
+      <details open={services.length < 5} className="group rounded-xl bg-muted/50 p-4">
         <summary className="flex cursor-pointer list-none items-start gap-3 [&::-webkit-details-marker]:hidden">
           <span className="grid flex-1 gap-0.5">
             <span className="font-heading text-xl">Add from the salon menu</span>
@@ -208,7 +208,7 @@ export default async function ServicesPage() {
             </div>
             <ul className="grid gap-2">
               {list.map((s, i) => (
-                <li key={s.id} className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-lg border p-3">
+                <li key={s.id} className="grid grid-cols-[1fr_auto] items-start gap-2 rounded-xl bg-muted/50 p-3">
                   <details>
                     <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                       <span className="font-medium">{s.name}</span>
@@ -248,7 +248,7 @@ export default async function ServicesPage() {
         {bundles.length === 0 && <p className="text-sm text-muted-foreground">Two or more services booked together at one price, e.g. cut + colour.</p>}
         <ul className="grid gap-2">
           {bundles.map((b) => (
-            <li key={b.id} className="rounded-lg border p-3">
+            <li key={b.id} className="rounded-xl bg-muted/50 p-3">
               <details>
                 <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-medium">{b.name}</span>
@@ -264,7 +264,7 @@ export default async function ServicesPage() {
           ))}
         </ul>
         {serviceOptions.length > 1 && (
-          <details className="rounded-lg border p-3">
+          <details className="rounded-xl bg-muted/50 p-3">
             <summary className="cursor-pointer font-medium">Add a package</summary>
             <div className="pt-4">
               <ActionForm key={bundles.length} action={saveBundle} submit="Add package"><BundleFields services={serviceOptions} pricing={x.pricing} /></ActionForm>
@@ -278,7 +278,7 @@ export default async function ServicesPage() {
         <p className="text-sm text-muted-foreground">Tick what a service needs in its settings; it&apos;s only bookable when one is free.</p>
         <ul className="grid gap-2">
           {resources.map((r) => (
-            <li key={r.id} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+            <li key={r.id} className="grid gap-2 rounded-xl bg-muted/50 p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
               <ActionForm action={saveResource} submit="Save">
                 <input type="hidden" name="id" value={r.id} />
                 <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_5rem] gap-2">
@@ -301,7 +301,7 @@ export default async function ServicesPage() {
       </section>
       </div>
 
-      <section className="grid gap-4 rounded-lg border p-4 lg:sticky lg:top-20">
+      <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
         <h2 className="font-heading text-xl">Add a service</h2>
         {!x.pricing && <p className="text-sm text-muted-foreground">New services start at no charge; someone who can change prices sets the price.</p>}
         {/* key: remount (clear the fields) once the new service is in the list */}

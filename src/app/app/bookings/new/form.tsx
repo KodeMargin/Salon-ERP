@@ -89,7 +89,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       {/* The schema expects every contact field; with a known customer they're blank and unused. */}
       {customer && ["name", "email", "phone", "phoneCountry"].map((n) => <input key={n} type="hidden" name={n} value="" />)}
       <Field label="Note (optional)" name="note" maxLength={500} />
-      <details className="rounded-lg border p-3">
+      <details className="rounded-xl bg-muted/50 p-3">
         <summary className="cursor-pointer text-sm font-medium">Repeat</summary>
         <div className="grid gap-2 pt-3">
           <SelectField label="Repeats" name="repeatWeeks" options={REPEAT} />
