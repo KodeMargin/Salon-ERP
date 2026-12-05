@@ -1,5 +1,5 @@
 import {
-  Banknote, BarChart3, CalendarDays, Clock, CreditCard, Gauge, HandCoins, KeyRound, Layers, LayoutDashboard, ListChecks, Package, Receipt, Scissors,
+  Banknote, BarChart3, CalendarDays, Clock, CreditCard, Gauge, HandCoins, KeyRound, Layers, LayoutDashboard, ListChecks, Package, Receipt, Scissors, ShoppingCart,
   ScrollText, Settings, ShieldCheck, Store, UserCog, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/auth/permissions";
@@ -17,9 +17,10 @@ export const APP_NAV: NavItem[] = [
   // Shown to anyone who works bookings; the page itself says so when a login has no staff profile.
   { href: "/app/me", label: "My time", icon: Clock, group: "Schedule", any: ["my-bookings:view"] },
   { href: "/app/customers", label: "Customers", icon: Users, group: "Clients", any: ["customers:view"] },
-  { href: "/app/sales", label: "Sales", icon: Receipt, group: "Sales", any: ["sales:view"] },
-  { href: "/app/cash", label: "Cash drawer", icon: Banknote, group: "Sales", any: ["cash:close"] },
-  { href: "/app/commission", label: "Commission & tips", icon: HandCoins, group: "Sales", any: ["commission:manage"] },
+  { href: "/app/checkout", label: "Checkout", icon: ShoppingCart, group: "POS", any: ["sales:create"] },
+  { href: "/app/sales", label: "Sales", icon: Receipt, group: "POS", any: ["sales:view"] },
+  { href: "/app/cash", label: "Cash drawer", icon: Banknote, group: "POS", any: ["cash:close"] },
+  { href: "/app/commission", label: "Commission & tips", icon: HandCoins, group: "POS", any: ["commission:manage"] },
   { href: "/app/services", label: "Services", icon: Scissors, group: "Catalogue", any: ["services:view"] },
   { href: "/app/inventory", label: "Inventory", icon: Package, group: "Catalogue", any: ["inventory:manage"] },
   { href: "/app/staff", label: "Staff", icon: UserRound, group: "Catalogue", any: ["staff:view"] },
