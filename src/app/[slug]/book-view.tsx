@@ -215,8 +215,16 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
             <div aria-hidden className="absolute -left-[9999px]">
               <label>Website <input name="website" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
             </div>
+            {/* 1.84: the salon's own terms, agreed to by booking */}
+            {t.booking_terms && (
+              <details className="rounded-lg border p-3 text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">Booking terms</summary>
+                <p className="pt-2 whitespace-pre-line">{t.booking_terms}</p>
+              </details>
+            )}
             <p className="text-xs text-muted-foreground">
               Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policy && <>{policy} </>}
+              {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
               See our <Link href="/privacy" target="_blank" className="underline">privacy policy</Link>.
             </p>
           </ActionForm>

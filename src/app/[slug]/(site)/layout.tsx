@@ -22,10 +22,12 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["p
         </Link>
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
-      <footer className="flex justify-center gap-4 p-4 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 p-4 text-xs text-muted-foreground">
         <Link href="/privacy" className="hover:underline">Privacy</Link>
         <Link href="/terms" className="hover:underline">Terms</Link>
         <span>Booking by Aura</span>
+        {/* 1.84 cookie notice: true while public pages set no cookies (the auth proxy only runs on /app and /admin) */}
+        <span>No cookies or tracking on this page</span>
       </footer>
     </div>
   );

@@ -1,9 +1,11 @@
 import { createNeonAuth } from "@neon/auth/next/server";
 import { createHash } from "node:crypto";
+import { cookies } from "next/headers";
 import { forbidden, notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
-import { withUser } from "@/lib/db";
+import { pool, withUser } from "@/lib/db";
+import { sign, unsign } from "@/lib/security";
 import { ALL_PERMISSIONS, type Permission } from "./permissions";
 
 export const auth = createNeonAuth({
@@ -33,9 +35,52 @@ export const unauthorized = () => Response.json({ error: "Unauthorized" }, { sta
 /** sha256 hex, for invite and booking-manage tokens. */
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
+// ============ 1.03 two-factor ============
+// The `mfa` cookie is the session id signed with DATA_KEY: this session has passed its code.
+export const MFA_COOKIE = "mfa";
+export const ACTING_COOKIE = "acting";
+const cookieOpts = { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax" as const, path: "/" };
+
+export const sessionId = async () => ((await getSession())?.session as { id?: string } | undefined)?.id ?? null;
+
+/** After a correct code: this session needn't ask again (30 days, or until it ends). */
+export async function markMfaPassed() {
+  const id = await sessionId();
+  if (id) (await cookies()).set(MFA_COOKIE, sign(id), { ...cookieOpts, maxAge: 30 * 86400 });
+}
+
+/** Whether this user has 2FA on, and whether they must (owners and platform admins, when the platform requires it). */
+export const mfaStatus = cache(async (userId: string) => {
+  const { rows: [r] } = await pool.query(
+    `select exists (select 1 from user_totp where user_id = $1 and enabled_at is not null) enrolled,
+            (select require_2fa from platform_settings) required`, [userId]);
+  return r as { enrolled: boolean; required: boolean };
+});
+
+/** Sends the user to /login/2fa until this session has passed a code. Support sessions (impersonation) are the admin's own. */
+async function requireSecondFactor(userId: string, mustHave: boolean) {
+  if (await impersonatedBy()) return;
+  const [{ enrolled, required }, id, jar] = await Promise.all([mfaStatus(userId), sessionId(), cookies()]);
+  if (!enrolled && !(mustHave && required)) return;
+  if (!enrolled || unsign(jar.get(MFA_COOKIE)?.value) !== id) redirect("/login/2fa");
+}
+
+// ============ 1.80 PIN switching ============
+/** Who is acting at a shared device: the session id and member, signed. Only read while the salon has PIN switching on. */
+export async function setActing(userId: string | null) {
+  const [id, jar] = await Promise.all([sessionId(), cookies()]);
+  if (!userId || !id) jar.delete(ACTING_COOKIE);
+  else jar.set(ACTING_COOKIE, sign(`${id}:${userId}`), { ...cookieOpts, maxAge: 12 * 3600 });
+}
+
 export type TenantContext = {
   user: { id: string; email: string; name: string };
-  tenant: { id: string; slug: string; name: string; timezone: string; currency: string; subscriptionStatus: string; logoUrl: string | null };
+  /** Set while someone else is acting on this login's device with their PIN (1.80): the login's own user. */
+  device: { id: string; name: string; email: string } | null;
+  tenant: {
+    id: string; slug: string; name: string; timezone: string; currency: string; subscriptionStatus: string; logoUrl: string | null;
+    idleLogoutMin: number | null; pinSwitching: boolean; flags: string[];
+  };
   role: { id: string; name: string; isOwner: boolean };
   /** The login's staff profile, if any: "own bookings" are this staff member's. */
   staffId: string | null;
@@ -43,29 +88,52 @@ export type TenantContext = {
   can: (p: Permission) => boolean;
 };
 
-/** Signed-in user + their salon and role. Redirects to /login otherwise. One DB read per request. */
-export const getTenantContext = cache(async (): Promise<TenantContext> => {
-  const user = await currentUser();
-  if (!user) redirect("/login");
+async function membership(userId: string, tenantId: string | null) {
   // ponytail: first membership wins; add a tenant switcher when someone belongs to two salons.
-  const m = await withUser(user.id, async (c) => {
+  return withUser(userId, async (c) => {
     const { rows } = await c.query(
-      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, m.staff_id,
-              r.id role_id, r.name role_name, r.is_owner,
+      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, t.idle_logout_min, t.pin_switching, t.flags,
+              m.staff_id, r.id role_id, r.name role_name, r.is_owner,
               array(select permission from role_permissions rp where rp.role_id = r.id) permissions
          from tenant_members m join tenants t on t.id = m.tenant_id
          join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
-        where m.user_id = $1 order by t.created_at limit 1`,
-      [user.id],
+        where m.user_id = $1 and ($2::uuid is null or t.id = $2) order by t.created_at limit 1`,
+      [userId, tenantId],
     );
     return rows[0];
   });
-  if (!m) redirect((user as { role?: string }).role === "admin" ? "/admin" : "/login?error=no-salon"); // platform admins have no salon
+}
+
+/**
+ * Signed-in user + their salon and role. Redirects to /login otherwise, and to /login/2fa until a required code is in.
+ * With PIN switching on (1.80), `user` is whoever unlocked the device with their PIN; `device` is the login itself.
+ */
+export const getTenantContext = cache(async (): Promise<TenantContext> => {
+  const user = await currentUser();
+  if (!user) redirect("/login");
+  const own = await membership(user.id, null);
+  if (!own) redirect((user as { role?: string }).role === "admin" ? "/admin" : "/login?error=no-salon"); // platform admins have no salon
+  await requireSecondFactor(user.id, own.is_owner);
+
+  let m = own, actor: { id: string; email: string; name: string } = user, device: TenantContext["device"] = null;
+  // 1.80, only while the salon has it on and the platform hasn't switched the feature off (1.07)
+  const acting = own.pin_switching && own.flags.includes("pin_switching") ? unsign((await cookies()).get(ACTING_COOKIE)?.value)?.split(":") : undefined;
+  if (acting?.[0] === (await sessionId()) && acting[1] !== user.id) {
+    const [other, { rows: [u] }] = await Promise.all([
+      membership(acting[1], own.id),
+      pool.query(`select id, name, email from neon_auth."user" where id = $1`, [acting[1]]),
+    ]);
+    if (other && u) [m, actor, device] = [other, u, { id: user.id, name: user.name, email: user.email }];
+  }
   // Exactly what has_perm() sees, so the UI never offers what RLS refuses.
   const permissions: Permission[] = m.is_owner ? ALL_PERMISSIONS : m.permissions;
   return {
-    user: { id: user.id, email: user.email, name: user.name },
-    tenant: { id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status, logoUrl: m.logo_url },
+    user: { id: actor.id, email: actor.email, name: actor.name },
+    device,
+    tenant: {
+      id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status,
+      logoUrl: m.logo_url, idleLogoutMin: m.idle_logout_min, pinSwitching: m.pin_switching && m.flags.includes("pin_switching"), flags: m.flags,
+    },
     role: { id: m.role_id, name: m.role_name, isOwner: m.is_owner },
     staffId: m.staff_id,
     permissions,
@@ -87,5 +155,6 @@ export async function requireAdmin() {
   const user = await currentUser();
   if (!user) redirect("/login");
   if ((user as { role?: string }).role !== "admin") notFound();
+  await requireSecondFactor(user.id, true);
   return user;
 }

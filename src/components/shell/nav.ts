@@ -1,5 +1,5 @@
 import {
-  Banknote, BarChart3, CalendarDays, Clock, CreditCard, HandCoins, KeyRound, LayoutDashboard, ListChecks, Package, Receipt, Scissors,
+  Banknote, BarChart3, CalendarDays, Clock, CreditCard, Gauge, HandCoins, KeyRound, Layers, LayoutDashboard, ListChecks, Package, Receipt, Scissors,
   ScrollText, Settings, ShieldCheck, Store, UserCog, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/auth/permissions";
@@ -34,6 +34,8 @@ export const ADMIN_NAV: NavItem[] = [
   { href: "/admin", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/admin/tenants", label: "Salons", icon: Store, group: "Business" },
   { href: "/admin/billing", label: "Billing", icon: CreditCard, group: "Business" },
+  { href: "/admin/plans", label: "Plans", icon: Layers, group: "Business" },
+  { href: "/admin/usage", label: "Usage", icon: Gauge, group: "Business" },
   { href: "/admin/reports", label: "Reports", icon: BarChart3, group: "Business" },
   { href: "/admin/calendar", label: "Calendar", icon: CalendarDays, group: "Business" },
   { href: "/admin/users", label: "Users", icon: Users, group: "Access" },

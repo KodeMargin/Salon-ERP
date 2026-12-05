@@ -3,6 +3,7 @@ import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { PageHeader, Panel } from "@/components/page-header";
 import { getPlatformSettings } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
+import { pool } from "@/lib/db";
 import { saveSettings } from "./actions";
 
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: c }));
@@ -10,7 +11,7 @@ const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: 
 /** Platform-wide defaults: what a new salon starts with, and how the platform bills. */
 export default async function SettingsPage() {
   await requireAdmin();
-  const s = await getPlatformSettings();
+  const [s, { rows: plans }] = await Promise.all([getPlatformSettings(), pool.query("select id, name from plans where is_active order by monthly_fee, name")]);
 
   return (
     <Panel className="grid gap-6">
@@ -20,7 +21,16 @@ export default async function SettingsPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Platform name" name="platformName" defaultValue={s.platform_name} required maxLength={60} />
           <Field label="Support email" name="supportEmail" type="email" defaultValue={s.support_email ?? ""} maxLength={200} />
+          <Field label="Help centre link (shown in the salon app)" name="helpUrl" type="url" placeholder="https://help.example.com" defaultValue={s.help_url ?? ""} />
         </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="signupOpen" defaultChecked={s.signup_open} className="size-4 accent-primary" />
+          Anyone can start a salon on a free trial at /signup
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" name="require2fa" defaultChecked={s.require_2fa} className="size-4 accent-primary" />
+          Salon owners and platform admins must use two-factor sign-in
+        </label>
 
         <h2 className="pt-2 text-sm font-medium">Billing</h2>
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -34,6 +44,8 @@ export default async function SettingsPage() {
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField label="Time zone" name="defaultTimezone" options={tzOptions()} defaultValue={s.default_timezone} />
           <SelectField label="Currency" name="defaultCurrency" options={currencyOptions} defaultValue={s.default_currency} />
+          <SelectField label="Plan" name="defaultPlanId" defaultValue={s.default_plan_id ?? ""}
+            options={[{ value: "", label: "No plan (no limits)" }, ...plans.map((p) => ({ value: p.id, label: p.name }))]} />
         </div>
       </ActionForm>
     </Panel>

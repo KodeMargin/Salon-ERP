@@ -6,6 +6,7 @@ import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDate, formatPrice, formatTime } from "@/lib/format";
 import { STATUS_CARD, StatusPill } from "./bookings/status";
+import { Checklist } from "./checklist";
 import { MiniCalendar, NewBookings } from "./rail";
 import { LINES, OCCUPANCY, VISITS } from "./reports/data";
 
@@ -40,7 +41,7 @@ export default async function Dashboard() {
         `select v.name, count(*) n from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
           where ${inRange} and b.status not in ('cancelled', 'no_show') group by v.name order by n desc, v.name limit 5`,
         range(addDays(today, -30), addDays(today, 1))),
-      // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) will carry this too.
+      // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) also says when each one runs low.
       c.query("select count(*)::int n from products where tenant_id = $1 and is_active and retail_stock + pro_stock <= reorder_level", [tenant.id]),
       ...(figures ? [
         c.query(`select coalesce(sum(booked), 0)::float8 booked, coalesce(sum(available), 0)::float8 available from (${OCCUPANCY}) o`, thisWeek),
@@ -63,6 +64,7 @@ export default async function Dashboard() {
   return (
     <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="grid min-w-0 gap-4">
+        {can("settings:update") && <Checklist ctx={ctx} />}
         {low.n > 0 && (
           <Link href="/app/inventory?show=low" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 hover:underline">
             {low.n === 1 ? "1 product is" : `${low.n} products are`} low on stock.

@@ -31,7 +31,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       c.query("select id, name, price from bundles where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select phone from tenants where id = $1", [tenant.id]),
-      c.query("select id, name, email, phone, alerts, allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
+      c.query("select id, name, email, phone, alerts, unseal(allergies) allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
     ]);
     return { services, bundles, staff, customer, country: t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : "" };
   });

@@ -23,7 +23,7 @@ async function Guard({ children }: { children: React.ReactNode }) {
       collapsed={jar.get("sidebar")?.value === "collapsed"}
       dark={jar.get("theme")?.value === "dark"}
       actions={<Link href="/admin/tenants/new" className={buttonVariants({ className: "h-9 px-3" })}><Plus /> <span className="max-sm:sr-only">New salon</span></Link>}
-      userMenu={<UserMenu name={admin.name} email={admin.email} detail="Platform admin" signOut={signOut} />}
+      userMenu={<UserMenu name={admin.name} email={admin.email} detail="Platform admin" signOut={signOut} items={[{ href: "/admin/account", label: "Account and security" }]} />}
     >
       {children}
     </AppShell>

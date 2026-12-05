@@ -16,11 +16,24 @@ export type Db = Pick<PoolClient, "query">;
 /** Runs fn in one transaction as app_user with RLS on for userId. Every /app query goes through here. */
 export function withUser<T>(userId: string, fn: (client: PoolClient) => Promise<T>): Promise<T> {
   return transaction(async (client) => {
-    // Both settings are transaction-local, so they're gone before the pooled connection is reused.
-    await client.query("select set_config('role', 'app_user', true), set_config('app.user_id', $1, true)", [userId]);
+    // All settings are transaction-local, so they're gone before the pooled connection is reused.
+    // app.data_key: seal()/unseal() of the encrypted customer fields (1.81, 015_platform_security.sql).
+    await client.query(
+      "select set_config('role', 'app_user', true), set_config('app.user_id', $1, true), set_config('app.data_key', $2, true)",
+      [userId, dataKey()]);
     return fn(client);
   });
 }
+
+/** The key for encrypted columns and secrets. Throws when unset, so nothing is ever stored in the clear. */
+export function dataKey() {
+  const k = process.env.DATA_KEY;
+  if (!k || k.length < 32) throw new Error("DATA_KEY must be set (32+ characters).");
+  return k;
+}
+
+/** Puts the data key into an owner-role transaction() that reads encrypted columns (the data export). */
+export const withDataKey = (c: Db) => c.query("select set_config('app.data_key', $1, true)", [dataKey()]);
 
 /** One transaction as the owner role (bypasses RLS): public pages and cron, always filtered by tenant_id. */
 export async function transaction<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

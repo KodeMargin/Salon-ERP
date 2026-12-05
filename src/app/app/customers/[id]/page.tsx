@@ -36,7 +36,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   const data = await withUser(user.id, async (db) => {
     const q = (sql: string, args: unknown[]) => db.query(sql, args).then((r) => r.rows);
     const [[c], bookings, sales, products, formulas, consents, staff] = await Promise.all([
-      q(`select c.*, c.birthday::text bday, ps.name preferred_staff from customers c left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
+      q(`select c.*, unseal(c.notes) notes, unseal(c.allergies) allergies, unseal(c.sensitivities) sensitivities, c.birthday::text bday, ps.name preferred_staff from customers c left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
           where c.tenant_id = $1 and c.id = $2`, [tenant.id, id]),
       q(`select b.id, b.appointment_id, b.start_at, to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, b.status, b.price, v.name service, s.name staff
            from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id

@@ -7,7 +7,7 @@ import { formatPrice } from "@/lib/format";
 export type PublicTenant = Rules & {
   slug: string; name: string; logo_url: string | null; brand_color: string | null; phone: string | null; email: string | null;
   address: string | null; instagram: string | null; facebook: string | null; tiktok: string | null; website: string | null; about: string | null; currency: string; subscription_status: string;
-  cancel_window_hours: number | null; late_cancel_fee: string | null; no_show_fee: string | null;
+  cancel_window_hours: number | null; late_cancel_fee: string | null; no_show_fee: string | null; booking_terms: string | null;
 };
 
 /** Public pages read with `pool` (no RLS), so everything after this filters by the tenant id it returns. */

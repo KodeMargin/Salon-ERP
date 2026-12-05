@@ -106,3 +106,16 @@ export async function inviteAdmin(_: FormState, form: FormData): Promise<FormSta
   refresh();
   return { ok: `Created an admin account for ${email} and emailed them a link to set their password.` };
 }
+
+/** 1.03: for a lost phone. Their 2FA is removed and their sessions end; owners and admins set it up again at next sign-in. */
+export async function resetTwoFactor(userId: string): Promise<FormState> {
+  const me = await requireAdmin();
+  const u = await target(userId);
+  if (!u) return { error: "Unknown user." };
+  const { rowCount } = await pool.query("delete from user_totp where user_id = $1", [userId]);
+  if (!rowCount) return { error: `${u.email} doesn't use two-factor.` };
+  await authAdmin.revokeUserSessions({ userId });
+  await logAdmin(me, "user.2fa_reset", { targetUserId: userId });
+  refresh();
+  return { ok: `Two-factor reset for ${u.email}; they're signed out everywhere.` };
+}

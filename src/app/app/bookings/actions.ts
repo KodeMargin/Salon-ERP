@@ -15,6 +15,7 @@ import { getTenantContext, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
+import { planLimit } from "@/lib/plans";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
 import { OPEN, STATUSES, UPCOMING } from "./status";
 
@@ -311,7 +312,7 @@ export async function createManualBooking(_: FormState, form: FormData): Promise
     redirect(`/app/calendar?date=${first.date}&booking=${first.id}`);
   } catch (e) {
     if (conflict(e)) return OVERLAP;
-    throw e;
+    return planLimit(e); // 1.06 bookings a month; rethrows anything else (the redirect too)
   }
 }
 

@@ -11,6 +11,7 @@ import { pool, withUser, type Db } from "@/lib/db";
 import { send, timeOffRequest } from "@/lib/email";
 import { formatPeriod, WEEK } from "@/lib/format";
 import { fromCents, parseDiscount } from "@/lib/money";
+import { planLimit } from "@/lib/plans";
 import { checkbox, firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
 
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
@@ -21,14 +22,19 @@ export async function addStaff(_: FormState, form: FormData): Promise<FormState>
   const { user, tenant } = await requirePermission("staff:manage");
   const input = z.object({ name, email: optionalEmail }).safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
-  const id = await withUser(user.id, async (c) => {
-    const { rows } = await c.query(
-      `insert into staff (tenant_id, name, email, sort_order)
-       select $1, $2, $3, coalesce(max(sort_order) + 1, 0) from staff where tenant_id = $1 returning id`,
-      [tenant.id, input.data.name, input.data.email],
-    );
-    return rows[0].id as string;
-  });
+  let id: string;
+  try {
+    id = await withUser(user.id, async (c) => {
+      const { rows } = await c.query(
+        `insert into staff (tenant_id, name, email, sort_order)
+         select $1, $2, $3, coalesce(max(sort_order) + 1, 0) from staff where tenant_id = $1 returning id`,
+        [tenant.id, input.data.name, input.data.email],
+      );
+      return rows[0].id as string;
+    });
+  } catch (e) {
+    return planLimit(e); // 1.06 active staff
+  }
   redirect(`/app/staff/${id}`);
 }
 
@@ -50,12 +56,16 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
   const s = input.data;
   const phone = s.phone ? toE164(s.phone) : null;
   if (s.phone && !phone) return { error: "Enter the phone number with + and the country code, e.g. +94 77 123 4567." };
-  await withUser(user.id, (c) =>
-    c.query(
-      "update staff set name = $3, email = $4, photo_url = $5, bio = $6, is_active = $7, level_id = $8, phone = $9 where tenant_id = $1 and id = $2",
-      [tenant.id, id, s.name, s.email, s.photoUrl, s.bio, s.isActive, s.levelId, phone],
-    ),
-  );
+  try {
+    await withUser(user.id, (c) =>
+      c.query(
+        "update staff set name = $3, email = $4, photo_url = $5, bio = $6, is_active = $7, level_id = $8, phone = $9 where tenant_id = $1 and id = $2",
+        [tenant.id, id, s.name, s.email, s.photoUrl, s.bio, s.isActive, s.levelId, phone],
+      ),
+    );
+  } catch (e) {
+    return planLimit(e); // 1.06: making someone active again
+  }
   refresh();
   return { ok: "Saved." };
 }

@@ -7,7 +7,7 @@ import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { banUser, revokeSessions, sendPasswordReset, setPlatformAdmin, unbanUser } from "../actions";
+import { banUser, resetTwoFactor, revokeSessions, sendPasswordReset, setPlatformAdmin, unbanUser } from "../actions";
 
 const tz = "UTC";
 
@@ -46,6 +46,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
         <div className="flex flex-wrap gap-2">
           <ActionForm action={sendPasswordReset.bind(null, u.id)} submit="Send password reset" variant="outline"><></></ActionForm>
           <ActionForm action={revokeSessions.bind(null, u.id)} submit="Sign out everywhere" variant="outline"><></></ActionForm>
+          <ActionForm action={resetTwoFactor.bind(null, u.id)} submit="Reset two-factor" variant="outline"><></></ActionForm>
           {!self && (u.banned
             ? <ActionForm action={unbanUser.bind(null, u.id)} submit="Unban" variant="outline"><></></ActionForm>
             : (

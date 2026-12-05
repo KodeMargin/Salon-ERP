@@ -6,6 +6,8 @@ import pg from "pg";
 const dir = new URL("./migrations/", import.meta.url);
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL_UNPOOLED });
 await client.connect();
+// 015 onwards encrypt columns with the app's key (src/lib/db.ts); without it they fail rather than store plaintext.
+if (process.env.DATA_KEY) await client.query("select set_config('app.data_key', $1, false)", [process.env.DATA_KEY]);
 await client.query(
   "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())",
 );

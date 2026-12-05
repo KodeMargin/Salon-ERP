@@ -16,3 +16,30 @@ export function csvResponse(filename: string, rows: unknown[][]) {
     },
   });
 }
+
+/**
+ * CSV text → rows of cells (1.09 import). Quotes, "" escapes, newlines inside quotes, CRLF and a BOM are handled;
+ * the delimiter is whichever of , ; or tab the header line uses most (Excel in many locales saves with ;).
+ */
+export function parseCsv(text: string): string[][] {
+  const s = text.replace(/^﻿/, "");
+  const head = s.slice(0, s.search(/\r?\n|$/));
+  const d = [",", ";", "\t"].map((c) => [c, head.split(c).length] as const).sort((a, b) => b[1] - a[1])[0][0];
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quoted) {
+      if (c === '"' && s[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') quoted = false;
+      else cell += c;
+    } else if (c === '"' && cell === "") quoted = true;
+    else if (c === d) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && s[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+}

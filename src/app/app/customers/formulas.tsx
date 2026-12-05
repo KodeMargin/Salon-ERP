@@ -9,7 +9,7 @@ export type Formula = {
 };
 
 /** The query's select list: alias the table `f`, join staff as `fs`. */
-export const FORMULA_COLUMNS = "f.id, f.product, f.ratio, f.developer, f.processing_min, f.notes, fs.name staff, f.created_at";
+export const FORMULA_COLUMNS = "f.id, f.product, f.ratio, f.developer, f.processing_min, unseal(f.notes) notes, fs.name staff, f.created_at";
 
 export function FormulaList({ formulas, tz, canDelete }: { formulas: Formula[]; tz: string; canDelete?: boolean }) {
   if (!formulas.length) return <p className="text-sm text-muted-foreground">No formulas yet.</p>;

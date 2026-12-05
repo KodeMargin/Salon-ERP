@@ -15,3 +15,11 @@ test("csvResponse has a BOM and CRLF lines", async () => {
   const body = Buffer.from(await csvResponse("x.csv", [["a", 1], ["b", 2]]).arrayBuffer()).toString("utf8");
   assert.equal(body, '﻿"a","1"\r\n"b","2"\r\n');
 });
+
+test("parseCsv reads quotes, embedded newlines, CRLF, a BOM and ; files", async () => {
+  const { parseCsv } = await import("./csv.ts");
+  assert.deepEqual(parseCsv('﻿name,notes\r\n"Doe, Jane","said ""hi""\nthen left"\r\n\r\nBob,\n'),
+    [["name", "notes"], ["Doe, Jane", 'said "hi"\nthen left'], ["Bob", ""]]);
+  assert.deepEqual(parseCsv("name;price\nCut;25,50"), [["name", "price"], ["Cut", "25,50"]]);
+  assert.deepEqual(parseCsv("a\tb\n1\t2"), [["a", "b"], ["1", "2"]]);
+});

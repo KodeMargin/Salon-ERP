@@ -63,6 +63,7 @@ export async function book(slug: string, base: string, picked: z.input<typeof ch
     });
   } catch (e) {
     if (e === TAKEN) return { error: SLOT_TAKEN };
+    if ((e as { code?: string }).code === "PL001") return { error: "Online booking is full for this month. Please call the salon to book." };
     throw e;
   }
   after(() => notify(pool, t.id, booked.id, "created", token.token));

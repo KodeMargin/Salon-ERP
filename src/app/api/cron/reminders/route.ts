@@ -43,5 +43,7 @@ export async function GET(req: Request) {
     sent++;
   }
   console.log(`[cron] reminders claimed: ${rows.length}, sent: ${sent}`);
+  // 1.83: notifications are kept 90 days.
+  await pool.query("delete from notifications where created_at < now() - interval '90 days'");
   return Response.json({ claimed: rows.length, sent });
 }

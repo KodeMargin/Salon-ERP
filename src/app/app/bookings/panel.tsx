@@ -24,7 +24,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
                 extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
                 v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
-                c.allergies, c.drink, c.sensitivities, ps.name preferred_staff,
+                unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
                 (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
                    select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
                     where f.tenant_id = b.tenant_id and f.customer_id = b.customer_id order by f.created_at desc limit 3) f) formulas,

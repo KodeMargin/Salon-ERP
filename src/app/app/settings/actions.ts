@@ -4,9 +4,9 @@ import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { getTenantContext, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
-import { withUser } from "@/lib/db";
+import { pool, withUser } from "@/lib/db";
 import { TEMPLATES } from "@/lib/email";
 import { Bucket, imageType, LOGO_KEY, LOGO_TYPES, s3 } from "@/lib/storage";
 import { checkbox, firstIssue, optional, optionalEmail, socialHandle, websiteUrl } from "@/lib/validation";
@@ -128,6 +128,8 @@ const rulesSchema = z.object({
     .transform((v) => (v === "" ? null : v)),
   lateCancelFee: z.union([z.literal(""), z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter fees like 10 or 12.50.")]).transform((v) => v || null),
   noShowFee: z.union([z.literal(""), z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter fees like 10 or 12.50.")]).transform((v) => v || null),
+  // 1.84: shown with the policy on the booking form
+  bookingTerms: optional(3000),
 });
 
 export async function saveRules(_: FormState, form: FormData): Promise<FormState> {
@@ -138,8 +140,8 @@ export async function saveRules(_: FormState, form: FormData): Promise<FormState
   await withUser(user.id, (c) =>
     c.query(
       `update tenants set slot_interval_min = $2, min_notice_min = $3, max_advance_days = $4, buffer_min = $5,
-              cancel_window_hours = $6, late_cancel_fee = $7, no_show_fee = $8 where id = $1`,
-      [tenant.id, r.slotInterval, r.minNotice, r.maxAdvance, r.buffer, r.cancelWindow, r.lateCancelFee, r.noShowFee],
+              cancel_window_hours = $6, late_cancel_fee = $7, no_show_fee = $8, booking_terms = $9 where id = $1`,
+      [tenant.id, r.slotInterval, r.minNotice, r.maxAdvance, r.buffer, r.cancelWindow, r.lateCancelFee, r.noShowFee, r.bookingTerms],
     ),
   );
   refresh();
@@ -275,3 +277,37 @@ export async function resetTemplate(event: string): Promise<FormState> {
   return { ok: "Back to the default wording." };
 }
 
+
+// ============ 1.79 auto-logout, 1.80 PIN switching, 1.07 support access (§12–§13) ============
+
+const securitySchema = z.object({
+  idleLogout: z.union([z.literal(""), z.coerce.number().int("Enter whole minutes.").min(5, "At least 5 minutes.").max(720, "At most 12 hours (720 minutes).")])
+    .transform((v) => (v === "" ? null : v)),
+  pinSwitching: checkbox,
+});
+
+export async function saveSecurity(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requirePermission("settings:update");
+  const input = securitySchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  await withUser(user.id, (c) => c.query("update tenants set idle_logout_min = $2, pin_switching = $3 where id = $1",
+    [tenant.id, input.data.idleLogout, input.data.pinSwitching]));
+  refresh();
+  return { ok: "Security settings saved." };
+}
+
+/** Only the owner lets platform support in, for 1–14 days; each grant and revoke is in the salon's audit log. */
+export async function setSupportAccess(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, role } = await getTenantContext();
+  if (!role.isOwner) return { error: "Only the owner can let support in." };
+  const days = z.coerce.number().int().min(0).max(14).safeParse(form.get("days"));
+  if (!days.success) return { error: "Pick how long." };
+  await withUser(user.id, (c) => c.query(
+    "update tenants set support_access_until = case when $2 > 0 then now() + make_interval(days => $2) end where id = $1",
+    [tenant.id, days.data]));
+  await pool.query(
+    "insert into audit_log (tenant_id, actor, action, entity, entity_id, label) values ($1, $2, $3, 'tenant', $1, $4)",
+    [tenant.id, user.id, days.data ? "support.access_granted" : "support.access_revoked", days.data ? `${days.data} day${days.data === 1 ? "" : "s"}` : null]);
+  refresh();
+  return { ok: days.data ? `Support can open your salon for ${days.data} day${days.data === 1 ? "" : "s"}.` : "Support access ended." };
+}
