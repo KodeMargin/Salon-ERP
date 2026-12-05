@@ -5,7 +5,7 @@ import { DialogDone } from "@/components/form-dialog";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
+import { Autocomplete, AutocompleteItem, Combobox, ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -123,6 +123,39 @@ export function SelectField({ label, name, options, defaultValue, hideLabel, cla
           </SelectContent>
         </Select>
       )}
+    </div>
+  );
+}
+
+/**
+ * Free text with themed suggestions (no native <datalist>): pick one or type something new, e.g. a category.
+ * Submits the typed text under `name`, like a plain input.
+ */
+export function SuggestField({ label, name, suggestions, defaultValue, placeholder, maxLength, newHint, id }: {
+  label: string;
+  name: string;
+  suggestions: string[];
+  defaultValue?: string;
+  placeholder?: string;
+  maxLength?: number;
+  /** Shown when the typed text matches no suggestion. */
+  newHint?: string;
+  id?: string;
+}) {
+  const auto = useId();
+  return (
+    <div data-field className="grid gap-2">
+      <Label htmlFor={id ?? auto}>{label}</Label>
+      <Autocomplete items={suggestions} defaultValue={defaultValue} openOnInputClick autoHighlight>
+        <ComboboxInput id={id ?? auto} name={name} placeholder={placeholder} maxLength={maxLength}
+          className="h-9 w-full rounded-lg border-input bg-card px-0 text-sm" />
+        <ComboboxContent className="rounded-xl p-1">
+          {newHint && <ComboboxEmpty>{newHint}</ComboboxEmpty>}
+          <ComboboxList>
+            {(s: string) => <AutocompleteItem key={s} value={s}>{s}</AutocompleteItem>}
+          </ComboboxList>
+        </ComboboxContent>
+      </Autocomplete>
     </div>
   );
 }

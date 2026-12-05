@@ -207,7 +207,7 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
   } catch (e) {
     return refusal(e);
   }
-  redirect(`/app/sales/${result.id}${result.change ? `?change=${fromCents(result.change)}` : ""}`);
+  redirect(`/app/pos/sales/${result.id}${result.change ? `?change=${fromCents(result.change)}` : ""}`);
 }
 
 /** 1.53: pays off what's still owed on a sale, in one go or bit by bit. */

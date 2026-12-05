@@ -11,7 +11,7 @@ import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { ALERTS, Alerts, STATUS_LABEL, UPCOMING } from "../../bookings/status";
-import { SALE_STATUS, SALE_TONE } from "../../sales/data";
+import { SALE_STATUS, SALE_TONE } from "../../pos/sales/data";
 import { anonymiseCustomer, mergeCustomers, saveAlerts, saveConsents, saveCustomerNotes, saveProfile } from "../actions";
 import { FORMULA_COLUMNS, FormulaForm, FormulaList } from "../formulas";
 
@@ -83,7 +83,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           {c.anonymised_at && <span>Personal data deleted on {formatDateTime(c.anonymised_at, tenant.timezone)}</span>}
         </p>
       }>
-        {live && can("sales:create") && <Link href={`/app/checkout?customer=${c.id}`} className={buttonVariants({ variant: "outline" })}>New sale</Link>}
+        {live && can("sales:create") && <Link href={`/app/pos?customer=${c.id}`} className={buttonVariants({ variant: "outline" })}>New sale</Link>}
         {live && can("bookings:create") && <Link href={`/app/bookings/new?customer=${c.id}`} className={buttonVariants()}>New booking</Link>}
       </PageHeader>
 
@@ -254,7 +254,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <ul className="grid gap-1">
             {sales.map((s) => (
               <li key={s.id}>
-                <Link href={`/app/sales/${s.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
+                <Link href={`/app/pos/sales/${s.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
                   <span className="font-medium">Invoice {s.number}</span>
                   {formatDateTime(s.created_at, tenant.timezone)} · {formatPrice(s.total, tenant.currency)}
                   <Tag tone={SALE_TONE[s.status]}>{SALE_STATUS[s.status]}</Tag>

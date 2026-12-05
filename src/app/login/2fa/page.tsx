@@ -43,5 +43,5 @@ async function TwoFactor() {
 }
 
 export default function TwoFactorPage() {
-  return <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}><TwoFactor /></Suspense>;
+  return <Suspense><TwoFactor /></Suspense>;
 }

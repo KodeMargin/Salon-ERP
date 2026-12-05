@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { brandStyle, getPublicTenant } from "../data";
 
 export async function generateMetadata({ params }: LayoutProps<"/[slug]">): Promise<Metadata> {
@@ -35,7 +36,7 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["p
 
 export default function PublicLayout({ params, children }: LayoutProps<"/[slug]">) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+    <Suspense fallback={<div className="mx-auto w-full max-w-xl p-4"><PageSkeleton /></div>}>
       <Branded params={params}>{children}</Branded>
     </Suspense>
   );

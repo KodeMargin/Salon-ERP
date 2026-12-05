@@ -1,4 +1,4 @@
-import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { ActionForm, Field, SelectField, SuggestField } from "@/components/action-form";
 import { PageHeader, Panel } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -6,16 +6,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
+import { MENU_CATEGORIES } from "@/lib/service-menu";
 import { deleteBundle, deleteResource, deleteService, moveCategory, moveService, saveBundle, saveResource, saveService } from "./actions";
+import { MenuPicker } from "./menu-picker";
 
 type Service = {
   id: string; name: string; category: string | null; category_id: string | null; description: string | null;
   duration_min: number; buffer_min: number | null; price: string; price_from: boolean; is_active: boolean; is_addon: boolean; tax_rate_id: string | null;
-  addons: string[]; resources: string[]; level_prices: Record<string, { price: string; duration: number | null }>;
+  addons: string[]; resources: string[]; staff: string[]; level_prices: Record<string, { price: string; duration: number | null }>;
 };
 type Bundle = { id: string; name: string; description: string | null; price: string; is_active: boolean; services: string[] };
 type Option = { value: string; label: string };
-type Ctx = { taxes: Option[]; levels: Option[]; addons: Service[]; resources: { id: string; name: string }[]; pricing: boolean; buffer: number };
+/** staff: null when this login can't change who does what (staff:manage). */
+type Ctx = { categories: string[]; taxes: Option[]; levels: Option[]; addons: Service[]; resources: { id: string; name: string }[]; staff: Option[] | null; pricing: boolean; buffer: number };
 
 const check = "size-4 accent-primary";
 const group = "grid gap-2 rounded-lg border p-3 text-sm";
@@ -26,7 +29,8 @@ function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
     <>
       {s && <input type="hidden" name="id" value={s.id} />}
       <Field label="Name" id={`${p}-name`} name="name" defaultValue={s?.name} required maxLength={100} />
-      <Field label="Category" id={`${p}-category`} name="category" list="categories" placeholder="Hair, Nails, Skin…" defaultValue={s?.category ?? ""} maxLength={50} />
+      <SuggestField label="Category" id={`${p}-category`} name="category" suggestions={x.categories} placeholder="Pick or type, e.g. Nails"
+        defaultValue={s?.category ?? ""} maxLength={50} newHint="Not in the list yet: it becomes a new category." />
       <div className="grid grid-cols-2 gap-2">
         <Field label="Duration (minutes)" id={`${p}-duration`} name="duration" type="number" min={5} max={720} step={5} defaultValue={s?.duration_min ?? 30} required />
         <Field label="Price" id={`${p}-price`} name="price" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={s?.price ?? ""} required disabled={!x.pricing} />
@@ -57,6 +61,19 @@ function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
               <input type="checkbox" name="addon" value={a.id} defaultChecked={s?.addons.includes(a.id)} className={check} /> {a.name}
             </label>
           ))}
+        </fieldset>
+      )}
+      {x.staff && x.staff.length > 0 && !s?.is_addon && (
+        <fieldset className={group}>
+          <legend className="px-1 font-medium">Done by (only they can be booked for it)</legend>
+          <input type="hidden" name="staffField" value="1" />
+          <div className="flex flex-wrap gap-x-4 gap-y-1">
+            {x.staff.map((m) => (
+              <label key={m.value} className="flex items-center gap-2">
+                <input type="checkbox" name="staff" value={m.value} defaultChecked={s?.staff.includes(m.value)} className={check} /> {m.label}
+              </label>
+            ))}
+          </div>
         </fieldset>
       )}
       {x.resources.length > 0 && (
@@ -110,11 +127,12 @@ export default async function ServicesPage() {
   const { user, tenant, can } = await requirePermission("services:view");
   const data = await withUser(user.id, async (c) => {
     const q = (sql: string) => c.query(sql, [tenant.id]).then((r) => r.rows);
-    const [services, categories, rates, levels, resources, bundles, [t]] = await Promise.all([
+    const [services, categories, rates, levels, resources, bundles, [t], staff] = await Promise.all([
       q(`select v.id, v.name, k.name category, v.category_id, v.description, v.duration_min, v.buffer_min, v.price, v.price_from,
                 v.is_active, v.is_addon, v.tax_rate_id,
                 array(select addon_id from service_addons a where a.service_id = v.id) addons,
                 array(select resource_id from service_resources r where r.service_id = v.id) resources,
+                array(select staff_id from staff_services ss where ss.service_id = v.id) staff,
                 coalesce((select json_object_agg(level_id, json_build_object('price', price, 'duration', duration_min))
                             from service_level_prices lp where lp.service_id = v.id), '{}') level_prices
            from services v left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
@@ -126,16 +144,20 @@ export default async function ServicesPage() {
       q(`select b.id, b.name, b.description, b.price, b.is_active, array(select service_id from bundle_services s where s.bundle_id = b.id order by position) services
            from bundles b where b.tenant_id = $1 order by b.sort_order, b.name`),
       q("select buffer_min from tenants where id = $1"),
+      q("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name"),
     ]);
-    return { services: services as Service[], categories, rates, levels, resources, bundles: bundles as Bundle[], buffer: t.buffer_min as number };
+    return { services: services as Service[], categories, rates, levels, resources, bundles: bundles as Bundle[], buffer: t.buffer_min as number, staff };
   });
   const { services, categories, resources, bundles } = data;
   const x: Ctx = {
+    // Own categories first, then the standard ones (src/lib/service-menu.ts) not used yet.
+    categories: [...new Set([...data.categories.map((k) => k.name as string), ...MENU_CATEGORIES])],
     // Rates are added in Settings → Tax & receipts, levels on the Staff page.
     taxes: [{ value: "", label: "No tax" }, ...data.rates.map((r) => ({ value: r.id, label: `${r.name} (${r.rate}%)` }))],
     levels: data.levels.map((l) => ({ value: l.id, label: l.name })),
     addons: services.filter((s) => s.is_addon),
     resources,
+    staff: can("staff:manage") ? data.staff.map((m) => ({ value: m.id, label: m.name })) : null,
     pricing: can("prices:update"),
     buffer: data.buffer,
   };
@@ -149,14 +171,23 @@ export default async function ServicesPage() {
     <Panel className="grid gap-6">
       <fieldset disabled={!can("services:manage")} className="contents">
       <PageHeader title="Services" description="What customers can book: services, extras, packages, and the rooms and equipment they need." />
-      <datalist id="categories">
-        {categories.map((k) => <option key={k.id} value={k.name} />)}
-      </datalist>
 
       {/* Wide screens: the list on the left, the add form beside it. */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
       <div className="grid gap-6">
-      {services.length === 0 && <p className="text-muted-foreground">No services yet. Add the first one.</p>}
+      <details open={services.length < 5} className="group rounded-lg border p-4">
+        <summary className="flex cursor-pointer list-none items-start gap-3 [&::-webkit-details-marker]:hidden">
+          <span className="grid flex-1 gap-0.5">
+            <span className="font-heading text-xl">Add from the salon menu</span>
+            <span className="text-sm text-muted-foreground">Ready-made services for hair, nails, massage, facials, waxing, lashes and makeup. Pick yours and set your prices.</span>
+          </span>
+          <span className="text-sm text-muted-foreground group-open:hidden">Show</span>
+          <span className="hidden text-sm text-muted-foreground group-open:inline">Hide</span>
+        </summary>
+        <div className="pt-4">
+          <MenuPicker have={services.map((s) => s.name.toLowerCase())} staff={x.staff} pricing={x.pricing} currency={tenant.currency} />
+        </div>
+      </details>
 
       {sections.map((k, ki) => {
         const list = byCategory.get(k.id)!;
@@ -186,6 +217,7 @@ export default async function ServicesPage() {
                       </span>
                       {s.is_addon && <Badge variant="outline">Add-on</Badge>}
                       {!s.is_active && <Badge variant="secondary">Hidden</Badge>}
+                      {s.is_active && !s.is_addon && s.staff.length === 0 && <Badge variant="destructive">Nobody does it yet: not bookable</Badge>}
                     </summary>
                     <div className="grid gap-4 pt-4">
                       <ActionForm action={saveService} submit="Save service">

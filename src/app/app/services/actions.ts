@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser, type Db } from "@/lib/db";
+import { SERVICE_MENU } from "@/lib/service-menu";
 import { checkbox, firstIssue, optional } from "@/lib/validation";
 
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
@@ -82,6 +83,12 @@ export async function saveService(_: FormState, form: FormData): Promise<FormSta
     if (!s.isAddon) await c.query(
       `insert into service_addons (tenant_id, service_id, addon_id)
        select $1, $2, v.id from services v where v.tenant_id = $1 and v.id = any($3) and v.is_addon and v.id <> $2`, [tenant.id, id, addons]);
+    // Who does it: the same links as the Staff page edits, so it needs staff:manage (RLS checks it too).
+    if (form.has("staffField") && can("staff:manage")) {
+      await c.query("delete from staff_services where tenant_id = $1 and service_id = $2", [tenant.id, id]);
+      await c.query("insert into staff_services (tenant_id, staff_id, service_id) select $1, unnest($3::uuid[]), $2",
+        [tenant.id, id, form.getAll("staff").map(String).filter(isUuid)]);
+    }
     await c.query("delete from service_resources where tenant_id = $1 and service_id = $2", [tenant.id, id]);
     await c.query("insert into service_resources (tenant_id, service_id, resource_id) select $1, $2, unnest($3::uuid[])", [tenant.id, id, resources]);
     await c.query("delete from service_categories k where tenant_id = $1 and not exists (select 1 from services v where v.category_id = k.id)", [tenant.id]);
@@ -210,4 +217,60 @@ export async function deleteResource(id: string): Promise<FormState> {
   await withUser(user.id, (c) => c.query("delete from resources where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
   return { ok: "Resource deleted." };
+}
+
+/**
+ * Adds the ticked services from the ready-made menu (src/lib/service-menu.ts), plus any the salon typed in a category's
+ * "Add your own" card, each with its minutes and price, in its category, done by the staff ticked for that category.
+ * Menu names come from the menu, not the form; ones the salon already has (any case) are skipped.
+ */
+export async function addFromMenu(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, can } = await requirePermission("services:manage");
+  const pricing = can("prices:update");
+  const picks: { category: string; name: string; minutes: number; price: string; staff: string[] }[] = [];
+  for (const pick of form.getAll("pick").map(String)) {
+    const [ci, si] = pick.split(":").map(Number);
+    const cat = SERVICE_MENU[ci], item = cat?.services[si];
+    if (!item) continue;
+    const name = item[0];
+    const mins = minutes(name).safeParse(form.get(`min_${pick}`));
+    if (!mins.success) return { error: firstIssue(mins.error) };
+    const price = pricing ? money.safeParse(form.get(`price_${pick}`)) : { success: true as const, data: "0" };
+    if (!price.success) return { error: `Enter a price for ${name}, like 2500 or 12.50.` };
+    picks.push({ category: cat.category, name, minutes: mins.data, price: price.data,
+      staff: can("staff:manage") ? form.getAll(`staff_${ci}`).map(String).filter(isUuid) : [] });
+  }
+  // The salon's own services, typed into a category's "Add your own" card.
+  for (const key of form.getAll("own").map(String)) {
+    const cat = SERVICE_MENU[Number(key.split(":")[0])];
+    if (!cat) continue;
+    const name = z.string().trim().min(1, "Enter a name for your own service.").max(100).safeParse(form.get(`own_name_${key}`));
+    if (!name.success) return { error: firstIssue(name.error) };
+    const mins = minutes(name.data).safeParse(form.get(`own_min_${key}`));
+    if (!mins.success) return { error: firstIssue(mins.error) };
+    const price = pricing ? money.safeParse(form.get(`own_price_${key}`)) : { success: true as const, data: "0" };
+    if (!price.success) return { error: `Enter a price for ${name.data}, like 2500 or 12.50.` };
+    picks.push({ category: cat.category, name: name.data, minutes: mins.data, price: price.data,
+      staff: can("staff:manage") ? form.getAll(`staff_${key.split(":")[0]}`).map(String).filter(isUuid) : [] });
+  }
+  if (!picks.length) return { error: "Tick the services you offer first." };
+
+  const added = await withUser(user.id, async (c) => {
+    let n = 0;
+    for (const p of picks) {
+      const cat = await categoryId(c, tenant.id, p.category);
+      const { rows: [row] } = await c.query(
+        `insert into services (tenant_id, name, category_id, duration_min, price, sort_order)
+         select $1, $2, $3, $4, $5, coalesce(max(sort_order) + 1, 0) from services where tenant_id = $1
+         having not exists (select 1 from services where tenant_id = $1 and lower(name) = lower($2)) -- an aggregate always returns a row; HAVING can drop it
+         returning id`, [tenant.id, p.name, cat, p.minutes, p.price]);
+      if (!row) continue;
+      n++;
+      if (p.staff.length) await c.query("insert into staff_services (tenant_id, staff_id, service_id) select $1, unnest($3::uuid[]), $2", [tenant.id, row.id, p.staff]);
+    }
+    await c.query("delete from service_categories k where tenant_id = $1 and not exists (select 1 from services v where v.category_id = k.id)", [tenant.id]);
+    return n;
+  });
+  refresh();
+  return added ? { ok: `Added ${added} service${added === 1 ? "" : "s"}.` } : { error: "You already have all of those." };
 }

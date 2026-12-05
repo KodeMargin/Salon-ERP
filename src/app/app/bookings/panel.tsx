@@ -105,9 +105,9 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
 
           {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
           {b.sale_id && can("sales:view") ? (
-            <Link href={`/app/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
+            <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
           ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
-            <Link href={`/app/checkout?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
+            <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
           )}
 
           <section className="flex flex-wrap gap-2">

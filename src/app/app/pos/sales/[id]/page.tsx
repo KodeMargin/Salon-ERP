@@ -23,7 +23,7 @@ const payMethods = Object.entries(PAYMENT_METHOD).map(([value, label]) => ({ val
 const refundMethods = payMethods.filter((m) => m.value !== "gift_card");
 
 /** One sale: the invoice (1.51) as the customer sees it, and what can still happen to it (1.48, 1.49, 1.53). */
-export default async function SalePage({ params, searchParams }: PageProps<"/app/sales/[id]">) {
+export default async function SalePage({ params, searchParams }: PageProps<"/app/pos/sales/[id]">) {
   const { user, tenant, can } = await requirePermission("sales:view");
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -38,7 +38,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
   return (
     <Panel className="grid gap-6">
       <style>{PRINT}</style>
-      <PageHeader title={`Invoice ${s.number}`} back={{ href: "/app/sales", label: "Sales" }} description={
+      <PageHeader title={`Invoice ${s.number}`} back={{ href: "/app/pos/sales", label: "Sales" }} description={
         <span className="flex flex-wrap items-center gap-x-3">
           <Tag tone={SALE_TONE[s.status]}>{SALE_STATUS[s.status]}</Tag>
           {formatDateTime(s.created_at, tenant.timezone)}

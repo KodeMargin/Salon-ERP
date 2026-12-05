@@ -83,7 +83,7 @@ export default async function CommissionPage({ searchParams }: PageProps<"/app/c
                 {lines.map((l, i) => (
                   <TableRow key={i}>
                     <TableCell className="text-muted-foreground">{formatDateTime(l.created_at, tenant.timezone)}</TableCell>
-                    <TableCell><Link href={`/app/sales/${l.sale_id}`} className="hover:underline">{l.number}</Link></TableCell>
+                    <TableCell><Link href={`/app/pos/sales/${l.sale_id}`} className="hover:underline">{l.number}</Link></TableCell>
                     <TableCell>{l.name}{l.quantity > 1 && ` × ${l.quantity}`}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(l.net)}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.commission === null ? "–" : money(l.commission)}</TableCell>

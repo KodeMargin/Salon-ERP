@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/shell/app-shell";
+import { ShellSkeleton } from "@/components/page-skeleton";
 import { ADMIN_NAV } from "@/components/shell/nav";
 import { UserMenu } from "@/components/shell/user-menu";
 import { buttonVariants } from "@/components/ui/button";
@@ -32,7 +33,7 @@ async function Guard({ children }: { children: React.ReactNode }) {
 
 export default function AdminLayout({ children, modal }: LayoutProps<"/admin">) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+    <Suspense fallback={<ShellSkeleton />}>
       <Guard>{children}</Guard>
       {modal}
     </Suspense>

@@ -97,7 +97,7 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
                   <TableCell className="text-muted-foreground">{formatDateTime(m.created_at, tenant.timezone)}</TableCell>
                   <TableCell>
                     {KIND[m.kind]}
-                    {m.number && <> · <Link href={`/app/sales/${m.sale_id}`} className="hover:underline">invoice {m.number}</Link></>}
+                    {m.number && <> · <Link href={`/app/pos/sales/${m.sale_id}`} className="hover:underline">invoice {m.number}</Link></>}
                   </TableCell>
                   <TableCell>{POOL[m.stock]}</TableCell>
                   <TableCell className="text-right tabular-nums">{m.quantity > 0 ? `+${m.quantity}` : m.quantity}</TableCell>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SelectField } from "@/components/action-form";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -65,20 +66,15 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
       <form className="grid gap-3">
         <div className="flex max-w-xl flex-wrap gap-2">
           <Input name="q" type="search" placeholder="Name, email or phone" defaultValue={q} aria-label="Search customers" className="min-w-48 flex-1" />
-          <select name="sort" defaultValue={sort} aria-label="Sort by" className={field}>
-            {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-          </select>
+          <SelectField label="Sort by" hideLabel name="sort" defaultValue={sort} className="w-48"
+            options={Object.entries(SORTS).map(([k, s]) => ({ value: k, label: s.label }))} />
           <Button type="submit" variant="outline">Search</Button>
         </div>
         <details open={filtered} className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">Filters{filtered && " (on)"}</summary>
           <div className="flex flex-wrap items-end gap-3 pt-2">
-            <label className="grid gap-1">Tag
-              <select name="tag" defaultValue={f.tag ?? ""} className={field}>
-                <option value="">Any</option>
-                {tags.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
+            <SelectField label="Tag" name="tag" defaultValue={f.tag ?? ""} className="w-44 gap-1"
+              options={[{ value: "", label: "Any" }, ...tags.map((t) => ({ value: t, label: t }))]} />
             <label className="grid gap-1">Last visit from<input type="date" name="from" defaultValue={f.from ?? ""} className={field} /></label>
             <label className="grid gap-1">to<input type="date" name="to" defaultValue={f.to ?? ""} className={field} /></label>
             <label className="grid gap-1">Spent at least<input type="number" name="min" min={0} step="0.01" defaultValue={f.min ?? ""} className={`${field} w-28`} /></label>

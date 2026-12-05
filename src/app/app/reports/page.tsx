@@ -7,7 +7,7 @@ import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { reportFilter } from "../commission/data";
-import { PrintButton } from "../sales/[id]/print-button";
+import { PrintButton } from "../pos/sales/[id]/print-button";
 import { type Col, pickReport, REPORTS } from "./data";
 
 const input = "h-9 rounded-lg border border-input bg-card px-3 text-sm";

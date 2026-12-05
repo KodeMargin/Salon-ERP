@@ -5,6 +5,8 @@ import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { PAYMENT_METHOD } from "@/lib/email";
 import { formatDateTime, formatPrice } from "@/lib/format";
+import Link from "next/link";
+import { waitingToPay } from "../data";
 import { closeDrawer, moveCash, openDrawer } from "./actions";
 
 type Takings = { method: string; amount: string }[] | null;
@@ -15,17 +17,19 @@ type Takings = { method: string; amount: string }[] | null;
  */
 export default async function CashPage() {
   const { user, tenant } = await requirePermission("cash:close");
-  const { open, moves, history } = await withUser(user.id, async (c) => {
+  const { open, moves, history, waiting } = await withUser(user.id, async (c) => {
     const { rows: [open] } = await c.query(
       `select s.id, s.opened_at, s.opening_float, cash_expected(s.id) expected, (select json_agg(t) from cash_takings(s.id) t) takings
          from cash_sessions s where s.tenant_id = $1 and s.closed_at is null`, [tenant.id]);
-    const [{ rows: moves }, { rows: history }] = await Promise.all([
+    const [{ rows: moves }, { rows: history }, waiting] = await Promise.all([
       c.query("select amount, reason, created_at from cash_movements where tenant_id = $1 and session_id = $2 order by created_at", [tenant.id, open?.id ?? null]),
       c.query(
         `select s.id, s.opened_at, s.closed_at, s.expected, s.counted, (select json_agg(t) from cash_takings(s.id) t) takings
            from cash_sessions s where s.tenant_id = $1 and s.closed_at is not null order by s.opened_at desc limit 30`, [tenant.id]),
+      // Like Zenoti's open-invoice check at register close: warn, don't block.
+      open ? waitingToPay(c, tenant.id, tenant.timezone) : [],
     ]);
-    return { open, moves, history };
+    return { open, moves, history, waiting };
   });
   const money = (v: string | number) => formatPrice(v, tenant.currency);
   const byMethod = (t: Takings) => (t ?? []).filter((x) => Number(x.amount)).map((x) => `${PAYMENT_METHOD[x.method]} ${money(x.amount)}`).join(" · ") || "No takings";
@@ -65,6 +69,12 @@ export default async function CashPage() {
               <Field label="Reason" name="reason" required maxLength={200} placeholder="Change from the bank" />
             </ActionForm>
             <ActionForm action={closeDrawer.bind(null, open.id)} submit="Close drawer">
+              {waiting.length > 0 && (
+                <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
+                  {waiting.length === 1 ? "1 visit today is" : `${waiting.length} visits today are`} still waiting to pay.{" "}
+                  <Link href="/app/pos" className="font-medium underline">Check out</Link>
+                </p>
+              )}
               <Field label="Counted cash" name="counted" inputMode="decimal" required />
               <p className="text-xs text-muted-foreground">Closing ends the day: sales made before it can be refunded but no longer voided.</p>
             </ActionForm>

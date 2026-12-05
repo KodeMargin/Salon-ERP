@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import Link from "next/link";
 import { Suspense } from "react";
 import { AppShell } from "@/components/shell/app-shell";
+import { ShellSkeleton } from "@/components/page-skeleton";
 import { Bell } from "@/components/shell/bell";
 import { IdleLogout } from "@/components/shell/idle-logout";
 import { APP_NAV, visibleHrefs } from "@/components/shell/nav";
@@ -78,7 +79,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
 
 export default function AppLayout({ children, modal }: LayoutProps<"/app">) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+    <Suspense fallback={<ShellSkeleton />}>
       <Shell>{children}</Shell>
       {modal}
     </Suspense>

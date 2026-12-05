@@ -77,7 +77,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
                 <TableCell>{r.actor ? r.who ?? "Former team member" : r.action === "support.accessed" ? "Platform support" : "Customer or system"}</TableCell>
                 <TableCell>{ACTION[r.action] ?? r.action}</TableCell>
                 <TableCell>
-                  {r.entity === "sale" ? <Link href={`/app/sales/${r.entity_id}`} className="hover:underline">Invoice {r.label}</Link> : r.label}
+                  {r.entity === "sale" ? <Link href={`/app/pos/sales/${r.entity_id}`} className="hover:underline">Invoice {r.label}</Link> : r.label}
                   {customerId(r) && (
                     <Link href={`/app/customers/${customerId(r)}`} className="block text-xs text-muted-foreground hover:underline">
                       {r.customer ?? "Customer"}

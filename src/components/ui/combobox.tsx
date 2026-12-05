@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Combobox as ComboboxPrimitive } from "@base-ui/react"
+import { Autocomplete as AutocompletePrimitive, Combobox as ComboboxPrimitive } from "@base-ui/react"
 import { cn } from "cn"
 
 import { Button } from "@/components/ui/button"
@@ -157,6 +157,20 @@ function ComboboxItem({
   )
 }
 
+/** An Autocomplete suggestion, styled like ComboboxItem (no check mark: the field holds free text, not a choice). */
+function AutocompleteItem({ className, ...props }: AutocompletePrimitive.Item.Props) {
+  return (
+    <AutocompletePrimitive.Item
+      data-slot="combobox-item"
+      className={cn(
+        "relative flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-sm outline-hidden select-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:pointer-events-none data-disabled:opacity-50",
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
 function ComboboxGroup({ className, ...props }: ComboboxPrimitive.Group.Props) {
   return (
     <ComboboxPrimitive.Group
@@ -277,7 +291,11 @@ function useComboboxAnchor() {
   return React.useRef<HTMLDivElement | null>(null)
 }
 
+const Autocomplete = AutocompletePrimitive.Root
+
 export {
+  Autocomplete,
+  AutocompleteItem,
   Combobox,
   ComboboxInput,
   ComboboxContent,

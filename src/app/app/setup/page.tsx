@@ -1,12 +1,13 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
-import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { ActionForm, Field, SelectField, SuggestField } from "@/components/action-form";
 import { PageHeader, Panel, Segmented } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
 import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatPrice, tzOptions } from "@/lib/format";
+import { MENU_CATEGORIES } from "@/lib/service-menu";
 import { addTaxRate, saveTaxMode } from "../settings/actions";
 import { HoursForm } from "../settings/hours-form";
 import { addQuickService, addQuickStaff, saveBasics } from "./actions";
@@ -58,11 +59,12 @@ export default async function SetupPage({ searchParams }: PageProps<"/app/setup"
           <List empty="No services yet. Add what customers can book." items={services.map((s) => `${s.name} · ${s.duration_min} min · ${formatPrice(s.price, t.currency)}`)} />
           <ActionForm key={services.length} action={addQuickService} submit="Add service">
             <Field label="Service" name="name" placeholder="Cut & blow-dry" required maxLength={100} />
-            <Field label="Category (optional)" name="category" placeholder="Hair" maxLength={50} />
+            <SuggestField label="Category (optional)" name="category" suggestions={MENU_CATEGORIES} placeholder="Pick or type, e.g. Nails" maxLength={50}
+              newHint="Not in the list yet: it becomes a new category." />
             <Field label="Minutes" name="duration" type="number" min={5} max={720} step={5} defaultValue={45} required />
             <Field label={`Price (${t.currency.trim()})`} name="price" type="number" inputMode="decimal" min={0} step={0.01} required />
           </ActionForm>
-          <p className="text-sm text-muted-foreground">Add-ons, packages, prices by level and more are on the <Link className="underline" href="/app/services">Services</Link> page.</p>
+          <p className="text-sm text-muted-foreground">Offer many kinds of service? Tick them from the ready-made salon menu on the <Link className="underline" href="/app/services">Services</Link> page. Add-ons, packages and prices by level are there too.</p>
         </>}
 
         {step === "staff" && <>
