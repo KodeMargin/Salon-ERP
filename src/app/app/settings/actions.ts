@@ -274,3 +274,4 @@ export async function resetTemplate(event: string): Promise<FormState> {
   refresh();
   return { ok: "Back to the default wording." };
 }
+

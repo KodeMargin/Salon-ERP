@@ -1,5 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -40,7 +40,7 @@ export default async function SettingsPage() {
 
   return (
     <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails, and your booking link." />
+      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
       <Tabs defaultValue="profile">
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -48,7 +48,8 @@ export default async function SettingsPage() {
           <TabsTrigger value="rules">Booking rules</TabsTrigger>
           <TabsTrigger value="closures">Closures</TabsTrigger>
           <TabsTrigger value="tax">Tax &amp; checkout</TabsTrigger>
-          <TabsTrigger value="messages">Messages</TabsTrigger>
+          <TabsTrigger value="emails">Emails</TabsTrigger>
+          <TabsTrigger value="texts">Text messages</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
         </TabsList>
 
@@ -226,10 +227,14 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="messages" className="grid gap-8 pt-4">
+        <TabsContent value="emails" className="grid gap-8 pt-4">
           <fieldset disabled={readOnly} className="contents">
-            <Messages t={t} own={templates} />
+            <Emails t={t} own={templates} />
           </fieldset>
+        </TabsContent>
+
+        <TabsContent value="texts" className="grid gap-4 pt-4">
+          <TextMessages t={t} />
         </TabsContent>
 
         <TabsContent value="online" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
@@ -270,7 +275,9 @@ function OnlineBooking({ url, name }: { url: string; name: string }) {
 }
 
 /** 1.66 reminder times and 1.69 the customer emails' wording, each with a preview of what's sent (sample booking). */
-function Messages({ t, own }: { t: BookingDetails["tenant"] & { reminder_hours: number[] }; own: (Template & { event: TemplateEvent })[] }) {
+function Emails({ t, own }: {
+  t: BookingDetails["tenant"] & { reminder_hours: number[] };
+  own: (Template & { event: TemplateEvent })[] }) {
   const start = new Date(); // the sample visit: tomorrow
   start.setUTCDate(start.getUTCDate() + 1);
   const sample: BookingDetails = {
@@ -320,5 +327,33 @@ function Messages({ t, own }: { t: BookingDetails["tenant"] & { reminder_hours: 
         );
       })}
     </>
+  );
+}
+
+/** §9: SMS and WhatsApp, coming soon. View only: the fields show what salons will choose, and nothing can be saved yet. */
+function TextMessages({ t }: { t: { text_channels: string[]; messaging_account: string | null } }) {
+  const none = { value: "", label: "None" }, sms = { value: "sms", label: "SMS" }, wa = { value: "whatsapp", label: "WhatsApp" };
+  return (
+    <section className="grid max-w-3xl gap-4">
+      <h2 className="flex items-center gap-2 font-medium">Text messages (SMS and WhatsApp) <Tag tone="tone-sand">Coming soon</Tag></h2>
+      <p className="text-sm text-muted-foreground">
+        Booking confirmations and reminders by SMS and WhatsApp are on the way; email works today. Once they&apos;re live, you&apos;ll
+        choose here how they&apos;re sent: your first choice, a second channel if it isn&apos;t delivered, and whether we send them
+        for you or through your own provider account.
+      </p>
+      <div className="grid gap-4 opacity-60 sm:grid-cols-2">
+        <SelectField label="First choice" name="first" options={[none, wa, sms]} defaultValue={t.text_channels[0] ?? ""} disabled />
+        <SelectField label="If it isn't delivered, send by" name="fallback" options={[none, sms, wa]} defaultValue={t.text_channels[1] ?? ""} disabled />
+        <SelectField label="Sent through" name="account" defaultValue={t.messaging_account ?? ""} disabled options={[
+          { value: "", label: "Not decided yet" },
+          { value: "platform", label: "Aura messaging (we send them; a paid add-on to your plan)" },
+          { value: "own", label: "My own provider account" },
+        ]} />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Popular choices: Sri Lanka and South Africa, WhatsApp then SMS. USA, SMS (it shows in the iPhone Messages app;
+        businesses can&apos;t send iMessages).
+      </p>
+    </section>
   );
 }
