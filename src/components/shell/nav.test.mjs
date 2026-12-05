@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { ALL_PERMISSIONS } from "../../lib/auth/permissions.ts";
 import { ADMIN_NAV, APP_NAV, isActive, visibleHrefs } from "./nav.ts";
 
-// Built-in role grants as seeded by seed_roles() (role_templates: 005_platform.sql, 008, 010_pos.sql, 011_staff_inventory.sql).
+// Built-in role grants as seeded by seed_roles() (role_templates: 005_platform.sql, 008, 010_pos.sql, 011_staff_inventory.sql, 014_reports.sql).
 const ROLES = {
   owner: ALL_PERMISSIONS,
   manager: ["bookings:view", "bookings:create", "bookings:update", "bookings:cancel", "my-bookings:view", "my-bookings:update",
     "customers:view", "customers:update", "customers:export", "services:view", "services:manage", "staff:view", "staff:manage",
-    "settings:view", "reports:view", "members:view", "roles:view",
+    "settings:view", "reports:view", "reports:sales", "members:view", "roles:view",
     "sales:view", "sales:create", "sales:discount", "sales:discount-over-limit", "sales:refund", "cash:close", "inventory:manage"],
   receptionist: ["bookings:view", "bookings:create", "bookings:update", "bookings:cancel", "my-bookings:view", "my-bookings:update",
     "customers:view", "customers:update", "services:view", "staff:view", "sales:view", "sales:create", "sales:discount", "cash:close"],

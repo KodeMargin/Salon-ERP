@@ -1,7 +1,7 @@
 # Phase 1 (product) — To-Do
 
 Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
-Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **57 done, 16 partial, 11 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff, §8 inventory and §10 clients are done; §6 POS is done except the gateway (1.50); §9 is done for email, and SMS and WhatsApp wait for a later stage.
+Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **66 done, 12 partial, 6 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff, §8 inventory, §10 clients and §11 reports are done; §6 POS is done except the gateway (1.50); §9 is done for email, and SMS and WhatsApp wait for a later stage.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
 Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
@@ -152,22 +152,19 @@ All in [012_messaging_clients.sql](../db/migrations/012_messaging_clients.sql); 
 - [x] **1.40 Duplicate merge**: `merge_customers()` in one transaction (needs `customers:delete`): visits, sales, formulas and consent move to the profile kept, its blank fields are filled from the other, notes, alerts and tags are combined, the other profile is erased, and `customer.merged` goes to the audit log. The profile suggests likely duplicates (same name or email before the @), or takes a pasted profile link.
 - [x] **1.41 Marketing consent**: `customer_consents`, one row per channel opted in to, with when, where (online booking or desk) and who. Checkboxes on the public booking form and the profile; unticking withdraws. Booking messages are sent with or without consent. Included in the customer CSV.
 
-## 11. Reports (money figures need §6)
+## 11. Reports
 
-Build these as one page: a filter bar (date range, staff) above report tabs, with one query per report.
+All on `/app/reports` (one filter bar: period and staff; one tab per report), with the queries in `src/app/app/reports/data.ts` and the read policies in [014_reports.sql](../db/migrations/014_reports.sql). `reports:view` covers bookings and clients (the dashboard, appointments and client reports) and reads every booking, visit and customer; `reports:sales` (Manager gets it) covers money (sales, staff, stock, tax, day end) and reads every sale, payment, drawer and stock movement. Sales count like the commission report: voided sales and refunded lines are left out, on the day of the sale.
 
-- [~] **1.70 Owner dashboard** (S): add occupancy (booked hours ÷ available staff hours, reusing the availability inputs) and new clients. Take revenue from sales (`sales` and `sale_lines` minus refunded lines; `payments` for cash flow).
-- [ ] **1.71 Sales report** (M), behind `reports:sales`: by day, service, product, staff and payment method.
-- [ ] **1.72 Staff performance** (S): revenue, services, retail sold and commission for each staff member.
-- [~] **1.73 Appointments report** (S): counts by status, no-show and cancellation rates, online vs desk.
-- [~] **1.74 Client report** (S): new vs returning, and top clients.
-- [ ] **1.75 Stock report** (S): stock on hand, stock value, movements.
-- [ ] **1.76 Tax report** (S): tax collected per period, per rate.
-- [ ] **1.77 Day-end report** (S): totals by payment method and cash variance (the Z report from 1.52).
-- [~] **1.78 Export** (M):
-  - CSV for every report, reusing the formula-injection guard in `customers/export`.
-  - PDF from a print stylesheet first; add a PDF library only if that isn't good enough.
-  - Excel: CSV with a byte-order mark opens in Excel. Add real `.xlsx` only if someone asks.
+- [x] **1.70 Owner dashboard**: sales this week before tax (from sale lines, `reports:sales`), bookings, occupancy, new clients and no-shows. Occupancy is booked hours ÷ the hours staff could work: their hours (or the salon's) inside opening hours, less closures, approved time off and blocked time (`OCCUPANCY`).
+- [x] **1.71 Sales report**: by day, by service and product, by staff (before and with tax), and by payment method (money in and refunded, by the day it moved).
+- [x] **1.72 Staff performance**: services, service and retail sales, commission (shown with `commission:manage`), tips, booked and available hours and occupancy, per staff member.
+- [x] **1.73 Appointments report**: online vs desk (visits, services, cancellation and no-show rates, and all together), and services by status with each one's share.
+- [x] **1.74 Client report**: new (first visit ever in the period) vs returning, and the top 20 clients by spend, then visits (by visits only without `reports:sales`).
+- [x] **1.75 Stock report**: on hand now with value at cost, and stock in, sold, returned and adjusted per product in the period.
+- [x] **1.76 Tax report**: before tax, tax and with tax per month and rate, from each line's rate when sold. A refund comes off the sale's own month, not the month it was given; add a refund-date view if a tax filing needs it.
+- [x] **1.77 Day-end report**: takings per day by payment method, and each closed drawer: float, takings by method, cash in/out, expected, counted and variance (the Z report from 1.52).
+- [x] **1.78 Export**: "Export CSV" downloads the tab on screen (`/app/reports/export`, each section a title row, a header row and its rows) through `csvResponse`, whose byte-order mark makes it open in Excel. "Print" prints only the report, which also saves it as PDF. Add real `.xlsx` or a PDF library only if someone asks.
 
 ## 12. Platform
 
@@ -211,5 +208,5 @@ Build these as one page: a filter bar (date range, staff) above report tabs, wit
 3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
 4. ~~§6 POS~~ (done except 1.50 gateway), ~~1.57–1.58 commission and §8 inventory~~ (done).
 5. ~~§9 templates and reminders, §10 clients~~ (done; SMS and WhatsApp later); 1.33 deposits and the rest of 1.28.
-6. §11 reports.
+6. ~~§11 reports~~ (done).
 7. §12 and §13 platform and security. Move 1.03 2FA earlier if you sell to larger salons.

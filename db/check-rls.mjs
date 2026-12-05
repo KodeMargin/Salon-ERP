@@ -347,6 +347,23 @@ try {
   assert.equal((await c.query("select 1 from products")).rowCount, 0);
   ok("refunded and voided products go back into stock; a stylist sees no products");
 
+  // §11 reports (014): each report permission reads the whole tables it adds up, and nothing more.
+  await asOwner();
+  const viewer = (await one("insert into roles (tenant_id, name) values ($1, 'Reports') returning id", [A])).id;
+  const viewerUser = await user("reports-a");
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, viewerUser, viewer]);
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'reports:view')", [A, viewer]);
+  await as(viewerUser);
+  assert.ok((await c.query("select 1 from bookings")).rowCount > 0);
+  assert.equal((await c.query("select 1 from sales")).rowCount, 0);
+  await asOwner();
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'reports:sales')", [A, viewer]);
+  await as(viewerUser);
+  assert.ok((await c.query("select 1 from sales")).rowCount > 0);
+  assert.ok((await c.query("select 1 from stock_movements")).rowCount > 0);
+  await fails("42501", "insert into stock_movements (tenant_id, product_id, stock, kind, quantity) values ($1, $2, 'retail', 'in', 1)", [A, shampoo]);
+  ok("reports:view reads every booking but no sale; reports:sales reads sales and stock, and writes neither");
+
   // §10 clients: formulas (1.38), marketing consent (1.41), duplicate merge (1.40).
   await asOwner();
   const person = (name) => one("insert into customers (tenant_id, name, email) values ($1, $2, $3) returning id", [A, name, `${name}@rls.test`]).then((r) => r.id);
