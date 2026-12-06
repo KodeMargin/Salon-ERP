@@ -215,6 +215,11 @@ export default async function SettingsPage() {
           <section className="grid gap-3">
             <h2 className="font-medium">Receipt</h2>
             <ActionForm action={saveReceipt} submit="Save receipt">
+              <SelectField label="Paper size (match your receipt printer)" name="paper" defaultValue={t.receipt_paper} options={[
+                { value: "80mm", label: "80 mm till roll (most receipt printers)" },
+                { value: "58mm", label: "58 mm till roll (small and mobile printers)" },
+                { value: "a4", label: "A4 or Letter sheet (office printer)" },
+              ]} />
               <div className="grid gap-2">
                 <Label htmlFor="header">Header text</Label>
                 <Textarea id="header" name="header" rows={2} maxLength={500} defaultValue={t.receipt_header ?? ""} placeholder="Thank you for visiting!" />

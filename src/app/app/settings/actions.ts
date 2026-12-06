@@ -213,6 +213,7 @@ const receiptSchema = z.object({
   footer: optional(500),
   showLogo: checkbox,
   taxId: optional(50),
+  paper: z.enum(["80mm", "58mm", "a4"], "Pick a paper size."),
 });
 
 export async function saveReceipt(_: FormState, form: FormData): Promise<FormState> {
@@ -221,8 +222,8 @@ export async function saveReceipt(_: FormState, form: FormData): Promise<FormSta
   if (!input.success) return { error: firstIssue(input.error) };
   const r = input.data;
   await withUser(user.id, (c) =>
-    c.query("update tenants set receipt_header = $2, receipt_footer = $3, receipt_show_logo = $4, tax_id = $5 where id = $1",
-      [tenant.id, r.header, r.footer, r.showLogo, r.taxId]),
+    c.query("update tenants set receipt_header = $2, receipt_footer = $3, receipt_show_logo = $4, tax_id = $5, receipt_paper = $6 where id = $1",
+      [tenant.id, r.header, r.footer, r.showLogo, r.taxId, r.paper]),
   );
   refresh();
   return { ok: "Receipt saved." };

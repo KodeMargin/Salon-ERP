@@ -17,6 +17,8 @@ type State = FormState;
  * A server-action form with pending, error, "ok" and "sent" states.
  * Sized by where it sits, not the screen: once the form is 42rem wide (a page panel, not a dialog or card),
  * Field and SelectField go two to a row (they carry data-field); everything else keeps the full row.
+ * Being a size container, it has no width of its own: in a flex row it collapses and its buttons overlap. Put a row of
+ * them in a grid instead.
  */
 export function ActionForm({
   action,

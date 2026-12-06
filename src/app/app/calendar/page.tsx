@@ -11,10 +11,11 @@ import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatPrice, tzCity, tzOffset } from "@/lib/format";
 import { addBlock, deleteBlock } from "../bookings/actions";
-import { BookingPanel } from "../bookings/panel";
+import { BookingModal } from "../bookings/booking-modal";
+import { BookingDetail } from "../bookings/panel";
 import { OPEN, STATUS_CARD, StatusPill } from "../bookings/status";
 import { CalendarDnd } from "./dnd";
-import { MiniCalendar, NewBookings } from "../rail";
+import { MiniCalendar, UpNextToday } from "../rail";
 
 const PPM = 1.6; // pixels per minute
 const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -187,7 +188,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                     </div>
                   ))}
                   {c.rows.map((b) => (
-                    <Link key={b.id} href={href({ booking: b.id })} scroll={false}
+                    <Link key={b.id} href={`/app/bookings/${b.id}`} scroll={false}
                       data-booking={b.id} data-start={mins(b.s)} data-len={b.len} data-editable={can("bookings:update") && OPEN.includes(b.status) ? "" : undefined}
                       className={cn("absolute inset-x-1 grid content-start gap-1 overflow-hidden rounded-xl border p-2 text-xs leading-tight transition-colors",
                         STATUS_CARD[b.status], b.id === bookingId && "ring-2 ring-foreground", can("bookings:update") && OPEN.includes(b.status) && "cursor-grab")}
@@ -214,10 +215,11 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
 
       <aside className="grid content-start gap-4 xl:min-h-0 xl:overflow-y-auto">
         <MiniCalendar date={date} today={today} hrefFor={(d) => href({ date: d, booking: undefined })} />
-        <NewBookings ctx={ctx} hrefFor={(id) => href({ booking: id })} />
+        <UpNextToday ctx={ctx} />
       </aside>
 
-      {bookingId && <BookingPanel id={bookingId} ctx={ctx} closeHref={href({})} />}
+      {/* ?booking= (the redirect after adding one, email links): the same modal, over this page */}
+      {bookingId && <BookingModal closeHref={href({})}><BookingDetail id={bookingId} ctx={ctx} /></BookingModal>}
     </div>
   );
 }

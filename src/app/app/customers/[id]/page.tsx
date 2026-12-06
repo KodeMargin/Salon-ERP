@@ -284,7 +284,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <ul className="grid gap-1">
           {bookings.map((b) => (
             <li key={b.id}>
-              <Link href={`/app/calendar?date=${b.local_date}&booking=${b.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
+              <Link href={`/app/bookings/${b.id}`} scroll={false} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
                 <span className="font-medium">{formatDateTime(b.start_at, tenant.timezone)}</span>
                 {b.service} with {b.staff} · {formatPrice(b.price, tenant.currency)}
                 <Badge variant={UPCOMING.includes(b.status) ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>
