@@ -3,11 +3,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { PageHeader, Panel } from "@/components/page-header";
 import { requirePermission } from "@/lib/auth/server";
+import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatPrice, formatTime } from "@/lib/format";
-import { Alerts } from "../bookings/status";
+import { Alerts, StatusPill } from "../bookings/status";
 import { CartForm } from "./cart";
-import { waitingToPay } from "./data";
+import { waitingToPay, type Waiting } from "./data";
 
 /**
  * 1.42-1.47: checkout, with products from §8. ?appointment=id starts from the visit's services, staff and prices; ?customer=id is a sale for a client
@@ -59,25 +60,10 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
         title={appointmentId ? "Check out visit" : "New sale"}
         description={data.customer
           ? <>For <Link href={`/app/customers/${data.customer.id}`} className="font-medium text-foreground hover:underline">{data.customer.name}</Link></>
-          : "Walk-in sale. To put part of a bill on a client's balance, start the sale from their profile."}
+          : "Bookings are paid here after the treatment: pick the visit below. Someone without a booking? Add their services to the bill."}
       />
       {data.customer && <Alerts alerts={data.customer.alerts} />}
-      {data.waiting.length > 0 && (
-        <section className="grid gap-2">
-          <h2 className="font-medium">Waiting to pay</h2>
-          <ul className="grid gap-1">
-            {data.waiting.map((w) => (
-              <li key={w.id}>
-                <Link href={`/app/pos?appointment=${w.id}`} className="flex items-baseline gap-3 rounded-xl bg-muted/50 px-3 py-2 transition-colors hover:bg-muted">
-                  <span className="font-medium">{w.customer ?? "Walk-in"}</span>
-                  <span className="text-sm text-muted-foreground">{formatTime(w.start_at, tenant.timezone)} · {w.lines}</span>
-                  <span className="ml-auto tabular-nums">{formatPrice(w.total, tenant.currency)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {desk && <Visits waiting={data.waiting} timezone={tenant.timezone} currency={tenant.currency} />}
       <CartForm
         currency={tenant.currency}
         inclusive={data.t.prices_include_tax}
@@ -92,5 +78,51 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
         visit={data.visit.map((b) => ({ bookingId: b.id, serviceId: b.service_id, staffId: b.staff_id, price: b.price }))}
       />
     </Panel>
+  );
+}
+
+/**
+ * Visits to check out: today's bookings, done or still to come (a booking only reserves the time; it's paid here after
+ * the treatment), then any from the last week that was never paid. Each opens the visit's bill.
+ */
+function Visits({ waiting, timezone, currency }: { waiting: Waiting[]; timezone: string; currency: string }) {
+  if (!waiting.length) return <p className="text-sm text-muted-foreground">No bookings left to check out today.</p>;
+  const row = (w: Waiting) => (
+    <li key={w.id}>
+      <Link href={`/app/pos?appointment=${w.id}`}
+        className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-xl bg-muted/50 px-3 py-2 transition-colors hover:bg-muted">
+        <span className="text-sm tabular-nums text-muted-foreground">
+          {w.earlier ? w.start_at.toLocaleDateString("en", { timeZone: timezone, day: "numeric", month: "short" }) : formatTime(w.start_at, timezone)}
+        </span>
+        <span className="min-w-0">
+          <span className="font-medium">{w.customer ?? "Walk-in"}</span>
+          {w.phone && <span className="ml-2 text-sm text-muted-foreground">{formatPhone(w.phone)}</span>}
+          <span className="block truncate text-sm text-muted-foreground">{w.lines}</span>
+        </span>
+        <span className="flex items-center gap-3">
+          <StatusPill status={w.status} className="max-sm:hidden" />
+          <span className="tabular-nums">{formatPrice(w.total, currency)}</span>
+        </span>
+      </Link>
+    </li>
+  );
+  const today = waiting.filter((w) => !w.earlier);
+  const earlier = waiting.filter((w) => w.earlier);
+  return (
+    <div className="grid max-h-80 gap-4 overflow-y-auto">
+      {today.length > 0 && (
+        <section className="grid gap-2">
+          <h2 className="font-medium">Today&apos;s bookings to check out</h2>
+          <ul className="grid gap-1">{today.map(row)}</ul>
+        </section>
+      )}
+      {earlier.length > 0 && (
+        <section className="grid gap-2">
+          <h2 className="font-medium">Earlier visits not paid</h2>
+          <p className="-mt-1 text-sm text-muted-foreground">From the last week. Check them out, or mark them no-show on the calendar.</p>
+          <ul className="grid gap-1">{earlier.map(row)}</ul>
+        </section>
+      )}
+    </div>
   );
 }
