@@ -46,7 +46,7 @@ export function Importer({ kinds }: { kinds: ImportKind[] }) {
   const mapped = (file?.rows ?? []).map((r) => Object.fromEntries(fields.map((f) => [f.key, map[f.key] >= 0 ? (r[map[f.key]] ?? "").trim() : ""])));
   const missing = fields.filter((f) => f.required && !(map[f.key] >= 0) && !(f.key === "name" && map.first >= 0));
   const run = (dry: boolean) => start(async () => setResult(await importRows(kind, mapped, dry)));
-  const cols = [{ value: "-1", label: "— not in the file —" }, ...(file?.header ?? []).map((h, i) => ({ value: String(i), label: h || `Column ${i + 1}` }))];
+  const cols = [{ value: "-1", label: "- not in the file -" }, ...(file?.header ?? []).map((h, i) => ({ value: String(i), label: h || `Column ${i + 1}` }))];
 
   return (
     <div className="grid gap-6">

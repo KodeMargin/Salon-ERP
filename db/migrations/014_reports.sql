@@ -1,4 +1,4 @@
--- Phase 1 §11 reports (1.70–1.78, docs/phase-1-todo.md): /app/reports and the dashboard figures.
+-- Phase 1 §11 reports (1.70-1.78, docs/phase-1-todo.md): /app/reports and the dashboard figures.
 -- A report adds up whole tables, so its permission reads them whatever else the role holds.
 
 -- ============ PERMISSIONS (1.04) ============

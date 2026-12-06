@@ -22,7 +22,7 @@ function PermissionBoxes({ checked }: { checked: Permission[] }) {
           {perms.map(([key, p]) => (
             <label key={key} className="flex items-start gap-2 text-sm">
               <input type="checkbox" name="permission" value={key} defaultChecked={checked.includes(key)} className="mt-0.5 size-4 accent-primary" />
-              <span>{p.label} <span className="text-muted-foreground">— {p.description}</span></span>
+              <span>{p.label} <span className="text-muted-foreground">- {p.description}</span></span>
             </label>
           ))}
         </fieldset>

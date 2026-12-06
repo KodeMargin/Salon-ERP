@@ -8,7 +8,7 @@ import type { PublicTenant } from "./data";
 
 export function Unavailable({ t }: { t: PublicTenant }) {
   return (
-    <div className="grid gap-2 py-8 text-center">
+    <div className="mx-auto grid max-w-xl gap-2 px-4 py-24 text-center">
       <h1 className="font-heading text-2xl">Online booking is temporarily unavailable</h1>
       {t.phone && <p className="text-muted-foreground">Call <a className="underline" href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a> to book.</p>}
     </div>

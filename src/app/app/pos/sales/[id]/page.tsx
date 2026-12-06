@@ -29,7 +29,8 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
   if (!z.uuid().safeParse(id).success) notFound();
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, id));
   if (!s) notFound();
-  const change = z.string().regex(/^\d+\.\d{2}$/).safeParse((await searchParams).change).data;
+  const sp = await searchParams;
+  const change = z.string().regex(/^\d+\.\d{2}$/).safeParse(sp.change).data;
   const money = (v: string | number) => formatPrice(v, tenant.currency);
   const live = s.status === "paid" || s.status === "part_paid";
   const owed = Number(s.owed);
@@ -45,7 +46,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
           {s.customer_id && <Link href={`/app/customers/${s.customer_id}`} className="hover:underline">{s.customer}</Link>}
         </span>
       }>
-        <PrintButton />
+        <PrintButton auto={sp.print === "1"} />
       </PageHeader>
       {change && <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">Give {money(change)} change.</p>}
 
@@ -60,7 +61,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
               <ActionForm action={takePayment.bind(null, s.id)} submit="Take payment">
                 <div className="grid grid-cols-2 gap-2">
                   <SelectField label="Method" name="method" options={payMethods} />
-                  <Field label="Amount" name="amount" inputMode="decimal" defaultValue={Number(s.owed).toFixed(2)} required />
+                  <Field label="Amount (cash: what they hand over)" name="amount" inputMode="decimal" defaultValue={Number(s.owed).toFixed(2)} required />
                 </div>
                 <Field label="Gift card code (gift card only)" name="code" className="font-mono uppercase" maxLength={20} />
               </ActionForm>

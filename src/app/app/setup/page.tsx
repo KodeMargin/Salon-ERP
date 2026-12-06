@@ -1,20 +1,17 @@
-import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { ActionForm, Field, SelectField, SuggestField } from "@/components/action-form";
 import { PageHeader, Panel, Segmented } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
-import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
-import { formatPrice, tzOptions } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { MENU_CATEGORIES } from "@/lib/service-menu";
 import { addTaxRate, saveTaxMode } from "../settings/actions";
 import { HoursForm } from "../settings/hours-form";
-import { addQuickService, addQuickStaff, saveBasics } from "./actions";
+import { addQuickService, addQuickStaff } from "./actions";
+import { DetailsForm } from "./details-form";
 
 const STEPS = [["details", "Your salon"], ["hours", "Opening hours"], ["services", "Services"], ["staff", "Staff"], ["tax", "Tax"]] as const;
-const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
-const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
 
 /** 1.02: the guided setup after signing up. Each step saves on its own; every step can be skipped and done later in Settings. */
 export default async function SetupPage({ searchParams }: PageProps<"/app/setup">) {
@@ -24,7 +21,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/app/setup"
   const step = STEPS[i][0], next = STEPS[i + 1];
   const { t, hours, services, staff, rates } = await withUser(user.id, async (c) => {
     const [t, hours, services, staff, rates] = await Promise.all([
-      c.query("select name, phone, address, timezone, currency, prices_include_tax from tenants where id = $1", [tenant.id]),
+      c.query("select name, email, phone, address, timezone, currency, prices_include_tax from tenants where id = $1", [tenant.id]),
       c.query("select weekday, to_char(open_time, 'HH24:MI') open, to_char(close_time, 'HH24:MI') close from business_hours where tenant_id = $1 order by open_time", [tenant.id]),
       c.query("select id, name, duration_min, price from services where tenant_id = $1 order by sort_order", [tenant.id]),
       c.query("select id, name from staff where tenant_id = $1 order by sort_order", [tenant.id]),
@@ -41,16 +38,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/app/setup"
 
       <div className="grid max-w-3xl gap-6">
         {step === "details" && (
-          <ActionForm action={saveBasics} submit="Save">
-            <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
-            <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-              <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
-              <Field label="Phone" name="phone" type="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} />
-            </div>
-            <Field label="Address" name="address" defaultValue={t.address ?? ""} maxLength={300} />
-            <SelectField label="Time zone" name="timezone" options={tzOptions(t.timezone)} defaultValue={t.timezone} />
-            <SelectField label="Currency" name="currency" options={currencyOptions} defaultValue={t.currency.trim()} />
-          </ActionForm>
+          <DetailsForm t={t} />
         )}
 
         {step === "hours" && <HoursForm hours={hours} timezone={t.timezone} />}

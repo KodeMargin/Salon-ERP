@@ -56,7 +56,7 @@ export default async function PlatformCalendarPage({ searchParams }: PageProps<"
   const href = (p: { view?: View; date?: string }) => `/admin/calendar?${new URLSearchParams({ view, date, ...p })}`;
   const step = (n: number) => view === "month" ? addMonths(first, n) : addDaysIso(date, n * (view === "week" ? 7 : 1));
   const label = view === "month" ? fmt(date, { month: "long", year: "numeric" })
-    : view === "week" ? `${fmt(gridStart, { day: "numeric", month: "short" })} – ${fmt(addDaysIso(gridStart, 6), { day: "numeric", month: "short", year: "numeric" })}`
+    : view === "week" ? `${fmt(gridStart, { day: "numeric", month: "short" })} - ${fmt(addDaysIso(gridStart, 6), { day: "numeric", month: "short", year: "numeric" })}`
     : fmt(date, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const nav = "grid size-9 place-items-center rounded-full hover:bg-muted";
   const entry = (e: Event, j: number, big = false) => (

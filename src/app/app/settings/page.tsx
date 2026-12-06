@@ -18,7 +18,7 @@ import {
 } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
-const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
+const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} - ${currencyNames.of(c)}` }));
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
@@ -76,7 +76,7 @@ export default async function SettingsPage() {
             )}
             <div className="grid min-w-0 flex-1 gap-1">
               <h2 id="logo-heading" className="text-sm font-medium">Logo</h2>
-              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 512 KB. It shows next to your salon name in the sidebar and on your booking page.</p>
+              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 2 MB. It shows next to your salon name in the sidebar and on your booking page.</p>
               {/* ActionForm is a size container, so each one gets a block of its own width (not a flex item, which would collapse it) */}
               <div className="grid max-w-sm gap-2 pt-2">
                 <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
@@ -89,13 +89,13 @@ export default async function SettingsPage() {
           </section>
           <ActionForm action={saveProfile} submit="Save profile">
             <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
-            <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} />
+            <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} required />
             {/* data-field: the pair takes one column of the form's two */}
             <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
               <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
-              <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} />
+              <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} required />
             </div>
-            <Field label="Address" name="address" defaultValue={t.address ?? ""} />
+            <Field label="Address" name="address" defaultValue={t.address ?? ""} required maxLength={300} />
             <Field label="Website" name="website" placeholder="yoursalon.com" defaultValue={t.website ?? ""} />
             <Field label="Instagram" name="instagram" placeholder="@yoursalon" defaultValue={t.instagram ? `@${t.instagram}` : ""} />
             <Field label="Facebook" name="facebook" placeholder="facebook.com/yoursalon" defaultValue={t.facebook ? `facebook.com/${t.facebook}` : ""} />
@@ -306,6 +306,11 @@ function OnlineBooking({ url, name }: { url: string; name: string }) {
   const iframe = `<iframe src="${url}/embed" title="Book at ${name.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`;
   return (
     <>
+      <section className="grid gap-2 lg:col-span-2">
+        <h2 className="font-medium">Your booking page</h2>
+        <p className="text-sm text-muted-foreground">Pick a theme, add a cover photo and gallery, and choose which sections show and in what order.</p>
+        <Link href="/app/settings/site" className={buttonVariants({ className: "w-fit" })}>Customize your booking page</Link>
+      </section>
       <section className="grid gap-2">
         <h2 className="font-medium">Your booking link</h2>
         <textarea readOnly rows={1} className={snippet} value={url} aria-label="Booking link" />

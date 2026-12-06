@@ -15,7 +15,7 @@ const settings = z.object({
   billingCurrency: z.string().refine((c) => Intl.supportedValuesOf("currency").includes(c), "Pick a billing currency."),
   defaultMonthlyFee: fee,
   defaultSetupFee: fee,
-  trialDays: z.coerce.number().int().min(0, "0–365 days.").max(365, "0–365 days."),
+  trialDays: z.coerce.number().int().min(0, "0-365 days.").max(365, "0-365 days."),
   defaultTimezone: z.string().refine((tz) => Intl.supportedValuesOf("timeZone").includes(tz), "Pick a time zone."),
   defaultCurrency: z.string().refine((c) => Intl.supportedValuesOf("currency").includes(c), "Pick a currency."),
   helpUrl: httpsUrl("The help centre must be an https:// link."),

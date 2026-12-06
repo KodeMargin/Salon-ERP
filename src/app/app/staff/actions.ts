@@ -121,7 +121,7 @@ export async function saveStaffServices(id: string, _: FormState, form: FormData
 
 const hhmm = /^\d{2}:\d{2}$/;
 
-/** Up to two ranges per working day (e.g. 09:00–13:00 and 14:00–18:00). */
+/** Up to two ranges per working day (e.g. 09:00-13:00 and 14:00-18:00). */
 export async function saveStaffHours(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requirePermission("staff:manage");
   if (!isUuid(id)) return unknown;

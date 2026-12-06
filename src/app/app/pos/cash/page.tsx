@@ -101,7 +101,7 @@ export default async function CashPage() {
                     <TableCell className="whitespace-normal text-muted-foreground">{byMethod(h.takings)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(h.expected)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(h.counted)}</TableCell>
-                    <TableCell className={`text-right tabular-nums ${v ? "text-destructive" : ""}`}>{v === 0 ? "–" : `${v > 0 ? "+" : "−"}${money(Math.abs(v))}`}</TableCell>
+                    <TableCell className={`text-right tabular-nums ${v ? "text-destructive" : ""}`}>{v === 0 ? "-" : `${v > 0 ? "+" : "−"}${money(Math.abs(v))}`}</TableCell>
                   </TableRow>
                 );
               })}

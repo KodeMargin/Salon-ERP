@@ -17,16 +17,19 @@ import { getTenantContext, impersonatedBy } from "@/lib/auth/server";
 import { signOut } from "@/app/login/actions";
 import { stopImpersonating } from "@/app/admin/actions";
 import { markAllRead, openNotification } from "./notifications/actions";
+import { Onboarding } from "./onboarding";
 import { switchBack } from "./switch/actions";
 
 // The session read sits inside the boundary, per the Cache Components auth guide.
-async function Shell({ children }: { children: React.ReactNode }) {
+async function Shell({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
   const [{ tenant, user, role, can, device }, admin, jar, help] = await Promise.all([getTenantContext(), impersonatedBy(), cookies(), helpItems()]);
   const notices = await withUser(user.id, async (c) => (await c.query(
     `select id, title, created_at, read_at is not null read, count(*) filter (where read_at is null) over () unread
        from notifications order by created_at desc limit 15`)).rows);
   const bookingPage = can("bookings:view") ? { href: `/${tenant.slug}`, label: "Booking page" } : undefined;
   const offline = tenant.subscriptionStatus === "paused" || tenant.subscriptionStatus === "cancelled";
+  // The owner completes the salon's details and hours first. Support (impersonating) and staff go straight in.
+  const setup = role.isOwner && !admin && !device ? await Onboarding({ userId: user.id, tenantId: tenant.id }) : null;
 
   return (
     <AppShell
@@ -72,7 +75,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
         )}
       </>}
     >
-      {children}
+      {setup ?? <>{children}{modal}</>}
     </AppShell>
   );
 }
@@ -80,8 +83,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
 export default function AppLayout({ children, modal }: LayoutProps<"/app">) {
   return (
     <Suspense fallback={<ShellSkeleton />}>
-      <Shell>{children}</Shell>
-      {modal}
+      <Shell modal={modal}>{children}</Shell>
     </Suspense>
   );
 }

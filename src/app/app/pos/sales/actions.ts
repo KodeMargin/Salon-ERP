@@ -1,6 +1,7 @@
 "use server";
 
 import { randomInt } from "node:crypto";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -8,6 +9,8 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requirePermission } from "@/lib/auth/server";
 import { pool, withUser, type Db } from "@/lib/db";
+import { findOrCreateCustomer } from "@/lib/booking";
+import { toE164 } from "@/lib/country";
 import { receipt, send } from "@/lib/email";
 import { formatPrice } from "@/lib/format";
 import { fromCents, overLimit, parseDiscount, priceSale, settle, spread, toCents } from "@/lib/money";
@@ -54,14 +57,16 @@ const cartSchema = z.object({
   tip: z.union([z.literal(""), amount]),
   tipStaff: z.array(z.uuid()).max(20),
   payments: z.array(payment).max(10),
+  // A walk-in's details (a sale started from a visit or a client already has its customer).
+  walkIn: z.object({ name: z.string().trim().max(100), phone: z.string().trim().max(30) }).default({ name: "", phone: "" }),
 });
 export type Cart = z.input<typeof cartSchema>;
 
 const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I: read aloud at the desk
 const giftCode = () => Array.from({ length: 12 }, () => CODE_CHARS[randomInt(CODE_CHARS.length)]).join("");
 
-/** amount in cents. */
-type Pay = { method: string; code: string; amount: number };
+/** amount (and tendered: the cash handed over, when there was change) in cents. */
+type Pay = { method: string; code: string; amount: number; tendered?: number };
 
 /** Records payments; a gift card payment needs a card with that much on it (its trigger takes the amount off). */
 async function insertPayments(c: Db, tenantId: string, saleId: string, pays: Pay[], money: (c: number) => string) {
@@ -73,8 +78,8 @@ async function insertPayments(c: Db, tenantId: string, saleId: string, pays: Pay
       if (toCents(g.balance) < p.amount) refuse(`Gift card ${p.code} has ${money(toCents(g.balance))} left.`);
       card = g.id;
     }
-    await c.query("insert into payments (tenant_id, sale_id, method, amount, gift_card_id) values ($1, $2, $3, $4, $5)",
-      [tenantId, saleId, p.method, fromCents(p.amount), card]);
+    await c.query("insert into payments (tenant_id, sale_id, method, amount, gift_card_id, tendered) values ($1, $2, $3, $4, $5, $6)",
+      [tenantId, saleId, p.method, fromCents(p.amount), card, p.tendered ? fromCents(p.tendered) : null]);
   }
 }
 
@@ -85,7 +90,7 @@ function payFor(raw: z.infer<typeof payment>[], due: number) {
 }
 
 /**
- * 1.42–1.47, 1.51, 1.53: one sale, priced on the server (the cart's figures are only a preview), numbered, paid in one or
+ * 1.42-1.47, 1.51, 1.53: one sale, priced on the server (the cart's figures are only a preview), numbered, paid in one or
  * more ways, with tips. Less than the total is allowed with a customer: the rest goes on their balance.
  * Service prices are the booking's (or the service's, at the stylist's level); changing one needs prices:update, except
  * raising a "from" price. Discounts need sales:discount, and above the salon's limit sales:discount-over-limit.
@@ -102,7 +107,7 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
   let result: { id: string; change: number };
   try {
     result = await withUser(user.id, async (c) => {
-      const { rows: [t] } = await c.query("select prices_include_tax, discount_limit_pct::float8 limit_pct from tenants where id = $1", [tenant.id]);
+      const { rows: [t] } = await c.query("select prices_include_tax, discount_limit_pct::float8 limit_pct, phone from tenants where id = $1", [tenant.id]);
       let customerId = cart.customerId;
       const booked = new Map<string, { service_id: string; price: string }>();
       if (cart.appointmentId) {
@@ -116,6 +121,14 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
       } else if (customerId) {
         const { rowCount } = await c.query("select 1 from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId]);
         if (!rowCount) refuse("Unknown customer.");
+      } else if (cart.walkIn.name || cart.walkIn.phone) {
+        // A walk-in who gave their details: the same customer again when the phone matches, else a new one.
+        // A local number is read in the salon's own country.
+        if (!cart.walkIn.name) refuse("Enter the customer’s name, or clear the phone number.");
+        const country = t.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined;
+        const phone = cart.walkIn.phone ? toE164(cart.walkIn.phone, country) : null;
+        if (cart.walkIn.phone && !phone) refuse("Enter a valid phone number, or start it with + and the country code.");
+        customerId = await findOrCreateCustomer(c, tenant.id, { name: cart.walkIn.name, email: null, phone });
       }
 
       const ids = (f: (l: Cart["lines"][number]) => string | null | undefined) => [...new Set(cart.lines.map(f).filter(Boolean))];

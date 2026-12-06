@@ -1,9 +1,9 @@
-# Aura Salon — MVP Specification
+# Aura Salon - MVP Specification
 
 | Field | Value |
 |---|---|
-| Product | Aura — multi-tenant salon booking & management SaaS |
-| Owner | Pathum Dissanayake — KodeMargin |
+| Product | Aura - multi-tenant salon booking & management SaaS |
+| Owner | Pathum Dissanayake - KodeMargin |
 | Version | 1.0 (MVP) |
 | Date | 2 December 2026 |
 | Status | Draft |
@@ -39,7 +39,7 @@
 - A new salon can be set up in **under 30 minutes** (by you, via the seed script).
 - A customer can book on mobile in **under 60 seconds** without creating an account.
 - Double booking of a staff member is **impossible** (enforced in the database).
-- First 1–3 paying salons running on it.
+- First 1-3 paying salons running on it.
 
 **Business model:** Setup fee + monthly subscription (invoiced via Payoneer at first, Lemon Squeezy later). Salons take payment in person in v1.
 
@@ -51,14 +51,14 @@
 |---|---|---|
 | **Platform Admin** | You (KodeMargin) | Create / pause tenants, impersonate owner for support, view all tenants |
 | **Salon team** | Owner, managers, front desk, stylists | What their salon role allows (below) |
-| **Customer** | Salon's clients | Book, cancel, reschedule via public page and email links — **no account** |
+| **Customer** | Salon's clients | Book, cancel, reschedule via public page and email links - **no account** |
 
 **Salon roles & permissions** (same model as AMS.API). Permissions are `resource:action` strings in a global `permissions` catalog (`src/lib/auth/permissions.ts`, checked against the table by `npm run db:check`). Each salon has its own roles; `role_permissions` links them, and every grant or revoke lands in `role_permission_audit` with who did it. Every team member has one role. Enforced twice: `requirePermission("x:y")` on every page, action and route (the `[Authorize(Policy = …)]` equivalent) and Postgres RLS via `has_perm()` (`db/migrations/004_permissions.sql`). Permissions are read live per request, so a change applies on the next click.
 
 | Area | Permissions |
 |---|---|
 | Bookings | `bookings:view` (everyone's), `bookings:create`, `bookings:update` (reschedule, status, notes), `bookings:cancel` |
-| Own bookings | `my-bookings:view`, `my-bookings:update` (mark completed / no-show) — the AMS `portal:*` idea |
+| Own bookings | `my-bookings:view`, `my-bookings:update` (mark completed / no-show) - the AMS `portal:*` idea |
 | Customers | `customers:view`, `customers:update`, `customers:delete` (GDPR erasure), `customers:export` |
 | Services / Staff | `services:view`, `services:manage`, `staff:view`, `staff:manage` |
 | Settings / Reports | `settings:view`, `settings:update`, `reports:view` (salon-wide dashboard totals) |
@@ -119,7 +119,7 @@ Priority uses **MoSCoW**: **M** = Must (v1), **S** = Should (v1 if time allows),
 |---|---|---|---|
 | FR-22 | CRUD staff: name, photo, bio, active flag | M | |
 | FR-23 | Assign services each staff member can do | M | |
-| FR-24 | Weekly working hours per staff (multiple ranges per day, e.g. 9–13, 14–18) | M | |
+| FR-24 | Weekly working hours per staff (multiple ranges per day, e.g. 9-13, 14-18) | M | |
 | FR-25 | Time off / blocked time per staff (date range or single slot) | M | Lunch, leave, personal |
 | FR-26 | Staff-specific price/duration override | C | |
 
@@ -389,7 +389,7 @@ alter table services enable row level security;
 create policy services_read  on services for select using (is_member(tenant_id));
 create policy services_write on services for all    using (is_owner(tenant_id)) with check (is_owner(tenant_id));
 
--- Example: bookings — staff see only their own
+-- Example: bookings - staff see only their own
 alter table bookings enable row level security;
 create policy bookings_owner on bookings for all
   using (is_owner(tenant_id)) with check (is_owner(tenant_id));
@@ -398,7 +398,7 @@ create policy bookings_staff on bookings for select
                      where tenant_id = bookings.tenant_id and user_id = auth.uid()));
 ```
 
-Apply the same pattern to every table. **Public booking page does not use RLS** — it calls server actions / route handlers that use the service-role key, always filtering by `tenant_id` resolved from the slug.
+Apply the same pattern to every table. **Public booking page does not use RLS** - it calls server actions / route handlers that use the service-role key, always filtering by `tenant_id` resolved from the slug.
 
 ---
 
@@ -420,7 +420,7 @@ The hardest part of the MVP. Implement as a pure, unit-tested TypeScript functio
 4. For "Any available": union of all staff slots; when booked, assign the staff with the fewest bookings that day.
 5. Return slots in salon-local time for display, but submit UTC `start_at` to the server.
 
-**On submit:** recompute availability for that exact slot, then insert. If the insert fails with exclusion-constraint error (`23P01`), return "This slot was just taken — please pick another."
+**On submit:** recompute availability for that exact slot, then insert. If the insert fails with exclusion-constraint error (`23P01`), return "This slot was just taken - please pick another."
 
 **Libraries:** `date-fns` + `date-fns-tz` (or Luxon). Never use the server's local time.
 
@@ -491,7 +491,7 @@ Billing is manual: a subscription payment extends `paid_until` by its months and
 
 ## 9. Tenant Onboarding & Preview Script
 
-`scripts/create-tenant.ts` — creates a salon from a JSON file in one command. This is what makes 24-hour previews possible.
+`scripts/create-tenant.ts` - creates a salon from a JSON file in one command. This is what makes 24-hour previews possible.
 
 ```json
 {
@@ -531,26 +531,26 @@ Billing is manual: a subscription payment extends `paid_until` by its months and
 | **1** | Repo setup: Next.js, Tailwind, shadcn/ui, Supabase project, env, Vercel deploy. Reuse UI from Aura demo. | Empty app live |
 | **2** | Full schema migration (§5), RLS policies, `is_member`/`is_owner`, seed script skeleton | DB ready |
 | **3** | Auth: login, reset, owner/staff membership, protected `/app` layout, tenant context | Owner can log in |
-| **4** | Settings: profile, timezone, currency, business hours, booking rules | FR-12–15 |
-| **5** | Services CRUD + categories + sort | FR-18–20 |
-| **6** | Staff CRUD, service assignment, weekly hours, time off | FR-22–25 |
+| **4** | Settings: profile, timezone, currency, business hours, booking rules | FR-12-15 |
+| **5** | Services CRUD + categories + sort | FR-18-20 |
+| **6** | Staff CRUD, service assignment, weekly hours, time off | FR-22-25 |
 | **7** | **Availability engine** + unit tests (all cases in §6) | Pure function, tested |
-| **8** | Public booking page: header, service list, staff + date + slot steps | FR-27–29 |
-| **9** | Booking submit: customer match/create, re-check, constraint error handling, confirmation screen, anti-spam | FR-30–31, FR-36 |
-| **10** | Emails (Resend): confirmation, owner alert, manage link; manage page cancel/reschedule | FR-32–33, FR-54–57 |
+| **8** | Public booking page: header, service list, staff + date + slot steps | FR-27-29 |
+| **9** | Booking submit: customer match/create, re-check, constraint error handling, confirmation screen, anti-spam | FR-30-31, FR-36 |
+| **10** | Emails (Resend): confirmation, owner alert, manage link; manage page cancel/reschedule | FR-32-33, FR-54-57 |
 | **11** | Calendar view (day/week by staff), booking detail drawer, status changes | FR-37, FR-41 |
-| **12** | Bookings list + filters, manual booking, reschedule/cancel from dashboard; staff-only view | FR-38–40, FR-42 |
-| **13** | Customers list/profile, GDPR delete; dashboard widgets | FR-44–47, FR-50–51 |
-| **14** | Reminder cron, admin tenant panel, `create-tenant` script finished with demo seeding, privacy/terms | FR-03–04, FR-56, §9 |
+| **12** | Bookings list + filters, manual booking, reschedule/cancel from dashboard; staff-only view | FR-38-40, FR-42 |
+| **13** | Customers list/profile, GDPR delete; dashboard widgets | FR-44-47, FR-50-51 |
+| **14** | Reminder cron, admin tenant panel, `create-tenant` script finished with demo seeding, privacy/terms | FR-03-04, FR-56, §9 |
 | **15** | QA on mobile, DST/timezone test, fix bugs, create 2 preview tenants from real leads | MVP done |
 
-**Parallel every day (30–60 min):** outreach from your lead list. By day 15 you should have salons waiting for a preview.
+**Parallel every day (30-60 min):** outreach from your lead list. By day 15 you should have salons waiting for a preview.
 
 ---
 
 ## 11. Out of Scope (v1.1 / v2)
 
-**v1.1 — add when first clients ask**
+**v1.1 - add when first clients ask**
 - SMS / WhatsApp reminders (paid add-on)
 - Deposits via salon's own Stripe / Square
 - Google Calendar sync for staff

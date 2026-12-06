@@ -10,7 +10,7 @@ import { Checklist } from "./checklist";
 import { MiniCalendar, NewBookings } from "./rail";
 import { LINES, OCCUPANCY, VISITS } from "./reports/data";
 
-/** FR-50–52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view, sales reports:sales. */
+/** FR-50-52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view, sales reports:sales. */
 export default async function Dashboard() {
   const ctx = await getTenantContext();
   const { user, tenant, can } = ctx;
@@ -56,7 +56,7 @@ export default async function Dashboard() {
   const tiles = [
     ...(sold ? [{ label: "Sales this week, before tax", value: formatPrice(sold.net, tenant.currency), key: true }] : []),
     { label: "Bookings this week", value: week.bookings },
-    { label: "Occupancy this week", value: occ?.available ? `${Math.round((occ.booked / occ.available) * 100)}%` : "–" },
+    { label: "Occupancy this week", value: occ?.available ? `${Math.round((occ.booked / occ.available) * 100)}%` : "-" },
     { label: "New clients this week", value: fresh?.n ?? 0 },
     { label: "No-shows this week", value: week.no_shows },
   ];
@@ -98,7 +98,7 @@ export default async function Dashboard() {
                     <span className="grid min-w-0">
                       <span className="truncate text-sm font-medium">{b.customer}</span>
                       <span className="truncate text-xs text-muted-foreground tabular-nums">
-                        {formatTime(b.start_at, tenant.timezone)}–{formatTime(b.end_at, tenant.timezone)} · {b.service}{all && ` · ${b.staff}`}
+                        {formatTime(b.start_at, tenant.timezone)}-{formatTime(b.end_at, tenant.timezone)} · {b.service}{all && ` · ${b.staff}`}
                       </span>
                     </span>
                     <span className="ml-auto flex items-center gap-3">

@@ -12,7 +12,7 @@ import { formatters, loadReport, monthName, NUMERIC, REPORTS, type Section, utc 
 
 const input = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3 text-sm";
 /**
- * §11 reports (1.71–1.78). Read top-down: what the report answers, its headline figures, then a card per table
+ * §11 reports (1.71-1.78). Read top-down: what the report answers, its headline figures, then a card per table
  * (with a trend chart or share bars where they help). One filter bar; each report exports as CSV or prints (print/route.ts).
  */
 export default async function ReportsPage({ searchParams }: PageProps<"/app/reports">) {
@@ -79,7 +79,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/app/repo
           <form className="flex flex-wrap items-center gap-2">
             <input type="hidden" name="tab" value={tab} />
             <input type="date" name="from" aria-label="From" defaultValue={f.from} className={input} />
-            <span aria-hidden className="text-muted-foreground">–</span>
+            <span aria-hidden className="text-muted-foreground">-</span>
             <input type="date" name="to" aria-label="To" defaultValue={f.to} className={input} />
             {report.staff && (
               <SelectField label="Staff" hideLabel name="staff" defaultValue={f.staff ?? ""} className="min-w-44 gap-0"
@@ -95,7 +95,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/app/repo
           <h2 className="font-heading text-xl font-medium tracking-tight">{report.label}</h2>
           <p className="text-sm text-muted-foreground">{report.about}</p>
           <p className="ml-auto text-sm font-medium tabular-nums">
-            {f.from === f.to ? formatDate(f.from) : `${formatDate(f.from)} – ${formatDate(f.to)}`}{staffName && ` · ${staffName}`}
+            {f.from === f.to ? formatDate(f.from) : `${formatDate(f.from)} - ${formatDate(f.to)}`}{staffName && ` · ${staffName}`}
           </p>
         </div>
 

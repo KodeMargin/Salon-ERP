@@ -37,7 +37,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
     [tenant.id, entity],
   )).rows);
 
-  const money = (v: unknown) => (v == null ? "–" : formatPrice(String(v), tenant.currency));
+  const money = (v: unknown) => (v == null ? "-" : formatPrice(String(v), tenant.currency));
   const detail = (r: Row) => {
     const b = r.before ?? {}, a = r.after ?? {};
     if (r.entity === "tenant") return "";
@@ -50,12 +50,12 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
     }
     if (r.entity === "attendance") {
       const shift = (x: Record<string, unknown>) =>
-        `${formatDateTime(new Date(String(x.clock_in)), tenant.timezone)} – ${x.clock_out ? formatDateTime(new Date(String(x.clock_out)), tenant.timezone) : "still in"}`;
+        `${formatDateTime(new Date(String(x.clock_in)), tenant.timezone)} - ${x.clock_out ? formatDateTime(new Date(String(x.clock_out)), tenant.timezone) : "still in"}`;
       return [r.before && shift(b), r.after && shift(a)].filter(Boolean).join(" → ");
     }
     if (r.action === "customer.erased") return "Personal details removed";
     if (!r.before) return "Details removed when the customer was erased";
-    return Object.keys(b).map((k) => `${k}: ${b[k] ?? "–"} → ${a[k] ?? "–"}`).join("; ");
+    return Object.keys(b).map((k) => `${k}: ${b[k] ?? "-"} → ${a[k] ?? "-"}`).join("; ");
   };
   const customerId = (r: Row) => (r.entity === "customer" ? r.entity_id : (r.before?.customer_id as string | undefined));
 

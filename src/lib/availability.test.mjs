@@ -5,7 +5,7 @@ import { getSlots, plansAt, rankStaff, splitPrice } from "./availability.ts";
 const all = (start, end) => [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start, end }));
 const at = (iso) => new Date(iso);
 
-/** Chicago salon, 60-min service on a 60-min grid, open 09:00–12:00 every day, one stylist "a". One line unless `lines` is given. */
+/** Chicago salon, 60-min service on a 60-min grid, open 09:00-12:00 every day, one stylist "a". One line unless `lines` is given. */
 const input = ({ staffIds = ["a"], durationMin = 60, bufferMin = 0, ...over } = {}) => ({
   timezone: "America/Chicago",
   slotIntervalMin: 60,
@@ -132,7 +132,7 @@ test("1.15: duration per staff member (their level)", () => {
 });
 
 test("1.21: lines run back to back, with the same or different staff", () => {
-  // a is busy 10:00–11:00 local; a 60 + 60 visit at 09:00 needs b for the second hour.
+  // a is busy 10:00-11:00 local; a 60 + 60 visit at 09:00 needs b for the second hour.
   const bookings = [{ staffId: "a", start: at("2027-03-10T16:00Z"), end: at("2027-03-10T17:00Z") }];
   const lines = [{ staffIds: ["a"], durationMin: 60, bufferMin: 0 }, { staffIds: ["a", "b"], durationMin: 60, bufferMin: 0 }];
   assert.deepEqual(times(getSlots(input({ lines, bookings, staffHours: both }))), ["15:00"]);

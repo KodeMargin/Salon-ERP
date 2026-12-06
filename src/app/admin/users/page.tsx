@@ -63,7 +63,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
                   <Link href={`/admin/users/${u.id}`} className="flex items-center gap-3 hover:underline">
                     <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-xs font-medium text-accent-foreground">{(u.name || u.email).charAt(0).toUpperCase()}</span>
                     <span className="grid">
-                      <span className="font-medium">{u.name || "—"}</span>
+                      <span className="font-medium">{u.name || "-"}</span>
                       <span className="text-xs text-muted-foreground">{u.email}</span>
                     </span>
                   </Link>

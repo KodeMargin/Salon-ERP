@@ -178,7 +178,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                     <div key={k.id} data-block="" className="absolute inset-x-1 grid content-start gap-0.5 overflow-hidden rounded-xl border border-dashed bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] p-2 text-xs text-muted-foreground"
                       style={{ top: (mins(k.s) - top) * PPM + 1, height: Math.max(k.len * PPM - 2, 22) }}>
                       <span className="font-medium">{REASONS[k.reason]}{!k.staff_id ? " · whole salon" : view === "week" && all ? ` · ${k.staff}` : ""}</span>
-                      <span>{k.s}–{k.e}{k.note && ` · ${k.note}`}</span>
+                      <span>{k.s}-{k.e}{k.note && ` · ${k.note}`}</span>
                       {can("bookings:update") && (
                         <form action={deleteBlock.bind(null, k.id)} className="mt-auto">
                           <button type="submit" className="cursor-pointer underline">Remove</button>
@@ -193,7 +193,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                         STATUS_CARD[b.status], b.id === bookingId && "ring-2 ring-foreground", can("bookings:update") && OPEN.includes(b.status) && "cursor-grab")}
                       style={{ top: (mins(b.s) - top) * PPM + 1, height: Math.max(b.len * PPM - 2, 22) }}>
                       <span className="font-medium">{b.alerts && <span className="text-destructive" title="Has alerts">● </span>}{b.customer}</span>
-                      <span className="text-muted-foreground tabular-nums">{b.s}–{b.e} · {b.service}</span>
+                      <span className="text-muted-foreground tabular-nums">{b.s}-{b.e} · {b.service}</span>
                       <StatusPill status={b.status} />
                       <span className="mt-auto flex items-center justify-between gap-1 text-muted-foreground">
                         <span className="truncate">{view === "week" && all ? b.staff : ""}</span>

@@ -238,6 +238,19 @@ try {
   ok("checkout numbers the sale, completes the visit, and happens once per visit");
   await fails("42501", sale, [A, cust3, null, tillUser]);
   ok("a receptionist can't approve a discount over the limit");
+
+  // 018: a till-only role saves a walk-in's name and phone at checkout and finds them again, in its own salon only.
+  await asOwner();
+  const cashier = await user("cashier-a");
+  const tillRole = (await one("insert into roles (tenant_id, name) values ($1, 'Till only') returning id", [A])).id;
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) select $1, $2, unnest($3::text[])", [A, tillRole, ["sales:create", "sales:view"]]);
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, cashier, tillRole]);
+  await as(cashier);
+  const tillCust = (await one("insert into customers (tenant_id, name, phone) values ($1, 'Walk In', '+94771230000') returning id", [A])).id;
+  assert.equal((await one("select id from customers where tenant_id = $1 and phone = '+94771230000'", [A])).id, tillCust);
+  await fails("42501", "insert into customers (tenant_id, name) values ($1, 'Elsewhere')", [B]);
+  ok("the till can add and find a walk-in customer, only in its own salon");
+  await as(tillUser); // back to the receptionist for the checks below
   const walkIn = await one(sale, [A, null, null, null]);
   assert.equal(walkIn.number, 2);
   const card = (await one("insert into gift_cards (tenant_id, code, initial, balance) values ($1, 'ABCDEFGHJKLM', 20, 20) returning id", [A])).id;
@@ -393,7 +406,7 @@ try {
   await fails("22023", "select merge_customers($1, $2, $3)", [A, fan, twin]);
   ok("merging moves visits and consent to the profile kept, erases the other, and is logged");
 
-  // §12–§13 (015): notifications (1.83), plan limits (1.06), encryption (1.81).
+  // §12-§13 (015): notifications (1.83), plan limits (1.06), encryption (1.81).
   await asOwner();
   await c.query("delete from notifications where tenant_id = any($1)", [[A, B]]);
   const stock = (qty) => c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, 'retail', 'adjust', $3, 'check')", [A, shampoo, qty]);

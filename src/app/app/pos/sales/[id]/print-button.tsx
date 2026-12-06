@@ -1,15 +1,23 @@
 "use client";
 
 import { Printer } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 /**
  * Prints this page, or with `href` a document made for paper (e.g. reports/print): loaded in a hidden frame and
- * printed from there, so the print dialog opens over the page the user is on.
+ * printed from there, so the print dialog opens over the page the user is on. auto: print once on arrival (Sales' Print
+ * button links to ?print=1), then drop the flag so a reload doesn't print again.
  */
-export function PrintButton({ href }: { href?: string }) {
+export function PrintButton({ href, auto }: { href?: string; auto?: boolean }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (!auto || !url.searchParams.has("print")) return; // the flag goes on the first run: one dialog, even when React runs this twice
+    url.searchParams.delete("print");
+    history.replaceState(history.state, "", url);
+    window.print();
+  }, [auto]);
   const print = () => {
     if (!href) return window.print();
     document.querySelector("iframe[data-print]")?.remove();

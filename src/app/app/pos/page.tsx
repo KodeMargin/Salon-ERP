@@ -10,7 +10,7 @@ import { CartForm } from "./cart";
 import { waitingToPay } from "./data";
 
 /**
- * 1.42–1.47: checkout, with products from §8. ?appointment=id starts from the visit's services, staff and prices; ?customer=id is a sale for a client
+ * 1.42-1.47: checkout, with products from §8. ?appointment=id starts from the visit's services, staff and prices; ?customer=id is a sale for a client
  * (so part can go on their balance); neither is a walk-in sale.
  */
 export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos">) {

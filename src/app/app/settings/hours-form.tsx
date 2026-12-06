@@ -12,7 +12,7 @@ export function HoursForm({ hours, timezone }: { hours: { weekday: number; open:
         return (
           <fieldset key={d} className="grid grid-cols-[7rem_1fr_1fr] items-center gap-2 sm:grid-cols-[8rem_9rem_9rem]">
             <label className="flex items-center gap-2">
-              <input type="checkbox" name={`open_${d}`} defaultChecked={!!h} className="size-4 accent-primary" />
+              <input type="checkbox" name={`open_${d}`} defaultChecked={hours.length ? !!h : d !== 0 /* none set yet: Monday to Saturday */} className="size-4 accent-primary" />
               {name}
             </label>
             <input type="time" name={`from_${d}`} aria-label={`${name} opens`} defaultValue={h?.open ?? "09:00"} className="h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2" />

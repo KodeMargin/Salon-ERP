@@ -105,7 +105,7 @@ function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
 }
 
 function BundleFields({ b, services, pricing }: { b?: Bundle; services: Option[]; pricing: boolean }) {
-  const opts = [{ value: "", label: "—" }, ...services];
+  const opts = [{ value: "", label: "-" }, ...services];
   return (
     <>
       {b && <input type="hidden" name="id" value={b.id} />}

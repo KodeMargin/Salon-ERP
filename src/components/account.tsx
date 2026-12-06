@@ -56,7 +56,7 @@ export async function AccountPage({ pin }: { pin?: { tenantId: string; userId: s
               {pinRow?.rows[0]?.locked && " It's locked right now; saving a new PIN unlocks it."}
             </p>
             <ActionForm action={savePin} submit={hasPin ? "Change PIN" : "Set PIN"}>
-              <Field label="PIN (4–6 digits)" name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} autoComplete="new-password" required />
+              <Field label="PIN (4-6 digits)" name="pin" type="password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} autoComplete="new-password" required />
               <Field label="PIN again" name="pin2" type="password" inputMode="numeric" pattern="[0-9]{4,6}" maxLength={6} autoComplete="new-password" required />
             </ActionForm>
             {hasPin && <ActionForm action={removePin} submit="Remove PIN" variant="outline"><></></ActionForm>}

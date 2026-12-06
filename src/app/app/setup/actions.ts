@@ -13,9 +13,10 @@ import { firstIssue, optional, optionalEmail } from "@/lib/validation";
 
 const basics = z.object({
   name: z.string().trim().min(1, "Enter the salon name.").max(100),
-  phone: z.string().trim().max(30),
+  email: z.string().trim().toLowerCase().max(200).pipe(z.email("Enter the salon's email.")),
+  phone: z.string().trim().min(1, "Enter the salon's phone number.").max(30),
   phoneCountry: z.string(),
-  address: optional(300),
+  address: z.string().trim().min(1, "Enter the salon's address.").max(300),
   timezone: z.string().refine((tz) => Intl.supportedValuesOf("timeZone").includes(tz), "Pick a time zone."),
   currency: z.string().refine((c) => Intl.supportedValuesOf("currency").includes(c), "Pick a currency."),
 });
@@ -25,11 +26,11 @@ export async function saveBasics(_: FormState, form: FormData): Promise<FormStat
   const input = basics.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const b = input.data;
-  const phone = b.phone ? toE164(b.phone, (b.phoneCountry || undefined) as CountryCode | undefined) : null;
-  if (b.phone && !phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
+  const phone = toE164(b.phone, (b.phoneCountry || undefined) as CountryCode | undefined);
+  if (!phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
   await withUser(user.id, (c) => c.query(
-    "update tenants set name = $2, phone = $3, address = $4, timezone = $5, currency = $6 where id = $1",
-    [tenant.id, b.name, phone, b.address, b.timezone, b.currency]));
+    "update tenants set name = $2, phone = $3, address = $4, timezone = $5, currency = $6, email = $7 where id = $1",
+    [tenant.id, b.name, phone, b.address, b.timezone, b.currency, b.email]));
   refresh();
   return { ok: "Saved." };
 }

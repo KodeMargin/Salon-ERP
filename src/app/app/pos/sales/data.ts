@@ -23,7 +23,7 @@ export async function loadSale(db: Db, tenantId: string, id: string) {
          left join gift_cards g on l.kind = 'gift_card' and g.tenant_id = l.tenant_id and g.id = l.item_id
         where l.tenant_id = $1 and l.sale_id = $2 order by l.position`, [tenantId, id]),
     db.query("select st.name staff, t.amount from tips t join staff st on st.tenant_id = t.tenant_id and st.id = t.staff_id where t.tenant_id = $1 and t.sale_id = $2", [tenantId, id]),
-    db.query("select method, amount, created_at from payments where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
+    db.query("select method, amount, tendered, created_at from payments where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
     db.query("select kind, amount, method, reason, created_at from refunds where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
   ]);
   return { ...s, lines, tips, payments, refunds };

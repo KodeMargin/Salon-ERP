@@ -1,10 +1,10 @@
-# Phase 1 (product) — To-Do
+# Phase 1 (product) - To-Do
 
-Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01–1.84. This list doesn't cover the reporting rows (R/O/S/A).
+Source: [Feature list by phase.md](Feature%20list%20by%20phase.md), Phase 1, features 1.01-1.84. This list doesn't cover the reporting rows (R/O/S/A).
 Status as of 2026-12-05, from comparing the feature list with the code on `feat/days-7-15`: **77 done, 5 partial, 2 not started.** §1 schema decisions, §2 foundations, §3 services, §7 staff, §8 inventory, §10 clients and §11 reports are done; §12 and §13 are done except phone OTP (1.03) and automatic charging (1.06); §6 POS is done except the gateway (1.50); §9 is done for email, and SMS and WhatsApp wait for a later stage.
 
 Legend: `[x]` done · `[~]` partly done (only the open work is listed) · `[ ]` not started.
-Size is a rough guess: **S** = up to 1 day, **M** = 2–4 days, **L** = 1–2 weeks.
+Size is a rough guess: **S** = up to 1 day, **M** = 2-4 days, **L** = 1-2 weeks.
 The sections are in build order, because later sections depend on the tables from §1.
 
 ---
@@ -27,13 +27,13 @@ The features that are already built don't fully work in production until these a
 
 ## 1. Schema decisions (settle before building)
 
-Many features depend on these tables. Doing them first means live data only has to be migrated once. All of D1–D6 are in [006_schema_decisions.sql](../db/migrations/006_schema_decisions.sql).
+Many features depend on these tables. Doing them first means live data only has to be migrated once. All of D1-D6 are in [006_schema_decisions.sql](../db/migrations/006_schema_decisions.sql).
 
 - [x] **D1 Appointments with several lines**: `appointments` holds the customer, source, both notes, manage token, reminder time and `series_id` (recurrence, 1.22). Each `bookings` row is one service line with `appointment_id`, backfilled one-to-one with the booking's own id. `bookings.customer_id` stays (RLS reads it); a foreign key keeps it equal to the appointment's customer. Manage links still use the booking id. Unblocks 1.16, 1.17, 1.21, 1.22 and 1.42.
 - [x] **D2 Statuses**: added `booked`, `arrived` and `in_service`. `no_overlap` and availability count every status except `cancelled` and `no_show`. Labels and colours are in `src/app/app/bookings/status.tsx`. New bookings start as `booked` (1.66). The `my-bookings:update` policy needed no change, because it doesn't check status. Unblocks 1.26 and 1.66.
-- [x] **D3 Sales ledger**: `sales`, `sale_lines`, `payments` (a negative amount is a refund) and `tips`. They aren't granted to `app_user` yet: POS (1.42) adds the grants and policies together with the `sales:*` permissions. Reports keep using `bookings.price` until sales are recorded. Unblocks 1.42–1.53, 1.57–1.58 and 1.71–1.77.
+- [x] **D3 Sales ledger**: `sales`, `sale_lines`, `payments` (a negative amount is a refund) and `tips`. They aren't granted to `app_user` yet: POS (1.42) adds the grants and policies together with the `sales:*` permissions. Reports keep using `bookings.price` until sales are recorded. Unblocks 1.42-1.53, 1.57-1.58 and 1.71-1.77.
 - [x] **D4 Tax**: `tax_rates` (written with `settings:update`), `tenants.prices_include_tax` (default true, so adding a rate never raises a price) and `services.tax_rate_id`. Products get a rate in 1.60. Unblocks 1.45 and 1.76.
-- [x] **D5 Messaging log**: the `messages` table, and `send(db, channel, salon, mail)` in `src/lib/email.ts` logs every send. Only email for now; SMS and WhatsApp come with §9. Erasing a customer blanks their address in the log. Unblocks 1.12 and 1.65–1.69.
+- [x] **D5 Messaging log**: the `messages` table, and `send(db, channel, salon, mail)` in `src/lib/email.ts` logs every send. Only email for now; SMS and WhatsApp come with §9. Erasing a customer blanks their address in the log. Unblocks 1.12 and 1.65-1.69.
 - [x] **D6 Locations**: one location per salon in Phase 1. Phase 3 adds `location_id` to every table at once, so don't add it to single tables before then.
 
 ## 2. Foundations
@@ -178,15 +178,15 @@ All on `/app/reports` (one filter bar: period and staff; one tab per report), wi
   - Automatic monthly charging, invoices to salons, and upgrade/downgrade.
   - Failed payments retry, then the salon is moved to `paused`. The `failed_payment` notification kind is ready for it.
   - Count SMS credits once texts are sent.
-- [x] **1.07 Super-admin console**: Admin → Plans and the salon page set the plan and feature flags (`data_import`, `pin_switching`, in `src/lib/plans.ts`). Admin → Usage shows bookings this month, staff and messages per salon against the plan. Support access: the owner grants 1–14 days in Settings → Plan & data, "Open as owner" works only during that time, and each visit is written to the salon's audit log as "Platform support".
+- [x] **1.07 Super-admin console**: Admin → Plans and the salon page set the plan and feature flags (`data_import`, `pin_switching`, in `src/lib/plans.ts`). Admin → Usage shows bookings this month, staff and messages per salon against the plan. Support access: the owner grants 1-14 days in Settings → Plan & data, "Open as owner" works only during that time, and each visit is written to the salon's audit log as "Platform support".
 - [x] **1.09 Data import**: Settings → Plan & data → Import. CSV for clients, services and products (Excel: save as CSV). Columns are matched by name and can be changed, with a preview, a dry run and per-row errors. Existing clients (email or phone), services (name) and products (name, SKU or barcode) are skipped, never overwritten. Up to 2,000 rows a time; logged as `data.imported`.
 - [x] **1.10 Backups and data export**: the owner's "Download all data" in Settings → Plan & data is a zip with one CSV per table (encrypted fields decrypted; hashes, secrets and tokens left out), logged as `data.exported`. Backup confirmation is in §0.
 - [x] **1.11 Responsive web app**: the calendar takes touch drag (hold, then drag) and the screens work at tablet widths. The 360 px QA is in §0.
 
 ## 13. Security, support, legal
 
-- [x] **1.79 Session and device control**: Account and security lists each signed-in device with "Sign out" and "Sign out everywhere else". Settings → Security sets auto-logout after 5–720 idle minutes (all tabs share the timer).
-- [x] **1.80 PIN switching at front desk**: turn it on in Settings → Security. Each member sets a 4–6 digit PIN (scrypt hash) in Account and security; "Switch user (PIN)" in the user menu lets them work as themselves on the shared login, with a banner and "Switch back". 5 wrong PINs lock it for 15 minutes.
+- [x] **1.79 Session and device control**: Account and security lists each signed-in device with "Sign out" and "Sign out everywhere else". Settings → Security sets auto-logout after 5-720 idle minutes (all tabs share the timer).
+- [x] **1.80 PIN switching at front desk**: turn it on in Settings → Security. Each member sets a 4-6 digit PIN (scrypt hash) in Account and security; "Switch user (PIN)" in the user menu lets them work as themselves on the shared login, with a banner and "Switch back". 5 wrong PINs lock it for 15 minutes.
 - [x] **1.81 Encryption**: customer notes, allergies, sensitivities and formula notes are stored encrypted (`pgcrypto`, key from `DATA_KEY` set per connection by `withUser`). The audit log records "(encrypted)" for them. TOTP secrets are encrypted with the same key. Gateway tokens only, when 1.50 lands.
 - [x] **1.82 In-app help**: Help centre and Contact support in the user menu (Admin → Settings: help URL and support email), and a "Getting started" checklist on the dashboard (8 steps, from the salon's own data; owners can hide it).
 - [x] **1.83 Notifications centre**: a bell in the header, one `notifications` row per person (RLS: only your own). Sources: low stock, new online booking, time-off request (triggers); `failed_payment` waits for 1.06. Rows older than 90 days are deleted by the reminders cron. No personal data in the titles.
@@ -197,9 +197,9 @@ All on `/app/reports` (one filter bar: period and staff; one tab per report), wi
 ## Suggested order
 
 1. §0 blockers, then put the current MVP in front of the first salons.
-2. §1 schema decisions D1–D5 (migrations 006 onwards).
+2. §1 schema decisions D1-D5 (migrations 006 onwards).
 3. ~~§2 foundations, §3 services, §4 calendar, 1.34 embed~~ (done).
-4. ~~§6 POS~~ (done except 1.50 gateway), ~~1.57–1.58 commission and §8 inventory~~ (done).
+4. ~~§6 POS~~ (done except 1.50 gateway), ~~1.57-1.58 commission and §8 inventory~~ (done).
 5. ~~§9 templates and reminders, §10 clients~~ (done; SMS and WhatsApp later); 1.33 deposits and the rest of 1.28.
 6. ~~§11 reports~~ (done).
 7. ~~§12 and §13 platform and security~~ (done except phone OTP and 1.06 charging, which wait for SMS and 1.50).

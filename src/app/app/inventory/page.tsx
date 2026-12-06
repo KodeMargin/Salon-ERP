@@ -13,7 +13,7 @@ import { ProductFields, USAGE } from "./fields";
 
 const LOW = "retail_stock + pro_stock <= reorder_level";
 
-/** §8: products with stock on hand (1.60–1.62), the low-stock list (1.63) and suppliers (1.64). */
+/** §8: products with stock on hand (1.60-1.62), the low-stock list (1.63) and suppliers (1.64). */
 export default async function InventoryPage({ searchParams }: PageProps<"/app/inventory">) {
   const { user, tenant } = await requirePermission("inventory:manage");
   const sp = await searchParams;
@@ -93,7 +93,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
                     <TableCell>{USAGE[p.usage]}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.retail_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "professional" ? "" : p.retail_stock}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.pro_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "retail" ? "" : p.pro_stock}</TableCell>
-                    {show === "low" ? <TableCell>{p.supplier ?? "–"}</TableCell> : (
+                    {show === "low" ? <TableCell>{p.supplier ?? "-"}</TableCell> : (
                       <TableCell className="text-right tabular-nums">
                         {p.low && <Tag tone="tone-red" className="mr-2">Low</Tag>}{p.usage === "professional" ? "" : money(p.price)}
                       </TableCell>

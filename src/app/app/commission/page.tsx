@@ -26,7 +26,7 @@ export default async function CommissionPage({ searchParams }: PageProps<"/app/c
 
   return (
     <Panel className="grid gap-4">
-      <PageHeader title="Commission & tips" description={`${formatDate(f.from)} – ${formatDate(f.to)}. Sales after discounts and before tax; refunded lines and voided sales don't count.`}>
+      <PageHeader title="Commission & tips" description={`${formatDate(f.from)} - ${formatDate(f.to)}. Sales after discounts and before tax; refunded lines and voided sales don't count.`}>
         <Link href={`/app/commission/export?${query}`} className={buttonVariants({ variant: "outline" })}>Export CSV</Link>
       </PageHeader>
       <form className="flex flex-wrap items-end gap-2 text-sm">
@@ -86,7 +86,7 @@ export default async function CommissionPage({ searchParams }: PageProps<"/app/c
                     <TableCell><Link href={`/app/pos/sales/${l.sale_id}`} className="hover:underline">{l.number}</Link></TableCell>
                     <TableCell>{l.name}{l.quantity > 1 && ` × ${l.quantity}`}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(l.net)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{l.commission === null ? "–" : money(l.commission)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{l.commission === null ? "-" : money(l.commission)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>

@@ -17,7 +17,7 @@ import { firstIssue, optionalEmail } from "@/lib/validation";
 
 
 const newTenant = z.object({
-  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{3,40}$/, "Slug: 3–40 lowercase letters, digits or dashes."),
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{3,40}$/, "Slug: 3-40 lowercase letters, digits or dashes."),
   name: z.string().trim().min(1, "Enter the salon name.").max(100),
   timezone: z.string().refine((tz) => Intl.supportedValuesOf("timeZone").includes(tz), "Pick a time zone."),
   currency: z.string().refine((c) => Intl.supportedValuesOf("currency").includes(c), "Pick a currency."),
@@ -132,7 +132,7 @@ export async function updateBilling(tenantId: string, _: FormState, form: FormDa
   await pool.query(
     "update tenants set monthly_fee = $2, setup_fee = $3, trial_ends_on = $4, paid_until = $5 where id = $1",
     [tenantId, b.monthlyFee, b.setupFee, b.trialEndsOn, b.paidUntil]);
-  await logAdmin(me, "billing.updated", { tenantId, detail: `monthly ${b.monthlyFee}, setup ${b.setupFee}, trial to ${b.trialEndsOn ?? "—"}, paid to ${b.paidUntil ?? "—"}` });
+  await logAdmin(me, "billing.updated", { tenantId, detail: `monthly ${b.monthlyFee}, setup ${b.setupFee}, trial to ${b.trialEndsOn ?? "-"}, paid to ${b.paidUntil ?? "-"}` });
   refresh();
   return { ok: "Saved." };
 }

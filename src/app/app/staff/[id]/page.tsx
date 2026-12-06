@@ -178,7 +178,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           {/* ponytail: two ranges per day covers split shifts; a third would be dropped on save. */}
           <ActionForm action={saveStaffHours.bind(null, s.id)} submit="Save hours">
             <p className="text-muted-foreground">
-              Times are in {tenant.timezone.replaceAll("_", " ")}. Untick days off. Use the second range for a split shift (e.g. 09:00–13:00 and 14:00–18:00).
+              Times are in {tenant.timezone.replaceAll("_", " ")}. Untick days off. Use the second range for a split shift (e.g. 09:00-13:00 and 14:00-18:00).
             </p>
             {WEEK.map(([d, day]) => {
               const r = byDay.get(d) ?? [];
@@ -191,7 +191,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
                   {[0, 1].map((i) => (
                     <div key={i} className="flex items-center gap-1">
                       <input type="time" name={`from_${d}_${i}`} aria-label={`${day} range ${i + 1} start`} defaultValue={r[i]?.start ?? (i ? "" : "09:00")} className={timeInput} />
-                      –
+                      -
                       <input type="time" name={`to_${d}_${i}`} aria-label={`${day} range ${i + 1} end`} defaultValue={r[i]?.end ?? (i ? "" : "18:00")} className={timeInput} />
                     </div>
                   ))}

@@ -13,7 +13,7 @@ const signup = z.object({
   email: z.string().trim().toLowerCase().pipe(z.email("Enter a valid email.")),
   password: z.string().min(8, "Your password needs at least 8 characters.").max(128),
   salon: z.string().trim().min(1, "Enter your salon's name.").max(100),
-  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{3,40}$/, "Booking link: 3–40 lowercase letters, digits or dashes."),
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{3,40}$/, "Booking link: 3-40 lowercase letters, digits or dashes."),
   timezone: z.string(),
   website: z.literal(""), // honeypot
 });
@@ -57,5 +57,5 @@ export async function signUp(_: FormState, form: FormData): Promise<FormState> {
     throw e;
   }
   await logAdmin({ id: user.id, email: v.email }, "salon.signed_up", { tenantId, targetUserId: user.id });
-  redirect("/app/setup");
+  redirect("/app/setup?step=services"); // details and hours first: the app asks for them until they are set (onboarding.tsx)
 }

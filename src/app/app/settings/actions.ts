@@ -9,7 +9,7 @@ import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser } from "@/lib/db";
 import { TEMPLATES } from "@/lib/email";
 import { Bucket, imageType, LOGO_KEY, LOGO_TYPES, s3 } from "@/lib/storage";
-import { checkbox, firstIssue, optional, optionalEmail, socialHandle, websiteUrl } from "@/lib/validation";
+import { checkbox, firstIssue, optional, socialHandle, websiteUrl } from "@/lib/validation";
 
 const timezones = Intl.supportedValuesOf("timeZone");
 const currencies = Intl.supportedValuesOf("currency");
@@ -17,10 +17,11 @@ const currencies = Intl.supportedValuesOf("currency");
 const profileSchema = z.object({
   name: z.string().trim().min(1, "Enter the salon name.").max(100),
   brandColor: z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a brand colour."),
-  phone: z.string().trim().max(30),
+  // Phone, email and address are required: the app shows the first-login setup until a salon has them (onboarding.tsx).
+  phone: z.string().trim().min(1, "Enter the salon's phone number.").max(30),
   phoneCountry: z.string(),
-  email: optionalEmail,
-  address: optional(300),
+  email: z.string().trim().toLowerCase().max(200).pipe(z.email("Enter the salon's email.")),
+  address: z.string().trim().min(1, "Enter the salon's address.").max(300),
   instagram: socialHandle("instagram.com", /^[A-Za-z0-9._]{1,30}$/, "Enter an Instagram handle, e.g. @yoursalon."),
   facebook: socialHandle("facebook.com", /^([A-Za-z0-9.-]{1,100}|profile\.php\?id=\d{1,20})$/, "Enter your Facebook page, e.g. facebook.com/yoursalon."),
   tiktok: socialHandle("tiktok.com", /^[A-Za-z0-9._]{2,24}$/, "Enter a TikTok handle, e.g. @yoursalon."),
@@ -37,8 +38,8 @@ export async function saveProfile(_: FormState, form: FormData): Promise<FormSta
   const p = input.data;
   // The current zone may be an alias missing from Intl's canonical list; keep accepting it.
   if (!timezones.includes(p.timezone) && p.timezone !== tenant.timezone) return { error: "Pick a time zone." };
-  const phone = p.phone ? toE164(p.phone, (p.phoneCountry || undefined) as CountryCode | undefined) : null;
-  if (p.phone && !phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
+  const phone = toE164(p.phone, (p.phoneCountry || undefined) as CountryCode | undefined);
+  if (!phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
 
   await withUser(user.id, (c) =>
     c.query(
@@ -52,7 +53,7 @@ export async function saveProfile(_: FormState, form: FormData): Promise<FormSta
   return { ok: "Profile saved." };
 }
 
-const MAX_LOGO = 512 * 1024; // under the 1 MB Server Action body limit, with room for the form's overhead
+const MAX_LOGO = 2 * 1024 * 1024; // under serverActions.bodySizeLimit (next.config.ts), with room for the form's overhead
 
 /** Points the salon at `url` (or none) and deletes the logo it replaces, if that one was an upload. */
 async function setLogo(userId: string, tenantId: string, url: string | null) {
@@ -66,12 +67,12 @@ async function setLogo(userId: string, tenantId: string, url: string | null) {
   if (oldKey && LOGO_KEY.test(oldKey)) await s3.send(new DeleteObjectCommand({ Bucket, Key: oldKey })).catch(() => {});
 }
 
-/** Logo upload: PNG, JPEG or WebP up to 512 KB, checked by its bytes. Stored in object storage, served by /api/logo. */
+/** Logo upload: PNG, JPEG or WebP up to 2 MB, checked by its bytes. Stored in object storage, served by /api/logo. */
 export async function saveLogo(_: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requirePermission("settings:update");
   const file = form.get("logo");
   if (!(file instanceof File) || file.size === 0) return { error: "Choose an image to upload." };
-  if (file.size > MAX_LOGO) return { error: "The logo can be at most 512 KB. Try a smaller or compressed image." };
+  if (file.size > MAX_LOGO) return { error: "The logo can be at most 2 MB. Try a smaller or compressed image." };
   const bytes = new Uint8Array(await file.arrayBuffer());
   const ext = imageType(bytes);
   if (!ext) return { error: "Upload a PNG, JPEG or WebP image." };
@@ -104,6 +105,7 @@ export async function saveHours(_: FormState, form: FormData): Promise<FormState
     if (close.data <= open.data) return { error: "Closing time must be after opening time." };
     days.push({ weekday, open: open.data, close: close.data });
   }
+  if (!days.length) return { error: "Open at least one day: customers can only book when you're open." };
 
   // ponytail: one range per weekday; the table allows several if a salon needs a lunch break.
   await withUser(user.id, async (c) => {
@@ -278,7 +280,7 @@ export async function resetTemplate(event: string): Promise<FormState> {
 }
 
 
-// ============ 1.79 auto-logout, 1.80 PIN switching, 1.07 support access (§12–§13) ============
+// ============ 1.79 auto-logout, 1.80 PIN switching, 1.07 support access (§12-§13) ============
 
 const securitySchema = z.object({
   idleLogout: z.union([z.literal(""), z.coerce.number().int("Enter whole minutes.").min(5, "At least 5 minutes.").max(720, "At most 12 hours (720 minutes).")])
@@ -296,7 +298,7 @@ export async function saveSecurity(_: FormState, form: FormData): Promise<FormSt
   return { ok: "Security settings saved." };
 }
 
-/** Only the owner lets platform support in, for 1–14 days; each grant and revoke is in the salon's audit log. */
+/** Only the owner lets platform support in, for 1-14 days; each grant and revoke is in the salon's audit log. */
 export async function setSupportAccess(_: FormState, form: FormData): Promise<FormState> {
   const { user, tenant, role } = await getTenantContext();
   if (!role.isOwner) return { error: "Only the owner can let support in." };

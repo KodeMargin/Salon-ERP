@@ -248,7 +248,7 @@ export async function moveLines(db: Db, tenantId: string, lines: { id: string; s
 export const pinnedLines = (lines: { service_id: string; staff_id: string; is_addon: boolean }[]): LineRequest[] =>
   lines.map((l, i) => ({ serviceId: l.service_id, staffId: l.staff_id, sameAs: l.is_addon && lines[i - 1]?.staff_id === l.staff_id ? i - 1 : undefined }));
 
-export const SLOT_TAKEN = "This slot was just taken — please pick another.";
+export const SLOT_TAKEN = "This slot was just taken - please pick another.";
 
 /**
  * One booking with everything the emails and the manage page show, for its whole visit: every line's service and staff,
