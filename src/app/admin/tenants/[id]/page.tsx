@@ -85,8 +85,8 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Time zone</dt><dd>{t.timezone.replaceAll("_", " ")}</dd>
             <dt className="text-muted-foreground">Currency</dt><dd>{t.currency}</dd>
-            <dt className="text-muted-foreground">Email</dt><dd>{t.email ?? "—"}</dd>
-            <dt className="text-muted-foreground">Phone</dt><dd>{t.phone ?? "—"}</dd>
+            <dt className="text-muted-foreground">Email</dt><dd>{t.email ?? "-"}</dd>
+            <dt className="text-muted-foreground">Phone</dt><dd>{t.phone ?? "-"}</dd>
           </dl>
         </Panel>
 
@@ -142,7 +142,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
           </div>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
             {[["Monthly fee", money(t.monthly_fee, cur)], ["Setup fee", money(t.setup_fee, cur)],
-              ["Trial ends", t.trial_to ? formatDate(t.trial_to) : "—"], ["Paid until", t.paid_to ? formatDate(t.paid_to) : "—"]].map(([k, v]) => (
+              ["Trial ends", t.trial_to ? formatDate(t.trial_to) : "-"], ["Paid until", t.paid_to ? formatDate(t.paid_to) : "-"]].map(([k, v]) => (
               <div key={k}><dt className="text-muted-foreground">{k}</dt><dd className="font-medium">{v}</dd></div>
             ))}
           </dl>

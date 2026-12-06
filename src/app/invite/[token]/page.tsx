@@ -4,7 +4,8 @@ import { ActionForm, AuthCard, Field } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { currentUser } from "@/lib/auth/server";
 import { signOut } from "@/app/login/actions";
-import { acceptInvite, findInvite, joinWithPassword } from "./actions";
+import { acceptInvite, joinWithPassword } from "./actions";
+import { findInvite } from "./find-invite";
 
 async function Invite({ params }: { params: PageProps<"/invite/[token]">["params"] }) {
   await connection(); // DB read below must not prerender

@@ -10,7 +10,7 @@ export async function loadSale(db: Db, tenantId: string, id: string) {
   const { rows: [s] } = await db.query(
     `select s.id, s.tenant_id, s.number, s.status, s.created_at, s.customer_id, s.appointment_id, s.tax_inclusive, s.subtotal, s.discount, s.tax, s.total,
             sale_owed(s) owed, sale_day_open(s) day_open, c.name customer, c.email customer_email,
-            t.name salon_name, t.email salon_email, t.address, t.phone, t.tax_id, t.receipt_header, t.receipt_footer,
+            t.name salon_name, t.email salon_email, t.address, t.phone, t.tax_id, t.receipt_header, t.receipt_footer, t.receipt_paper,
             t.receipt_show_logo, t.logo_url, t.currency, t.timezone
        from sales s join tenants t on t.id = s.tenant_id
        left join customers c on c.tenant_id = s.tenant_id and c.id = s.customer_id
@@ -23,7 +23,7 @@ export async function loadSale(db: Db, tenantId: string, id: string) {
          left join gift_cards g on l.kind = 'gift_card' and g.tenant_id = l.tenant_id and g.id = l.item_id
         where l.tenant_id = $1 and l.sale_id = $2 order by l.position`, [tenantId, id]),
     db.query("select st.name staff, t.amount from tips t join staff st on st.tenant_id = t.tenant_id and st.id = t.staff_id where t.tenant_id = $1 and t.sale_id = $2", [tenantId, id]),
-    db.query("select method, amount, created_at from payments where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
+    db.query("select method, amount, tendered, created_at from payments where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
     db.query("select kind, amount, method, reason, created_at from refunds where tenant_id = $1 and sale_id = $2 order by created_at", [tenantId, id]),
   ]);
   return { ...s, lines, tips, payments, refunds };

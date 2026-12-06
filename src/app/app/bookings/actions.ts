@@ -257,7 +257,7 @@ function occurrences(m: z.infer<typeof manual>): string[] | string {
 }
 
 /**
- * FR-39, 1.21–1.23: a walk-in or phone booking of one or more services, once or repeating. Staff "any" picks the free
+ * FR-39, 1.21-1.23: a walk-in or phone booking of one or more services, once or repeating. Staff "any" picks the free
  * stylist with the fewest bookings that day (rankStaff). Not free → refused unless "Book anyway"; the DB still refuses a
  * real overlap. A series books every date that's free and lists the ones that aren't.
  */

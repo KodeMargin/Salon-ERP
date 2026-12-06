@@ -2,7 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { PageSkeleton } from "@/components/page-skeleton";
-import { brandStyle, getPublicTenant } from "../data";
+import { readSite } from "@/lib/site";
+import { cn } from "@/lib/utils";
+import { getPublicTenant } from "../data";
+import { themeFonts } from "../fonts";
+import { themeProps } from "../view";
 
 export async function generateMetadata({ params }: LayoutProps<"/[slug]/embed">): Promise<Metadata> {
   const t = await getPublicTenant((await params).slug);
@@ -13,9 +17,10 @@ export async function generateMetadata({ params }: LayoutProps<"/[slug]/embed">)
 async function Branded({ params, children }: { params: LayoutProps<"/[slug]/embed">["params"]; children: React.ReactNode }) {
   const t = await getPublicTenant((await params).slug);
   if (!t) notFound();
+  const theme = themeProps(readSite(t.site), t.brand_color);
   return (
-    <div style={brandStyle(t.brand_color)} className="flex flex-1 flex-col">
-      <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
+    <div style={theme.style} className={cn(themeFonts, theme.className)}>
+      <main className="flex-1">{children}</main>
       <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 p-4 text-xs text-muted-foreground">
         <a href="/privacy" target="_blank" className="hover:underline">Privacy</a>
         <a href="/terms" target="_blank" className="hover:underline">Terms</a>

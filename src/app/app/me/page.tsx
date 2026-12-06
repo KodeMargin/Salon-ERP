@@ -48,7 +48,7 @@ export default async function MyTimePage() {
           <ul className="grid gap-1 text-sm">
             {shifts.map((x) => (
               <li key={x.id} className="flex gap-3">
-                <span>{formatDateTime(x.clock_in, tenant.timezone)}{x.clock_out && ` – ${formatTime(x.clock_out, tenant.timezone)}`}</span>
+                <span>{formatDateTime(x.clock_in, tenant.timezone)}{x.clock_out && ` - ${formatTime(x.clock_out, tenant.timezone)}`}</span>
                 <span className="ml-auto tabular-nums text-muted-foreground">{x.clock_out ? formatHours(x.minutes) : "now"}</span>
               </li>
             ))}

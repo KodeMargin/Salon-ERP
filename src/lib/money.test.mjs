@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { overLimit, parseDiscount, priceSale, settle, spread } from "./money.ts";
+import { overLimit, parseDiscount, priceSale, settle, spread, tenderOptions } from "./money.ts";
 
 const line = (unit, taxRate = 0, extra = {}) => ({ unit, quantity: 1, taxRate, ...extra });
 
@@ -71,7 +71,9 @@ test("settle: exact, part, cash change, refused overpayment", () => {
   assert.deepEqual(settle([{ method: "card", amount: 500 }], 500), { pays: [{ method: "card", amount: 500 }], change: 0 });
   assert.deepEqual(settle([{ method: "card", amount: 200 }], 500), { pays: [{ method: "card", amount: 200 }], change: 0 });
   assert.deepEqual(settle([{ method: "cash", amount: 1000 }, { method: "card", amount: 300 }], 1000), {
-    pays: [{ method: "cash", amount: 700 }, { method: "card", amount: 300 }], change: 300 });
+    pays: [{ method: "cash", amount: 700, tendered: 1000 }, { method: "card", amount: 300 }], change: 300 });
+  // Two 5000 notes for a 7000 bill: 7000 kept, 10000 received, 3000 change.
+  assert.deepEqual(settle([{ method: "cash", amount: 1000000 }], 700000), { pays: [{ method: "cash", amount: 700000, tendered: 1000000 }], change: 300000 });
   assert.deepEqual(settle([{ method: "cash", amount: 100 }, { method: "card", amount: 300 }], 300),
     { pays: [{ method: "card", amount: 300 }], change: 100 });
   assert.equal(typeof settle([{ method: "card", amount: 600 }], 500), "string");
@@ -82,4 +84,12 @@ test("overLimit compares the discount with the salon's limit", () => {
   assert.equal(overLimit({ discount: 2000, discountable: 10000 }, 20), false);
   assert.equal(overLimit({ discount: 2001, discountable: 10000 }, 20), true);
   assert.equal(overLimit({ discount: 9999, discountable: 10000 }, null), false);
+});
+
+test("tenderOptions: the next round amounts up, at most three", () => {
+  assert.deepEqual(tenderOptions(700000), [1000000]);
+  assert.deepEqual(tenderOptions(735000), [750000, 800000, 1000000]);
+  assert.deepEqual(tenderOptions(6500), [7000, 8000, 10000]);
+  assert.deepEqual(tenderOptions(1230), [1300, 1500, 2000]);
+  assert.deepEqual(tenderOptions(0), []);
 });

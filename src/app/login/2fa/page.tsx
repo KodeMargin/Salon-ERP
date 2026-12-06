@@ -7,7 +7,8 @@ import { getPlatformSettings } from "@/lib/admin";
 import { currentUser, mfaStatus } from "@/lib/auth/server";
 import { otpauthUri } from "@/lib/security";
 import { signOut } from "../actions";
-import { setupSecret, verifyTwoFactor } from "./actions";
+import { setupSecret } from "@/lib/auth/totp";
+import { verifyTwoFactor } from "./actions";
 
 /** 1.03: enter the authenticator code, or set the authenticator up first (required for owners and platform admins). */
 async function TwoFactor() {

@@ -22,10 +22,10 @@ test("each role sees exactly its sidebar", () => {
   assert.deepEqual(seen(ROLES.owner), all);
   assert.deepEqual(seen(ROLES.manager), all.filter((h) => h !== "/app/audit" && h !== "/app/commission"));
   assert.deepEqual(seen(ROLES.receptionist),
-    ["/app", "/app/calendar", "/app/bookings", "/app/me", "/app/customers", "/app/pos", "/app/services", "/app/staff"]);
-  assert.deepEqual(seen(ROLES.stylist), ["/app", "/app/calendar", "/app/bookings", "/app/me"]);
-  assert.deepEqual(seen(ROLES.custom), ["/app", "/app/customers"]);
-  assert.deepEqual(seen([]), ["/app"]);
+    ["/app", "/app/calendar", "/app/bookings", "/app/me", "/app/customers", "/app/pos", "/app/services", "/app/staff", "/app/profile"]);
+  assert.deepEqual(seen(ROLES.stylist), ["/app", "/app/calendar", "/app/bookings", "/app/me", "/app/profile"]);
+  assert.deepEqual(seen(ROLES.custom), ["/app", "/app/customers", "/app/profile"]);
+  assert.deepEqual(seen([]), ["/app", "/app/profile"]); // everyone has a profile
 });
 
 test("every nav permission is a real permission", () => {

@@ -1,4 +1,4 @@
-# Aura Salon — Implementation To-Do
+# Aura Salon - Implementation To-Do
 
 Source: [aura-salon-mvp-spec.md](aura-salon-mvp-spec.md). **Supabase is replaced by Neon** throughout.
 Stack: Next.js 16.4 (App Router, `cacheComponents` on) · Neon Postgres · Neon Auth · Neon object storage · Vercel · Resend.
@@ -51,7 +51,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 
 ## 2. To-do by day
 
-### Day 1 — Repo & infra
+### Day 1 - Repo & infra
 - [x] Remove scaffold demos you don't need: `notes` table, `/api/notes*`, `/api/ai`, `/api/hello`, `hello.ts`, `src/lib/realtime.ts`, `aiGateway`/`functions`/`realtime` in `neon.ts`, and the matching parts of `scripts/smoke.mjs`. (Neon `hello` function deleted too; `/api/files` kept as the storage demo.)
 - [x] Keep: `src/lib/db.ts` (pg pool), `src/lib/auth/server.ts`, `/api/auth/[...path]`.
 - [x] Add dependencies: `@date-fns/tz` + `date-fns` (time zones), `zod` (input validation at trust boundaries), `resend`.
@@ -59,7 +59,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Link the Vercel project, connect Neon env vars (`vercel env pull`), deploy an empty app. (Repo `KodeMargin/Salon-ERP`, Vercel `kode-margin/salon-erp`, prod `salon-erp-nine.vercel.app`. Env vars were copied by hand from `.env.local`.)
 - [ ] Set up a Neon branch for preview deployments (one branch per preview): **open**, needs the Neon ↔ Vercel integration's "branch per preview" setting in the dashboards.
 
-### Day 2 — Schema, RLS, migrations
+### Day 2 - Schema, RLS, migrations
 - [x] Turn `db/migrate.mjs` into a numbered-migrations runner (`schema_migrations` table, one transaction per file). `db/schema.sql` removed.
 - [x] `001_schema.sql`: the §5 schema with these changes:
   - [x] `references auth.users(id)` → `references neon_auth."user"(id) on delete cascade` (uuid)
@@ -79,7 +79,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Check: `npm run db:check` (`db/check-rls.mjs`, rolled back, leaves no data): A sees 0 rows of B, can't write to B, staff sees/updates only own bookings, non-member sees nothing, cross-tenant FK / overlap / reserved slug / non-E.164 phone all rejected. Passes on `dev`.
 - [x] Run on production: `neon snapshots create --branch production --name pre-001` → `npm run db:migrate:prod`. `db:check` passes on production too.
 
-### Day 3 — Auth & tenant context
+### Day 3 - Auth & tenant context
 - [x] `/login`, `/reset-password` pages: server actions calling `auth.signIn.email` / `requestPasswordReset` / `resetPassword` (no Better Auth UI). Shared `ActionForm` in `src/components/action-form.tsx`.
 - [ ] Neon Auth config:
   - [x] email & password on (both branches), localhost allowed, `https://salon-erp-nine.vercel.app` trusted on production
@@ -90,24 +90,24 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Route guards: `src/proxy.ts` (matcher `/app`, `/admin`) redirects signed-out users; `requireOwner()` / `requireAdmin()` (404 for non-admins) do the real check.
 - Gotchas: server-side auth errors are normalised (`invalid_credentials`; "user exists" becomes `validation_failed`/422, so match the message). Pages that read the DB before any request API need `await connection()` or Cache Components tries to prerender them.
 
-### Day 4 — Settings (FR-12–15, FR-16 S)
+### Day 4 - Settings (FR-12-15, FR-16 S)
 - [x] `/app/settings` (owner only, "Settings" link in the header) tabs: profile (name, logo, colour, address, phone, email, Instagram, about), timezone (IANA select from `Intl.supportedValuesOf('timeZone')`, plus the current value if it's an alias), currency (`Intl.supportedValuesOf('currency')`).
 - [x] Business hours editor per weekday (0 = Sunday, shown Monday first), with closed days. One range per day (`ponytail:` note); saved as delete + insert in one transaction.
-- [x] Booking rules: slot interval (5–60 min select), min notice (minutes), max advance days (1–365), buffer (0–240 min).
+- [x] Booking rules: slot interval (5-60 min select), min notice (minutes), max advance days (1-365), buffer (0-240 min).
 - [x] Closures list (date + reason) with add/remove (S).
 - [x] Logo: **decided** https URL field for v1 (https only, since it ends up in `<img src>`). Upload can come later.
 - [x] Server actions in `src/app/app/settings/actions.ts`: `requireOwner()` → zod → `withUser` → `refresh()`. Phone goes through `toE164` (country select + number). Instagram is stored as a bare handle (`@`/URL stripped).
 - [x] `ActionForm` now dispatches by hand in `onSubmit`, so a validation error no longer wipes the form. It also shows an `ok` message.
 - Checked: SQL run on `dev` as `app_user` with throwaway fixtures (rolled back), staff can't update `tenants`, `next build` passes. **Not yet clicked through in a browser**: dev has no tenant yet (the Day 14 create-tenant script creates one).
 
-### Day 5 — Services (FR-18–20)
-- [x] `/app/services` CRUD (owner only, "Services" link in the header): name, category (free text + `<datalist>` of existing ones), duration (5–720 min), price (string → `numeric`, max 2 decimals), description, bookable, `price_from` (S). Each row is a native `<details>` with its edit form; add form at the bottom.
+### Day 5 - Services (FR-18-20)
+- [x] `/app/services` CRUD (owner only, "Services" link in the header): name, category (free text + `<datalist>` of existing ones), duration (5-720 min), price (string → `numeric`, max 2 decimals), description, bookable, `price_from` (S). Each row is a native `<details>` with its edit form; add form at the bottom.
 - [x] Delete is refused with a friendly message when the service has bookings (`23503`, FK has no cascade): untick "Bookable" instead.
 - [x] Sort order: ↑/↓ buttons swap with the neighbour **within the category**, then renumber that category 0..n (handles the default-0 ties). Categories sort alphabetically, uncategorised last (`ponytail:` note).
 - [x] `formatPrice(amount, currency, from)` / `formatDuration(min)` in `src/lib/format.ts` (fixed `en` locale, `stripIfInteger`: `$25`, `from $12.50`, `LKR 1,500`). Reuse on the public page (Day 8).
 - Checked: insert / move / delete SQL run on `dev` as `app_user` (rolled back): sort numbering, staff can read but not write, delete with a booking → `23503`. `next build` passes. **Not yet clicked through in a browser** (dev still has no tenant).
 
-### Day 6 — Staff (FR-22–25)
+### Day 6 - Staff (FR-22-25)
 - [x] `/app/staff` list (↑/↓ sort, service count, "has a login", add with name + email → redirects to the detail page) + `/app/staff/[id]` tabs. Profile: name, photo (https URL, like the logo), bio, email, active. Delete is refused with `23503` when the staff member has bookings (untick "Active" instead).
 - [x] Service assignment (checkbox list → `staff_services`, delete + insert). The composite FK rejects another salon's service.
 - [x] Weekly hours: a "works" checkbox + **two** ranges per day (second one optional, for split shifts; `ponytail:` note). Validated: end > start, no overlap. A staff member with no hours yet is prefilled from the business hours.
@@ -116,7 +116,7 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - Shared zod helpers moved to `src/lib/validation.ts`; `formatDate` / `WEEK` moved to `src/lib/format.ts`.
 - Checked: every Day 6 statement run on `dev` as `app_user` (rolled back). That covers sort numbering, the split shift, time off on the Chicago DST day (25 h), invite replacement, the cross-tenant service (23503), staff can read but not write, owner B deletes 0 rows, and delete with a booking (23503). `next build` passes. **Not yet clicked through in a browser** (dev still has no tenant).
 
-### Day 7 — Availability engine (§6) ⚠ hardest part
+### Day 7 - Availability engine (§6) ⚠ hardest part
 - [x] `src/lib/availability.ts`: pure `getSlots(input)` → `{ start, staffIds[] }[]`, plus `rankStaff()` for "any" and `localToUtc` / `localDate` / `addDays`. No `@/` imports, so tests and scripts load it with plain node.
 - [x] DB loader `loadAvailability(db, tenant, serviceId, staffId|null, date, excludeBookingId?)` in `src/lib/booking.ts`: one query per table, bookings and time off for the day ±1. Staff with no saved hours work the business hours (matches what the staff page shows them).
 - [x] Local → UTC per date with `TZDate`. Slots sit on the interval grid of each working window, so they read 10:00, 10:15… even after an odd-length booking.
@@ -125,21 +125,21 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] `src/lib/availability.test.mjs` (14 tests): DST spring forward (incl. a window across 02:00) and fall back, split shift, edge-touching booking, buffer, off-grid booking end, partial time off, min notice, closure, past day, max-advance edge, "any".
 - [x] NFR-05: 10 staff, busy day, 5-min grid: ~1 ms.
 
-### Day 8 — Public booking page (FR-27–29)
+### Day 8 - Public booking page (FR-27-29)
 - [x] `/[slug]`: 404 for unknown slugs, "temporarily unavailable" for `paused`/`cancelled`. The layout sets the brand colour as `--primary` (text colour picked for contrast), logo, footer with privacy/terms. Lists only active services that an active staff member can do.
 - [x] `/[slug]/book` stepper, all state in search params: staff (or "Any") → 14-day strip + `<input type="date">` → slots → details. Works without JS.
 - [x] No slots route handler needed: slots are computed in the page render (dynamic, inside the layout's Suspense).
 - [x] Mobile-first layout (single column, `max-w-xl`). **Not yet checked in a real browser at 360 px** (see Day 15).
 
-### Day 9 — Booking submit (FR-30–31, FR-36, FR-44)
+### Day 9 - Booking submit (FR-30-31, FR-36, FR-44)
 - [x] Form: name, email, phone (country + number → E.164), note, honeypot `website`. zod.
 - [x] `book()` in `src/app/[slug]/book/actions.ts`: one transaction recomputes the exact slot → `findOrCreateCustomer` (email, then phone; `on conflict do nothing` + reselect for races) → `insertBooking` with price snapshot and hashed 32-byte token.
-- [x] `23P01` → next "any" candidate (savepoint per try) → else "This slot was just taken — please pick another." A failed booking rolls back the new customer too.
+- [x] `23P01` → next "any" candidate (savepoint per try) → else "This slot was just taken - please pick another." A failed booking rolls back the new customer too.
 - [x] Confirmation = the manage page with a "You're booked!" banner.
 - [ ] Vercel Firewall rate-limit rule on the booking POST: **not done**, it changes production traffic handling. Rule to add: rate limit, path matches `/*/book`, method POST, e.g. 10 requests / 60 s per IP. Check the plan's rate-limit support first.
 - Checked: 3 parallel submits for one "any" slot with 2 stylists → 2 bookings on different stylists, 1 friendly error. Honeypot rejects.
 
-### Day 10 — Emails & manage page (FR-32–33, FR-54–57, FR-34 S)
+### Day 10 - Emails & manage page (FR-32-33, FR-54-57, FR-34 S)
 - [ ] Resend: verify `kodemargin.com` (SPF, DKIM, DMARC), then set `RESEND_API_KEY` in Vercel. **Until then every email is skipped and logged** (`[email] RESEND_API_KEY not set…`).
 - [x] `src/lib/email.ts`: confirmation (+ .ics attachment), owner new / cancelled / moved (to `tenants.email`), customer rescheduled / cancelled, reminder, owner + staff invites. All user text HTML-escaped. From `"{Salon}" <bookings@kodemargin.com>`, reply-to the salon email. Links use `appUrl()` (env), never the request's Origin header.
 - [x] `.ics`: attachment + `/[slug]/booking/[id]/ics?t=` download.
@@ -147,26 +147,26 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] Emails go out in `after()`, post-commit; failures are logged only.
 - [x] Staff invite now emails the link (and still shows it).
 
-### Day 11 — Calendar (FR-37, FR-41)
+### Day 11 - Calendar (FR-37, FR-41)
 - [x] `/app/calendar?view=day|week&date=`: day view = a column per staff member on a CSS grid (axis = opening hours, stretched to fit bookings); week view = 7 day columns. Salon tz throughout.
 - [x] Drawer = server-rendered `<aside>` opened by `?booking=id` (`src/app/app/bookings/panel.tsx`), shared with the bookings list: customer, service, notes, status buttons.
 - [x] Staff see only their column (RLS + UI filter); staff can mark completed / no-show, only owners cancel.
 
-### Day 12 — Bookings management (FR-38–40, FR-42, FR-43 S)
+### Day 12 - Bookings management (FR-38-40, FR-42, FR-43 S)
 - [x] `/app/bookings` with from / to / staff / status filters in the URL (500-row cap).
 - [x] `/app/bookings/new` manual booking: owner check ignores min notice, max advance and the slot grid (walk-ins, odd times) but warns on hours / time off / bookings + buffer / closures / unassigned service; "Book anyway" overrides; a real overlap is still refused by `23P01`. Confirmation email if an email is given.
 - [x] Reschedule (date, time, staff) and cancel from the drawer → customer email with a fresh manage link.
 - [x] Internal notes.
 - [x] Staff status updates limited to their own bookings by RLS.
 
-### Day 13 — Customers & dashboard (FR-45–47, FR-50–51, FR-48/52 S)
+### Day 13 - Customers & dashboard (FR-45-47, FR-50-51, FR-48/52 S)
 - [x] `/app/customers?q=` (name / email `ilike`, phone by digits with the trunk 0 dropped). Anonymised customers are hidden.
 - [x] `/app/customers/[id]`: visits, total spent, no-shows, notes, history linking into the calendar.
 - [x] GDPR anonymise with a required "I understand" checkbox. Also clears `internal_note` and `manage_token_hash` on their bookings (free text may hold PII; old links die), beyond the §1 decision.
 - [x] `/app/customers/export` CSV (UTF-8 BOM, formula-injection guard that leaves E.164 phones alone). Built in memory, `ponytail:` note.
-- [x] `/app` dashboard: today, this week (Mon–Sun) count / completed revenue / no-shows, top 5 services over 30 days. Same queries for staff, scoped by RLS.
+- [x] `/app` dashboard: today, this week (Mon-Sun) count / completed revenue / no-shows, top 5 services over 30 days. Same queries for staff, scoped by RLS.
 
-### Day 14 — Cron, admin, onboarding script, legal (FR-03–05, FR-56, §9)
+### Day 14 - Cron, admin, onboarding script, legal (FR-03-05, FR-56, §9)
 - [x] `/api/cron/reminders` + `schedules.reminders` (every 15 min, path target, `GET`) in `vercel.json`. Constant-time `CRON_SECRET` check, fails closed when unset. Claims with `UPDATE … RETURNING`; a fresh manage token per reminder (only the hash is stored; the email says older links stop working). `ponytail:` note on moving to a private `function` target.
 - [ ] **Set `CRON_SECRET` in Vercel production env**, or every run gets 401.
 - [x] `/admin/tenants`: list (owners, bookings), create (+ owner invite email), status select, "Log in as owner" via `auth.admin.impersonateUser`; `/app` shows a banner with "Stop impersonating". `/admin` redirects there.
@@ -174,18 +174,18 @@ All settled on 2026-12-03. Each item is built on the day shown.
 - [x] `scripts/create-tenant.ts` finished: hours like `"tue-sat"`, `"fri-mon"`, `"mon,wed"`, split shifts `"09:00-13:00,14:00-18:00"`; services; staff by service name; ~10 demo bookings placed by `getSlots` (demo customers have no email/phone, reminder pre-marked, so nothing is ever sent); owner invite. One transaction. Example: `scripts/example-tenant.json`; `parseHours` tested in `scripts/create-tenant.test.mjs`.
 - [x] `/privacy` and `/terms` (static, Twemoji credit). **Have them reviewed** before real customers rely on them.
 
-### Day 15 — QA & launch
+### Day 15 - QA & launch
 - [ ] Mobile QA at 360 px; Lighthouse mobile ≥ 85 on `/[slug]`: needs a browser run.
 - [~] DST: engine tests cover both Chicago transitions; an end-to-end booking on a DST date is still to click through.
 - [x] Two-tenant isolation: `npm run db:check` passes on dev.
 - [x] Double-booking: parallel submits verified end to end against `next start` on dev (see Day 9).
 - [ ] Email deliverability: blocked on the Resend domain (Day 10).
-- [ ] Production: set `CRON_SECRET`, `RESEND_API_KEY` (and `APP_URL` if the domain differs), confirm the restore window / snapshot schedule, deploy. No new migration: Days 7–15 use the existing schema.
+- [ ] Production: set `CRON_SECRET`, `RESEND_API_KEY` (and `APP_URL` if the domain differs), confirm the restore window / snapshot schedule, deploy. No new migration: Days 7-15 use the existing schema.
 - [ ] Create 2 preview tenants from real leads (`npm run create-tenant`).
 - Dev branch fixture: **gone** (checked 2026-12-03: the dev DB has no tenants and no users). Recreate with `npm run create-tenant -- scripts/example-tenant.json` once dev auth works.
 - Known debt: several pages run `Promise.all` over one `withUser` client; pg 8 queues these but warns, and pg 9 will reject them. Make them sequential before upgrading pg.
 
-**Every day:** 30–60 min of outreach.
+**Every day:** 30-60 min of outreach.
 
 ---
 

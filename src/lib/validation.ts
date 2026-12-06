@@ -14,6 +14,10 @@ export const optionalEmail = z
   .transform((s) => s || null);
 
 /** Rendered as <img src>: https only, so no javascript:/data: URLs. */
+/** Years of experience: blank, or a whole number 0-70. */
+export const experienceYears = z.union([z.literal(""), z.coerce.number().int("Enter whole years.").min(0).max(70, "At most 70 years.")])
+  .optional().transform((v) => (v === "" || v === undefined ? null : v));
+
 export const httpsUrl = (message: string) =>
   optional(500).refine((s) => !s || (URL.canParse(s) && s.startsWith("https://")), message);
 

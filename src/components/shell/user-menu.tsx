@@ -3,13 +3,13 @@
 import { ExternalLink, LogOut } from "lucide-react";
 import Link from "next/link";
 import { startTransition } from "react";
+import { Avatar } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-const initials = (s: string) => s.split(/[\s@.]+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join("");
-
-export function UserMenu({ name, email, detail, link, items = [], signOut }: {
+export function UserMenu({ name, email, photo, detail, link, items = [], signOut }: {
   name: string;
+  photo?: string | null;
   email: string;
   /** e.g. "Owner · Glam Studio" or "Platform admin". */
   detail: string;
@@ -21,7 +21,7 @@ export function UserMenu({ name, email, detail, link, items = [], signOut }: {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-lg" className="size-9 p-0" aria-label={`Account: ${name || email}`} />}>
-        <span className="grid size-8 place-items-center rounded-full bg-secondary text-xs font-medium text-foreground ring-1 ring-foreground/[0.07]">{initials(name || email)}</span>
+        <Avatar src={photo} name={name || email} className="ring-1 ring-foreground/[0.07]" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64 rounded-xl p-1.5">
         <div className="grid gap-0.5 px-1.5 py-1.5 text-sm">

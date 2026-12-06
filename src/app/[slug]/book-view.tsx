@@ -1,21 +1,20 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
+import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { z } from "zod";
-import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { buttonVariants } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { getSlots, localDate, plansAt } from "@/lib/availability";
+import { addDays, getSlots, localDate, plansAt } from "@/lib/availability";
 import { loadAvailability, resolveVisit } from "@/lib/booking";
 import { countryOptions } from "@/lib/country";
 import { pool } from "@/lib/db";
-import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
+import { formatDuration, formatExperience, formatPrice, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { book } from "./(site)/book/actions";
+import { ConfirmForm } from "./confirm-form";
 import { getPublicTenant, isOpen, policyText } from "./data";
-import { DatePicker, SlotList, Unavailable } from "./parts";
-
+import { Calendar, longDay, monthEnd, monthName, TimeStep, Unavailable } from "./parts";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
@@ -23,22 +22,17 @@ const many = (v: SP[string]) => (Array.isArray(v) ? v : v ? [v] : []);
 const valid = <T,>(schema: z.ZodType<T>, v: unknown) => { const r = schema.safeParse(v); return r.success ? r.data : undefined; };
 const isUuid = (v: string) => z.uuid().safeParse(v).success;
 
-function Step({ n, title, done, change, children }: { n: number; title: string; done?: string; change?: string; children?: React.ReactNode }) {
-  return (
-    <section className="grid gap-3">
-      <h2 className="flex items-baseline gap-2 font-heading text-lg font-medium">
-        <span className="text-muted-foreground">{n}.</span> {title}
-        {done && <span className="font-sans text-base font-medium">· {done}</span>}
-        {change && <Link href={change} scroll={false} className="ml-auto font-sans text-sm text-muted-foreground underline">Change</Link>}
-      </h2>
-      {children}
-    </section>
-  );
-}
+const STEPS = [["service", "Service"], ["staff", "Staff"], ["date", "Date"], ["time", "Time"], ["details", "Details"]] as const;
+type Step = (typeof STEPS)[number][0];
+const TITLES: Record<Exclude<Step, "details">, string> = { service: "Choose your services", staff: "Who would you like?", date: "Pick a date", time: "Pick a time" };
+
+const H1 = "font-heading text-3xl font-medium tracking-tight md:text-4xl";
 
 /**
- * FR-28 stepper: services (1.21) or a package (1.17), extras (1.16), a staff member per service, time, details.
- * All state lives in the URL, so back/forward and sharing a link just work. base: "/slug" or "/slug/embed".
+ * FR-28, one step per screen: service(s) and extras → staff (or anyone) → a date on the calendar → one of the salon's
+ * free times (opening hours, staff hours and the slot interval from Settings) → details → review → confirm.
+ * All choices live in the URL (`step` says which screen), so back/forward and sharing a link just work; only the
+ * customer's details stay in the browser. base: "/slug" or "/slug/embed".
  */
 export async function BookView({ slug, base, sp }: { slug: string; base: string; sp: SP }) {
   const t = await getPublicTenant(slug);
@@ -51,189 +45,361 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
     staff: many(sp.staff).filter((s) => s === "any" || isUuid(s)),
     date: valid(z.iso.date(), one(sp.date)),
     slot: valid(z.iso.datetime(), one(sp.slot)),
+    month: valid(z.string().regex(/^\d{4}-\d{2}$/), one(sp.month)),
+    step: STEPS.find(([k]) => k === sp.step)?.[0],
+    with: valid(z.uuid(), one(sp.with)), // "Book with Ishara" on the team section: them, for every service they do
   };
-  const visit = await resolveVisit(pool, t.id, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff: state.staff });
-  if (!visit) redirect(base);
-  const { mains } = visit;
+  const chosen = state.service.length > 0 || !!state.bundle;
+  const visit = chosen ? await resolveVisit(pool, t.id, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff: state.staff }) : null;
+  if (chosen && !visit) redirect(`${base}/book`); // something stopped being bookable: start again
+  const mains = visit?.mains ?? [];
 
-  const { rows: staffRows } = await pool.query<{ service_id: string; id: string; name: string; bio: string | null; photo_url: string | null }>(
-    `select ss.service_id, s.id, s.name, s.bio, s.photo_url from staff s
+  const { rows: staffRows } = await pool.query<{ service_id: string; id: string; name: string; bio: string | null; photo_url: string | null; experience_years: number | null }>(
+    `select ss.service_id, s.id, s.name, s.bio, s.photo_url, s.experience_years from staff s
        join staff_services ss on ss.tenant_id = s.tenant_id and ss.staff_id = s.id
       where s.tenant_id = $1 and ss.service_id = any($2) and s.is_active order by s.sort_order, s.name`,
     [t.id, mains.map((m) => m.service.id)],
   );
   const staffFor = (serviceId: string) => staffRows.filter((s) => s.service_id === serviceId);
-  if (mains.some((m) => !staffFor(m.service.id).length)) redirect(base);
+  if (mains.some((m) => !staffFor(m.service.id).length)) redirect(`${base}/book`);
+  if (state.with) mains.forEach((m, k) => { if (!state.staff[k] && staffFor(m.service.id).some((s) => s.id === state.with)) state.staff[k] = state.with!; });
   // Staff picked so far: a prefix of the mains, each still able to do its service.
   let picked = 0;
   while (picked < mains.length && (state.staff[picked] === "any" || staffFor(mains[picked].service.id).some((s) => s.id === state.staff[picked]))) picked++;
   const staff = state.staff.slice(0, picked);
   const staffName = (k: number) => staff[k] === "any" ? "Any available" : staffFor(mains[k].service.id).find((s) => s.id === staff[k])?.name;
+  const allPicked = !!visit && picked === mains.length;
+
+  const today = localDate(new Date(), t.timezone);
+  const last = addDays(today, t.max_advance_days);
+  const date = state.date && state.date >= today && state.date <= last ? state.date : undefined;
+  // The calendar's month, and which of its days have a free time (one load for the month, getSlots per day).
+  const month = [state.month, date?.slice(0, 7), today.slice(0, 7)].find((m) => m && m >= today.slice(0, 7) && m <= last.slice(0, 7))!;
+  const from = `${month}-01` < today ? today : `${month}-01`, to = monthEnd(month) > last ? last : monthEnd(month);
+  const availability = allPicked ? await loadAvailability(pool, t, visit.lines, from, [], to) : null;
+  const days: string[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) days.push(d);
+  const free = new Set(availability ? days.filter((d) => getSlots({ ...availability.input, date: d }).length) : []);
+  // The chosen day's times (it may sit in another month than the one shown).
+  const dayInput = availability && date && (date >= from && date <= to ? { ...availability.input, date }
+    : (await loadAvailability(pool, t, visit!.lines, date))?.input);
+  const slots = dayInput ? getSlots(dayInput) : [];
+  const slot = state.slot;
+  const plan = slot && dayInput && localDate(new Date(slot), t.timezone) === date ? plansAt(dayInput, new Date(slot), 1)[0] : undefined;
+  const total = plan && availability ? plan.reduce((sum, l, i) => sum + Number(availability.priceOf(i, l.staffId)), 0) : null;
+
+  // The furthest screen the choices so far allow; without ?step, that's where a link lands (a menu's "Book" skips to Staff,
+  // unless the service has extras to offer first).
+  const reach = !visit ? 0 : !allPicked ? 1 : !date ? 2 : !plan ? 3 : 4;
+  const asked = state.step ? STEPS.findIndex(([k]) => k === state.step) : reach === 1 && mains.some((m) => m.options.length) ? 0 : reach;
+  // Staff asked for with everyone already picked (Continue again from Services): on to the date.
+  const at = asked === 1 && allPicked ? 2 : Math.min(asked, reach);
+  const step = STEPS[at][0];
 
   const href = (over: Partial<typeof state>) => {
     const p = new URLSearchParams();
     for (const [k, v] of Object.entries({ ...state, staff, ...over })) for (const x of [v].flat()) if (x) p.append(k, x);
     return `${base}/book?${p}`;
   };
-  const allPicked = picked === mains.length;
-  const availability = allPicked && state.date
-    ? await loadAvailability(pool, t, visit.lines, state.date)
-    : null;
-  const slots = availability ? getSlots(availability.input) : [];
-  const slot = state.slot;
-  const plan = slot && availability && localDate(new Date(slot), t.timezone) === state.date ? plansAt(availability.input, new Date(slot), 1)[0] : undefined;
-  const total = plan && availability ? plan.reduce((sum, l, i) => sum + Number(availability.priceOf(i, l.staffId)), 0) : null;
-  const defaultCountry = t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : "";
-  const others = visit.bundle ? [] : (await pool.query<{ id: string; name: string; duration_min: number; price: string; price_from: boolean }>(
-    `select v.id, v.name, v.duration_min, v.price, v.price_from from services v
-      where v.tenant_id = $1 and v.is_active and not v.is_addon and not (v.id = any($2)) and exists (
-        select 1 from staff_services ss join staff s on s.tenant_id = ss.tenant_id and s.id = ss.staff_id where ss.service_id = v.id and s.is_active)
-      order by v.sort_order, v.name`, [t.id, state.service])).rows;
-  const hasExtras = mains.some((m) => m.options.length);
-  const policy = policyText(t);
-  let n = 0;
+  const back = at === 0 ? base : href({ step: STEPS[at - 1][0], ...(at === 2 && { staff: staff.slice(0, -1), with: undefined }) });
+  const stepHref = (i: number) => href({ step: STEPS[i][0], ...(i === 1 && { staff: [], with: undefined }) });
+
+  // The summary beside every screen: what's chosen so far, each with a way back to change it.
+  const duration = plan ? (+plan.at(-1)!.end - +plan[0].start) / 60_000
+    : mains.reduce((n, m) => n + m.service.duration_min + m.addons.reduce((a, x) => a + x.duration_min, 0), 0);
+  const estimate = visit?.bundle ? Number(visit.bundle.price)
+    : mains.reduce((n, m) => n + Number(m.service.price) + m.addons.reduce((a, x) => a + Number(x.price), 0), 0);
+  const fromPrice = mains.some((m) => m.service.price_from || m.addons.some((a) => a.price_from));
+  const when = plan && slot ? `${longDay(date!)} at ${formatTime(new Date(slot), t.timezone)}` : date ? longDay(date) : null;
+  const summary = visit && (
+    <div className="grid gap-4 text-sm">
+      <Row label={visit.bundle ? "Package" : mains.length > 1 ? "Services" : "Service"} change={at !== 0 ? stepHref(0) : undefined}>
+        {visit.bundle && <span className="font-medium">{visit.bundle.name}</span>}
+        {mains.map((m, k) => (
+          <span key={k} className={cn("grid", visit.bundle && "text-muted-foreground")}>
+            <span className={cn(!visit.bundle && "font-medium")}>{m.service.name}</span>
+            {m.addons.map((a) => <span key={a.id} className="text-muted-foreground">+ {a.name}</span>)}
+          </span>
+        ))}
+      </Row>
+      {picked > 0 && (
+        <Row label="Staff" change={at !== 1 ? stepHref(1) : undefined}>
+          {mains.length === 1 ? <span>{staffName(0)}</span>
+            : staff.map((_, k) => <span key={k}>{staffName(k)} <span className="text-muted-foreground">· {mains[k].service.name}</span></span>)}
+        </Row>
+      )}
+      {when && <Row label="When" change={at !== 2 && at !== 3 ? stepHref(2) : undefined}><span>{when}</span></Row>}
+      <div className="flex items-end justify-between gap-2 border-t pt-3">
+        <span className="flex items-center gap-1.5 text-muted-foreground"><Clock aria-hidden className="size-4" /> {formatDuration(duration)}</span>
+        <span className="text-right">
+          <span className="block text-xs text-muted-foreground">{total === null ? "Estimated total" : "Total"}, paid at the salon</span>
+          <span className="text-lg font-medium tabular-nums">{formatPrice(total ?? estimate, t.currency, fromPrice)}</span>
+        </span>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="grid gap-8">
-      <Step n={++n} title={visit.bundle ? "Package" : mains.length > 1 ? "Services" : "Service"} change={visit.bundle ? base : undefined}
-        done={visit.bundle ? `${visit.bundle.name} · ${formatPrice(visit.bundle.price, t.currency)}` : undefined}>
-        <ul className="grid gap-1 text-sm">
-          {mains.map((m, k) => (
-            <li key={k} className="flex items-center gap-2">
-              <span className="font-medium">{m.service.name}</span>
-              <span className="text-muted-foreground">
-                {formatDuration(m.service.duration_min)}{!visit.bundle && ` · ${formatPrice(m.service.price, t.currency, m.service.price_from)}`}
-              </span>
-              {!visit.bundle && mains.length > 1 && (
-                <Link href={href({ service: state.service.filter((_, i) => i !== k), staff: staff.filter((_, i) => i !== k), date: undefined, slot: undefined })}
-                  scroll={false} className="ml-auto text-muted-foreground underline">Remove</Link>
-              )}
-            </li>
-          ))}
-        </ul>
-        {!visit.bundle && others.length > 0 && mains.length < 6 && (
-          <details className="rounded-xl bg-muted/50 p-3 text-sm">
-            <summary className="cursor-pointer font-medium">Add another service</summary>
-            <ul className="grid gap-1 pt-2">
-              {others.map((o) => (
-                <li key={o.id}>
-                  <Link href={href({ service: [...state.service, o.id], slot: undefined })} scroll={false} className="flex gap-2 rounded-md p-1 hover:bg-muted">
-                    <span className="font-medium">+ {o.name}</span>
-                    <span className="text-muted-foreground">{formatDuration(o.duration_min)} · {formatPrice(o.price, t.currency, o.price_from)}</span>
+    <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 md:py-10">
+      <nav aria-label="Booking steps" className="grid gap-3">
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <Link href={back} className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
+            <ArrowLeft aria-hidden className="size-4" /> {at === 0 ? t.name : "Back"}
+          </Link>
+          <span className="text-muted-foreground">Step {at + 1} of {STEPS.length}</span>
+        </div>
+        <ol className="grid grid-cols-5 gap-1.5">
+          {STEPS.map(([k, label], i) => {
+            const body = <>
+              <span className={cn("h-1 rounded-full bg-foreground/10", i <= at && "bg-primary")} />
+              <span className={cn("hidden text-xs sm:block", i === at ? "font-medium text-foreground" : "text-muted-foreground")}>{label}</span>
+            </>;
+            return (
+              <li key={k} aria-current={i === at ? "step" : undefined}>
+                {i < at ? <Link href={stepHref(i)} className="grid gap-1.5 hover:opacity-80">{body}</Link> : <span className="grid gap-1.5">{body}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      </nav>
+
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <main className="grid min-w-0 gap-6">
+          {/* Details: the form names its own two phases. */}
+          {step !== "details" && <h1 className={H1}>
+            {step === "staff" && mains.length > 1 ? `Who would you like for ${mains[picked].service.name}?` : TITLES[step]}
+          </h1>}
+          {summary && step !== "service" && (
+            <details className="group rounded-2xl bg-muted/50 p-4 lg:hidden">
+              <summary className="flex cursor-pointer list-none items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
+                <span className="mr-auto truncate font-medium">{visit.bundle?.name ?? mains.map((m) => m.service.name).join(", ")}</span>
+                <span className="shrink-0 tabular-nums">{formatPrice(total ?? estimate, t.currency, fromPrice)}</span>
+                <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="pt-4">{summary}</div>
+            </details>
+          )}
+
+          {step === "service" && <ServiceStep t={t} state={state} visit={visit} href={href} summary={summary} next={href({ step: "staff" })} />}
+
+          {step === "staff" && (
+            <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
+              {[{ id: "any", name: "No preference", bio: "Whoever is free. Shows the most times.", photo_url: null, experience_years: null }, ...staffFor(mains[picked].service.id)].map((s) => (
+                <li key={s.id}>
+                  <Link href={href({ staff: [...staff, s.id], step: picked === mains.length - 1 ? "date" : "staff", slot: undefined })}
+                    className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-primary/5">
+                    {s.id === "any" ? <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Users aria-hidden className="size-5" /></span>
+                      // eslint-disable-next-line @next/next/no-img-element -- any https host
+                      : s.photo_url ? <img src={s.photo_url} alt="" width={40} height={40} className="size-10 shrink-0 rounded-full object-cover" />
+                      : <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted font-heading text-lg">{s.name[0]}</span>}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{s.name}</span>
+                      {(s.bio || s.experience_years != null) && (
+                        <span className="block truncate text-xs text-muted-foreground">{[formatExperience(s.experience_years), s.bio].filter(Boolean).join(" · ")}</span>
+                      )}
+                    </span>
+                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                   </Link>
                 </li>
               ))}
             </ul>
-          </details>
-        )}
-      </Step>
+          )}
 
-      {hasExtras && (
-        <Step n={++n} title="Extras">
-          {mains.filter((m) => m.options.length).map((m) => (
-            <div key={m.service.id} className="grid gap-1 text-sm">
-              {mains.length > 1 && <p className="text-muted-foreground">With {m.service.name}</p>}
-              {m.options.map((o) => {
-                const on = m.addons.some((a) => a.id === o.id);
-                return (
-                  <Link key={o.id} href={href({ addon: on ? state.addon.filter((a) => a !== o.id) : [...state.addon, o.id], slot: undefined })} scroll={false}
-                    aria-pressed={on} className={cn("flex items-center gap-2 rounded-xl bg-card p-2 shadow-panel transition", on ? "bg-primary/5 ring-2 ring-primary/70" : "hover:shadow-raised")}>
-                    <span aria-hidden className={cn("grid size-4 place-items-center rounded border text-[10px]", on && "border-primary bg-primary text-primary-foreground")}>{on && "✓"}</span>
-                    <span className="font-medium">{o.name}</span>
-                    <span className="ml-auto text-muted-foreground">+{formatDuration(o.duration_min)} · +{formatPrice(o.price, t.currency, o.price_from)}</span>
-                  </Link>
-                );
-              })}
+          {step === "date" && (
+            <div className="grid gap-4">
+              <Calendar month={month} today={today} last={last} free={free} selected={date}
+                monthHref={(m) => href({ month: m, slot: undefined })} dayHref={(d) => href({ date: d, step: "time", slot: undefined, month: undefined })} />
+              <p className="text-sm text-muted-foreground">
+                {free.size ? <>Days in bold have free times. The first is {longDay([...free][0])}. </> : <>No free times in {monthName(month).split(" ")[0]}. Try the next month. </>}
+                Times are in {t.timezone.replaceAll("_", " ")}.
+              </p>
             </div>
-          ))}
-        </Step>
-      )}
+          )}
 
-      <Step n={++n} title="Staff" done={mains.length === 1 ? staffName(0) : undefined} change={mains.length === 1 && picked ? href({ staff: [], date: undefined, slot: undefined }) : undefined}>
-        {mains.length > 1 && staff.map((_, k) => (
-          <p key={k} className="flex gap-2 text-sm">
-            <span className="text-muted-foreground">{mains[k].service.name}:</span> <span className="font-medium">{staffName(k)}</span>
-            <Link href={href({ staff: staff.slice(0, k), date: undefined, slot: undefined })} scroll={false} className="ml-auto text-muted-foreground underline">Change</Link>
-          </p>
-        ))}
-        {!allPicked && (
-          <div className="grid gap-2">
-            {mains.length > 1 && <p className="text-sm font-medium">Who for {mains[picked].service.name}?</p>}
-            {[{ id: "any", name: "Any available", bio: "First free stylist", photo_url: null }, ...staffFor(mains[picked].service.id)].map((s) => (
-              <Link key={s.id} href={href({ staff: [...staff, s.id], slot: undefined })} scroll={false} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel transition hover:-translate-y-px hover:shadow-raised">
-                {/* eslint-disable-next-line @next/next/no-img-element -- any https host */}
-                {s.photo_url ? <img src={s.photo_url} alt="" width={40} height={40} className="size-10 rounded-full object-cover" />
-                  : <span className="grid size-10 place-items-center rounded-full bg-muted font-medium">{s.name[0]}</span>}
-                <span className="grid">
-                  <span className="font-medium">{s.name}</span>
-                  {s.bio && <span className="line-clamp-2 text-sm text-muted-foreground">{s.bio}</span>}
-                </span>
-              </Link>
-            ))}
-          </div>
-        )}
-      </Step>
+          {step === "time" && date && (
+            <TimeStep date={date} slots={slots} tz={t.timezone} selected={plan ? slot : undefined}
+              prev={[...free].filter((d) => d < date).at(-1)} next={[...free].find((d) => d > date)}
+              dayHref={(d) => href({ date: d, slot: undefined })} slotHref={(s) => href({ slot: s, step: "details" })} calendar={stepHref(2)} />
+          )}
+          {step === "time" && slot && !plan && <p role="alert" className="text-sm text-destructive">That time was just taken. Pick another.</p>}
 
-      {allPicked && (
-        <Step n={++n} title="Date & time">
-          <DatePicker t={t} selected={state.date} href={(d) => href({ date: d, slot: undefined })} hidden={[...new URLSearchParams(href({ date: undefined, slot: undefined }).split("?")[1])]} />
-          {state.date && <SlotList slots={slots} tz={t.timezone} selected={plan ? slot : undefined} href={(s) => href({ slot: s })} />}
-          {slot && state.date && !plan && <p role="alert" className="text-sm text-destructive">That time is no longer available. Pick another.</p>}
-        </Step>
-      )}
+          {step === "details" && plan && slot && (
+            <ConfirmForm
+              action={book.bind(null, t.slug, base, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff, slot })}
+              countries={countryOptions} defaultCountry={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""}
+              heading={H1} salon={t.name} terms={t.booking_terms} retime={href({ step: "time", slot: undefined })}
+              summary={<div className="rounded-2xl border p-4 lg:hidden">{summary}</div>}
+              footnote={<>
+                Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policyText(t)}{" "}
+                {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
+                See our <Link href="/privacy" target="_blank" className="underline">privacy policy</Link>.
+              </>}
+            />
+          )}
+        </main>
 
-      {plan && slot && (
-        <Step n={++n} title="Your details">
-          <p className="rounded-lg bg-muted p-3 text-sm">
-            {visit.lines.length > 1
-              ? <>{mains.flatMap((m) => [m.service, ...m.addons]).map((s) => s.name).join(" + ")} · {formatDuration((+plan.at(-1)!.end - +plan[0].start) / 60_000)}</>
-              : <>{mains[0].service.name} with {staffName(0)}</>}
-            {" · "}{formatDateTime(new Date(slot), t.timezone)}
-            {total !== null && <> · {formatPrice(total, t.currency, mains.some((m) => m.service.price_from))}</>}
-          </p>
-          <ActionForm action={book.bind(null, t.slug, base, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff, slot })} submit="Confirm booking">
-            <Field label="Name" name="name" autoComplete="name" required maxLength={100} />
-            <Field label="Email" name="email" type="email" autoComplete="email" required maxLength={200} />
-            <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-              <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={defaultCountry} />
-              <Field label="Phone" name="phone" type="tel" autoComplete="tel-national" required maxLength={30} />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="note">Note for the salon (optional)</Label>
-              <Textarea id="note" name="note" rows={2} maxLength={500} />
-            </div>
-            {/* 1.41: optional marketing opt-in per channel; the booking itself never depends on it. */}
-            <fieldset className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-              <legend className="mb-1">Send me news and offers from {t.name} by (optional):</legend>
-              {[["email", "Email"], ["sms", "SMS"], ["whatsapp", "WhatsApp"]].map(([v, label]) => (
-                <label key={v} className="flex items-center gap-2">
-                  <input type="checkbox" name="consent" value={v} className="size-4 accent-primary" /> {label}
-                </label>
-              ))}
-            </fieldset>
-            {/* Honeypot: hidden from people, bots fill it in. */}
-            <div aria-hidden className="absolute -left-[9999px]">
-              <label>Website <input name="website" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
-            </div>
-            {/* 1.84: the salon's own terms, agreed to by booking */}
-            {t.booking_terms && (
-              <details className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
-                <summary className="cursor-pointer font-medium text-foreground">Booking terms</summary>
-                <p className="pt-2 whitespace-pre-line">{t.booking_terms}</p>
-              </details>
-            )}
-            <p className="text-xs text-muted-foreground">
-              Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policy && <>{policy} </>}
-              {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
-              See our <Link href="/privacy" target="_blank" className="underline">privacy policy</Link>.
-            </p>
-          </ActionForm>
-        </Step>
-      )}
-      {!plan && allPicked && state.date && slots.length > 0 && (
-        <p className="text-sm text-muted-foreground">Times are in {t.timezone.replaceAll("_", " ")}.</p>
-      )}
-      <Link href={base} className={cn(buttonVariants({ variant: "ghost" }), "justify-self-start")}>← All services</Link>
+        {/* The summary: always beside the steps on wide screens. */}
+        <aside className="sticky top-24 hidden gap-4 rounded-2xl border bg-card p-5 lg:grid">
+          <h2 className="font-heading text-xl">Your booking</h2>
+          {summary ?? <p className="text-sm text-muted-foreground">Pick one or more services to start.</p>}
+          {step === "service" && <Link href={href({ step: "staff" })} aria-disabled={!visit}
+            className={buttonVariants({ size: "lg", className: cn("h-11", !visit && "pointer-events-none opacity-50") })}>Continue</Link>}
+        </aside>
+      </div>
     </div>
+  );
+}
+
+function Row({ label, change, children }: { label: string; change?: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">{label}</span>
+        {change && <Link href={change} className="text-xs text-muted-foreground underline hover:text-foreground">Change</Link>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+type Visit = NonNullable<Awaited<ReturnType<typeof resolveVisit>>>;
+type State = { service: string[]; addon: string[]; bundle?: string };
+
+/** Step 1: tap services to add or remove them (up to 6) or pick one package; extras open under a picked service. */
+async function ServiceStep({ t, state, visit, href, summary, next }: {
+  t: { id: string; currency: string }; state: State; visit: Visit | null;
+  href: (over: Partial<State & { step: Step; staff: string[]; slot: undefined }>) => string; summary: ReactNode; next: string;
+}) {
+  const [{ rows: services }, { rows: bundles }] = await Promise.all([
+    pool.query<{ id: string; name: string; description: string | null; duration_min: number; price: string; price_from: boolean; category: string | null }>(
+      `select v.id, v.name, v.description, v.duration_min, v.price, v.price_from, k.name category
+         from services v left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
+        where v.tenant_id = $1 and v.is_active and not v.is_addon and exists (
+          select 1 from staff_services ss join staff s on s.tenant_id = ss.tenant_id and s.id = ss.staff_id where ss.service_id = v.id and s.is_active)
+        order by k.sort_order nulls last, k.name, v.sort_order, v.name`, [t.id]),
+    pool.query<{ id: string; name: string; description: string | null; price: string; services: string[] }>(
+      `select b.id, b.name, b.description, b.price, array(select service_id from bundle_services s where s.bundle_id = b.id order by position) services
+         from bundles b where b.tenant_id = $1 and b.is_active order by b.sort_order, b.name`, [t.id]),
+  ]);
+  const byId = new Map(services.map((s) => [s.id, s]));
+  const packages = bundles.filter((b) => b.services.length && b.services.every((id) => byId.has(id)));
+  const groups = Map.groupBy(services, (s) => s.category ?? "Other services");
+  const full = state.service.length >= 6;
+  const reset = { step: "service" as const, staff: [], slot: undefined };
+  const options = (id: string) => visit?.mains.find((m) => m.service.id === id);
+  // Long menus fold: a category opens by itself when it holds a pick, or when the whole menu is short.
+  const open = (picks: number, i: number) => picks > 0 || services.length <= 8 || (i === 0 && !visit);
+  const row = "flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50";
+
+  return (
+    <div className="grid gap-3">
+      {[...groups].map(([category, list], i) => {
+        const picks = list.filter((s) => state.service.includes(s.id)).length;
+        return (
+          <Fold key={category} title={category} count={list.length} picks={picks} open={open(picks, i)}>
+            {list.map((s) => {
+              const on = state.service.includes(s.id);
+              const m = on ? options(s.id) : undefined;
+              return (
+                <li key={s.id} className={cn(on && "bg-primary/5", !on && full && "opacity-50")}>
+                  <Link scroll={false} aria-pressed={on} aria-disabled={!on && full}
+                    href={href({ ...reset, bundle: undefined, service: on ? state.service.filter((x) => x !== s.id) : [...state.service, s.id], addon: on ? state.addon.filter((a) => !m?.options.some((o) => o.id === a)) : state.addon })}
+                    className={cn(row, !on && full && "pointer-events-none")}>
+                    <Tick on={on} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{s.name}</span>
+                      {s.description && <span className="block truncate text-xs text-muted-foreground">{s.description}</span>}
+                    </span>
+                    <Price price={formatPrice(s.price, t.currency, s.price_from)} duration={formatDuration(s.duration_min)} />
+                  </Link>
+                  {m && m.options.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pr-4 pb-2.5 pl-12 text-xs">
+                      <span className="text-muted-foreground">Extras:</span>
+                      {m.options.map((o) => {
+                        const added = state.addon.includes(o.id);
+                        return (
+                          <Link key={o.id} scroll={false} aria-pressed={added}
+                            href={href({ ...reset, addon: added ? state.addon.filter((a) => a !== o.id) : [...state.addon, o.id] })}
+                            className={cn("inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1", added && "border-primary bg-primary text-primary-foreground")}>
+                            {added ? <Check aria-hidden className="size-3" /> : "+"} {o.name}
+                            <span className={cn("tabular-nums", added ? "opacity-80" : "text-muted-foreground")}>{formatPrice(o.price, t.currency, o.price_from)}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </Fold>
+        );
+      })}
+      {packages.length > 0 && (
+        <Fold title="Packages" count={packages.length} picks={state.bundle ? 1 : 0} open={open(state.bundle ? 1 : 0, groups.size)}>
+          {packages.map((b) => {
+            const on = state.bundle === b.id;
+            return (
+              <li key={b.id} className={cn(on && "bg-primary/5")}>
+                <Link scroll={false} aria-pressed={on} href={href({ ...reset, bundle: on ? undefined : b.id, service: [], addon: [] })} className={row}>
+                  <Tick on={on} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{b.name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{b.services.map((id) => byId.get(id)!.name).join(" + ")}</span>
+                  </span>
+                  <Price price={formatPrice(b.price, t.currency)} duration={formatDuration(b.services.reduce((n, id) => n + byId.get(id)!.duration_min, 0))} />
+                </Link>
+              </li>
+            );
+          })}
+        </Fold>
+      )}
+      {services.length === 0 && <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing can be booked online right now. Please call the salon.</p>}
+
+      {/* Phones: what's picked and Continue stay at the bottom of the screen while scrolling the menu. */}
+      {visit && (
+        <div className="sticky bottom-3 z-10 flex items-center gap-3 rounded-2xl border bg-card p-3 pl-4 shadow-lg lg:hidden">
+          <details className="min-w-0 flex-1">
+            <summary className="cursor-pointer list-none text-sm">
+              <span className="block truncate font-medium">{visit.bundle?.name ?? `${state.service.length} service${state.service.length > 1 ? "s" : ""}`}</span>
+              <span className="text-xs text-muted-foreground">Tap to see your booking</span>
+            </summary>
+            <div className="pt-3">{summary}</div>
+          </details>
+          <Link href={next} className={buttonVariants({ size: "lg", className: "h-11 shrink-0 self-start px-6" })}>Continue</Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A category that folds away: its name, how many services, how many are picked. */
+function Fold({ title, count, picks, open, children }: { title: string; count: number; picks: number; open: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group overflow-hidden rounded-2xl border bg-card">
+      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
+        <span className="font-heading text-lg">{title}</span>
+        <span className="text-sm text-muted-foreground tabular-nums">{count}</span>
+        {picks > 0 && <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{picks} picked</span>}
+        <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <ul className="divide-y border-t">{children}</ul>
+    </details>
+  );
+}
+
+function Price({ price, duration }: { price: string; duration: string }) {
+  return (
+    <span className="shrink-0 text-right">
+      <span className="block font-medium tabular-nums">{price}</span>
+      <span className="block text-xs text-muted-foreground">{duration}</span>
+    </span>
+  );
+}
+
+function Tick({ on }: { on: boolean }) {
+  return (
+    <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>
+      {on && <Check className="size-3" strokeWidth={3} />}
+    </span>
   );
 }

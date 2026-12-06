@@ -1,27 +1,40 @@
 "use client";
 
 import { Printer } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
+/** Loads `href` in a zero-sized frame and prints it there, so the dialog opens over the page the user is on. */
+function printFrame(href: string, loaded?: () => void) {
+  document.querySelector("iframe[data-print]")?.remove();
+  const frame = document.createElement("iframe");
+  frame.dataset.print = "";
+  frame.title = "Print preview";
+  // Zero-sized rather than hidden: some browsers print a display:none or invisible frame blank.
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  frame.onload = () => { loaded?.(); frame.contentWindow?.print(); };
+  frame.src = href;
+  document.body.append(frame);
+}
+
 /**
- * Prints this page, or with `href` a document made for paper (e.g. reports/print): loaded in a hidden frame and
- * printed from there, so the print dialog opens over the page the user is on.
+ * Prints this page, or with `href` a document made for paper (reports/print, a sale's receipt). auto: print once on
+ * arrival (Sales' Print button links to ?print=1), then drop the flag so a reload doesn't print again.
  */
-export function PrintButton({ href }: { href?: string }) {
+export function PrintButton({ href, auto }: { href?: string; auto?: boolean }) {
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (!auto || !url.searchParams.has("print")) return; // the flag goes on the first run: one dialog, even when React runs this twice
+    url.searchParams.delete("print");
+    history.replaceState(history.state, "", url);
+    if (href) printFrame(href);
+    else window.print();
+  }, [auto, href]);
   const print = () => {
     if (!href) return window.print();
-    document.querySelector("iframe[data-print]")?.remove();
-    const frame = document.createElement("iframe");
-    frame.dataset.print = "";
-    frame.title = "Print preview";
-    // Zero-sized rather than hidden: some browsers print a display:none or invisible frame blank.
-    frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-    frame.onload = () => { setBusy(false); frame.contentWindow?.print(); };
-    frame.src = href;
     setBusy(true);
-    document.body.append(frame);
+    printFrame(href, () => setBusy(false));
   };
   return <Button type="button" variant="outline" disabled={busy} onClick={print}><Printer /> {busy ? "Preparing…" : "Print"}</Button>;
 }

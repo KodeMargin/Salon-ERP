@@ -210,7 +210,7 @@ export type ReceiptData = {
   subtotal: string; discount: string; tax: string; total: string; owed: string;
   lines: { name: string; staff: string | null; quantity: number; unit_price: string; discount: string; tax_rate: string; tax: string; total: string; refunded: boolean; code: string | null }[];
   tips: { staff: string; amount: string }[];
-  payments: { method: string; amount: string }[];
+  payments: { method: string; amount: string; tendered?: string | null }[]; // tendered: cash handed over, when there was change
 };
 
 export const PAYMENT_METHOD: Record<string, string> = { cash: "Cash", card: "Card", bank: "Bank transfer", gift_card: "Gift card", other: "Other" };
@@ -230,7 +230,7 @@ export function receiptHtml(r: ReceiptData) {
   const logo = r.salon.logo ? (r.salon.logo.startsWith("/") ? `${appUrl()}${r.salon.logo}` : r.salon.logo) : null;
   return `<div style="font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.4;color:#111;max-width:72mm;margin:auto">
   <div style="text-align:center">
-    ${logo ? `<img src="${esc(logo)}" alt="" width="48" height="48" style="border-radius:6px">` : ""}
+    ${logo ? `<img src="${esc(logo)}" alt="" style="display:block;margin:0 auto 6px;max-width:120px;max-height:48px;width:auto;height:auto;border-radius:6px">` : ""}
     <div style="font-size:14px;font-weight:600">${esc(r.salon.name)}</div>
     ${[r.salon.address, r.salon.phone, r.salon.tax_id && `Tax ID ${r.salon.tax_id}`].filter(Boolean).map((s) => `<div>${esc(s)}</div>`).join("")}
     ${r.salon.header ? `<p style="white-space:pre-line">${esc(r.salon.header)}</p>` : ""}
@@ -251,7 +251,8 @@ export function receiptHtml(r: ReceiptData) {
     ${[...byRate].map(([rate, t]) => row(`Tax ${Number(rate)}%${r.inclusive ? " (included)" : ""}`, m(t))).join("")}
     ${row("Total", m(r.total), true)}
     ${r.tips.map((t) => row(`Tip · ${esc(t.staff)}`, m(t.amount))).join("")}
-    ${r.payments.map((p) => row(`${Number(p.amount) < 0 ? "Refund" : "Paid"} · ${esc(PAYMENT_METHOD[p.method] ?? p.method)}`, m(p.amount))).join("")}
+    ${r.payments.map((p) => row(`${Number(p.amount) < 0 ? "Refund" : "Paid"} · ${esc(PAYMENT_METHOD[p.method] ?? p.method)}`, m(p.amount))
+      + (p.tendered ? row("&nbsp;&nbsp;Cash received", m(p.tendered)) + row("&nbsp;&nbsp;Change", m(Number(p.tendered) - Number(p.amount))) : "")).join("")}
     ${Number(r.owed) > 0 ? row("Balance due", m(r.owed), true) : ""}
   </table>
   ${r.salon.footer ? `<hr style="border:0;border-top:1px dashed #999"><p style="text-align:center;white-space:pre-line">${esc(r.salon.footer)}</p>` : ""}

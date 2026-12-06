@@ -75,9 +75,9 @@ export default async function BillingPage() {
                   <TableCell><Link href={`/admin/tenants/${s.id}`} className="font-medium hover:underline">{s.name}</Link></TableCell>
                   <TableCell><Tag tone={BILLING_TONE[s.state]}>{BILLING_LABEL[s.state]}</Tag></TableCell>
                   <TableCell className="text-right">{money(s.monthly_fee, cur)}</TableCell>
-                  <TableCell>{s.paid_until ? formatDate(s.paid_until) : "—"}</TableCell>
-                  <TableCell>{s.trial_ends_on ? formatDate(s.trial_ends_on) : "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{s.last_paid ? formatDate(s.last_paid) : "—"}</TableCell>
+                  <TableCell>{s.paid_until ? formatDate(s.paid_until) : "-"}</TableCell>
+                  <TableCell>{s.trial_ends_on ? formatDate(s.trial_ends_on) : "-"}</TableCell>
+                  <TableCell className="text-muted-foreground">{s.last_paid ? formatDate(s.last_paid) : "-"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -100,8 +100,8 @@ export default async function BillingPage() {
                   <TableCell className="capitalize">{p.kind}{p.kind === "subscription" && ` · ${p.months} mo`}</TableCell>
                   <TableCell className="text-right font-medium">{money(p.amount, cur)}</TableCell>
                   <TableCell className="capitalize">{p.method}</TableCell>
-                  <TableCell className="text-muted-foreground">{p.reference ?? "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{p.recorded_by ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">{p.reference ?? "-"}</TableCell>
+                  <TableCell className="text-muted-foreground">{p.recorded_by ?? "-"}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

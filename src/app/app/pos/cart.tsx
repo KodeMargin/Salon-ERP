@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatPrice } from "@/lib/format";
-import { fromCents, overLimit, parseDiscount, priceSale, toCents } from "@/lib/money";
+import { fromCents, overLimit, parseDiscount, priceSale, tenderOptions, toCents } from "@/lib/money";
 import { checkout, type Cart } from "./sales/actions";
 
 type Service = { id: string; name: string; price: string; price_from: boolean; rate: number; category: string | null };
@@ -137,6 +137,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
   const [tip, setTip] = useState("");
   const [tipStaff, setTipStaff] = useState<string[]>(() => [...new Set(visit.map((v) => v.staffId))]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
 
   const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const nextKey = () => Math.max(-1, ...lines.map((l) => l.key)) + 1;
@@ -174,7 +175,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
   const cart: Cart = {
     appointmentId, customerId,
     lines, // zod drops `key`
-    billDiscount, tip, tipStaff: tipCents ? tipStaff : [], payments,
+    billDiscount, tip, tipStaff: tipCents ? tipStaff : [], payments, walkIn,
   };
   const submit = remaining === 0 ? "Complete sale" : customerId ? `Save, ${money(remaining)} on their balance` : `${money(remaining)} still to pay`;
 
@@ -188,6 +189,16 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
       {/* The bill: its own column on a wide screen (SPLIT), so it stays in view while tiles are tapped. */}
       <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
         <h2 className="font-medium">Bill</h2>
+        {!customerId && (
+          // A walk-in's name goes on the bill; name and phone show in Sales, and the phone finds them next time.
+          <fieldset className="grid grid-cols-2 gap-2">
+            <legend className="mb-1 text-sm text-muted-foreground">Customer (optional)</legend>
+            <Input aria-label="Customer name" placeholder="Name" autoComplete="off" maxLength={100} value={walkIn.name} className={field}
+              onChange={(e) => setWalkIn((w) => ({ ...w, name: e.target.value }))} />
+            <Input aria-label="Customer phone" placeholder="Phone" type="tel" autoComplete="off" maxLength={30} value={walkIn.phone} className={field}
+              onChange={(e) => setWalkIn((w) => ({ ...w, phone: e.target.value }))} />
+          </fieldset>
+        )}
         {lines.length === 0 && <p className="rounded-xl bg-card p-4 text-sm text-muted-foreground">Tap a service, a product or a gift card to add it.</p>}
         <ul className="grid gap-2">
           {lines.map((l, i) => {
@@ -261,18 +272,33 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
 
         <fieldset className="grid gap-2">
           <legend className="mb-1 text-sm font-medium">Payment · {money(due)} due</legend>
-          {payments.map((p, i) => (
+          {payments.map((p, i) => {
+            const label = p.method === "cash" ? "Cash received" : METHODS.find(([m]) => m === p.method)?.[1];
+            const setAmount = (amount: string) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, amount } : x)));
+            // Cash: what the customer hands over, so the change can be worked out. What this row still has to cover:
+            const rowDue = Math.max(0, due - (paid - toCents(p.amount || 0)));
+            return (
             <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-              <span className="self-center text-sm">{METHODS.find(([m]) => m === p.method)?.[1]}</span>
-              <Input inputMode="decimal" aria-label="Amount" value={p.amount} className={field}
-                onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, amount: e.target.value } : x)))} />
+              <span className="self-center text-sm">{label}</span>
+              <Input inputMode="decimal" aria-label={label} value={p.amount} className={field} onChange={(e) => setAmount(e.target.value)} />
               <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove payment" onClick={() => setPayments((ps) => ps.filter((_, j) => j !== i))}><X /></Button>
+              {p.method === "cash" && rowDue > 0 && (
+                <div role="group" aria-label="Quick cash amounts" className="col-span-3 flex flex-wrap gap-1">
+                  {[rowDue, ...tenderOptions(rowDue)].map((c, k) => (
+                    <Button key={c} type="button" variant="outline" size="xs" aria-pressed={toCents(p.amount || 0) === c} onClick={() => setAmount(fromCents(c))}
+                      className="aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                      {k === 0 ? "Exact" : money(c)}
+                    </Button>
+                  ))}
+                </div>
+              )}
               {p.method === "gift_card" && (
                 <Input aria-label="Gift card code" placeholder="Gift card code" value={p.code} className={`${field} col-span-2 font-mono uppercase`}
                   onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} />
               )}
             </div>
-          ))}
+            );
+          })}
           <div className="flex flex-wrap gap-1">
             {METHODS.map(([m, label]) => (
               <Button key={m} type="button" variant="outline" size="sm"
@@ -283,8 +309,13 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
           </div>
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 text-sm tabular-nums">
             {remaining > 0 && <><dt>Still to pay</dt><dd className="text-right">{money(remaining)}</dd></>}
-            {change > 0 && <><dt className="font-medium">Change</dt><dd className="text-right font-medium">{money(change)}</dd></>}
           </dl>
+          {change > 0 && (
+            <p role="status" className="flex items-baseline justify-between rounded-lg bg-amber-100 px-3 py-2 text-amber-950">
+              <span className="font-medium">Give change</span>
+              <span className="text-xl font-semibold tabular-nums">{money(change)}</span>
+            </p>
+          )}
         </fieldset>
 
         {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}

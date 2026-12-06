@@ -8,7 +8,8 @@ import { requirePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
-import { BookingPanel, STATUS_LABEL } from "./panel";
+import { BookingModal } from "./booking-modal";
+import { BookingDetail, STATUS_LABEL } from "./panel";
 import { STATUSES, StatusPill } from "./status";
 
 const dateInput = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3";
@@ -43,7 +44,6 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
     return { rows, staff };
   });
   const query = { from, to, ...(staffId && { staff: staffId }), ...(status && { status }) };
-  const href = (p: Record<string, string>) => `/app/bookings?${new URLSearchParams({ ...query, ...p })}`;
 
   return (
     <div className="grid gap-3">
@@ -74,7 +74,7 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
           <TableBody>
             {rows.map((b) => (
               <TableRow key={b.id} data-state={b.id === bookingId ? "selected" : undefined}>
-                <TableCell><Link href={href({ booking: b.id })} scroll={false} className="font-medium hover:underline">{formatDateTime(b.start_at, tenant.timezone)}</Link></TableCell>
+                <TableCell><Link href={`/app/bookings/${b.id}`} scroll={false} className="font-medium hover:underline">{formatDateTime(b.start_at, tenant.timezone)}</Link></TableCell>
                 <TableCell>{b.customer}</TableCell>
                 <TableCell>{b.service}</TableCell>
                 <TableCell>{b.staff}</TableCell>
@@ -87,7 +87,7 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
       )}
       {rows.length === 500 && <p className="text-sm text-muted-foreground">Showing the first 500. Narrow the dates to see the rest.</p>}
 
-      {bookingId && <BookingPanel id={bookingId} ctx={ctx} closeHref={`/app/bookings?${new URLSearchParams(query)}`} />}
+      {bookingId && <BookingModal closeHref={`/app/bookings?${new URLSearchParams(query)}`}><BookingDetail id={bookingId} ctx={ctx} /></BookingModal>}
       </Panel>
     </div>
   );

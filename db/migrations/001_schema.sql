@@ -1,4 +1,4 @@
--- Spec §5 schema, Neon edition (see docs/aura-salon-todo.md §0–§1):
+-- Spec §5 schema, Neon edition (see docs/aura-salon-todo.md §0-§1):
 -- users live in neon_auth."user", platform admins are neon_auth."user".role = 'admin',
 -- child rows reference parents through (tenant_id, id) so they can never cross tenants.
 create extension if not exists btree_gist;

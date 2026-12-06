@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   experimental: {
     agentFeedback: true,
     authInterrupts: true, // forbidden() → src/app/app/forbidden.tsx
+    // Logos up to 2 MB (saveLogo), plus the multipart overhead. The default is 1 MB.
+    serverActions: { bodySizeLimit: "3mb" },
   },
   cacheComponents: true,
   partialPrefetching: true,

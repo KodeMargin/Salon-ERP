@@ -11,14 +11,6 @@ import { emailReceipt, refundSale, takePayment } from "../actions";
 import { loadSale, SALE_STATUS, SALE_TONE, toReceipt } from "../data";
 import { PrintButton } from "./print-button";
 
-// 1.49: printing this page prints only the receipt, sized for an 80 mm till printer. Only this page carries the rule.
-const PRINT = `@media print {
-  @page { size: 80mm auto; margin: 4mm; }
-  body * { visibility: hidden; }
-  #receipt, #receipt * { visibility: visible; }
-  #receipt { position: absolute; left: 0; top: 0; width: 72mm; border: 0; padding: 0; }
-}`;
-
 const payMethods = Object.entries(PAYMENT_METHOD).map(([value, label]) => ({ value, label }));
 const refundMethods = payMethods.filter((m) => m.value !== "gift_card");
 
@@ -29,7 +21,8 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
   if (!z.uuid().safeParse(id).success) notFound();
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, id));
   if (!s) notFound();
-  const change = z.string().regex(/^\d+\.\d{2}$/).safeParse((await searchParams).change).data;
+  const sp = await searchParams;
+  const change = z.string().regex(/^\d+\.\d{2}$/).safeParse(sp.change).data;
   const money = (v: string | number) => formatPrice(v, tenant.currency);
   const live = s.status === "paid" || s.status === "part_paid";
   const owed = Number(s.owed);
@@ -37,7 +30,6 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
 
   return (
     <Panel className="grid gap-6">
-      <style>{PRINT}</style>
       <PageHeader title={`Invoice ${s.number}`} back={{ href: "/app/pos/sales", label: "Sales" }} description={
         <span className="flex flex-wrap items-center gap-x-3">
           <Tag tone={SALE_TONE[s.status]}>{SALE_STATUS[s.status]}</Tag>
@@ -45,13 +37,14 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
           {s.customer_id && <Link href={`/app/customers/${s.customer_id}`} className="hover:underline">{s.customer}</Link>}
         </span>
       }>
-        <PrintButton />
+        {/* 1.49: prints ./receipt, the receipt alone at 80 mm wide and exactly its own length */}
+        <PrintButton href={`/app/pos/sales/${s.id}/receipt`} auto={sp.print === "1"} />
       </PageHeader>
       {change && <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">Give {money(change)} change.</p>}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* The same markup the customer gets by email. */}
-        <div id="receipt" className="rounded-xl bg-white p-4 shadow-panel" dangerouslySetInnerHTML={{ __html: receiptHtml(toReceipt(s)) }} />
+        <div className="rounded-xl bg-white p-4 shadow-panel" dangerouslySetInnerHTML={{ __html: receiptHtml(toReceipt(s)) }} />
 
         <div className="grid gap-6">
           {live && owed > 0 && can("sales:create") && (
@@ -60,7 +53,7 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
               <ActionForm action={takePayment.bind(null, s.id)} submit="Take payment">
                 <div className="grid grid-cols-2 gap-2">
                   <SelectField label="Method" name="method" options={payMethods} />
-                  <Field label="Amount" name="amount" inputMode="decimal" defaultValue={Number(s.owed).toFixed(2)} required />
+                  <Field label="Amount (cash: what they hand over)" name="amount" inputMode="decimal" defaultValue={Number(s.owed).toFixed(2)} required />
                 </div>
                 <Field label="Gift card code (gift card only)" name="code" className="font-mono uppercase" maxLength={20} />
               </ActionForm>

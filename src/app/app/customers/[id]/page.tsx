@@ -24,7 +24,7 @@ const PHOTO_ERROR: Record<string, string> = {
 };
 /** A select's options from a fixed list, keeping a stored value that isn't in it (e.g. from a merge). */
 const opts = (list: string[], current: string | null) =>
-  [{ value: "", label: "—" }, ...[...list, ...(current && !list.includes(current) ? [current] : [])].map((v) => ({ value: v, label: v }))];
+  [{ value: "", label: "-" }, ...[...list, ...(current && !list.includes(current) ? [current] : [])].map((v) => ({ value: v, label: v }))];
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure; §10 profile, preferences, formulas, consent, merge. */
 export default async function CustomerPage({ params, searchParams }: PageProps<"/app/customers/[id]">) {
@@ -195,7 +195,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           <div className="pt-3">
             <ActionForm action={mergeCustomers.bind(null, c.id)} submit="Merge profiles">
               {dups.length > 0 && (
-                <SelectField label="Likely duplicate" name="other" options={[{ value: "", label: "—" }, ...dups.map((d) => ({
+                <SelectField label="Likely duplicate" name="other" options={[{ value: "", label: "-" }, ...dups.map((d) => ({
                   value: d.id, label: [d.name, d.email, d.phone && formatPhone(d.phone)].filter(Boolean).join(" · "),
                 }))]} />
               )}
@@ -238,8 +238,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
               <summary className="cursor-pointer text-sm font-medium">Add a formula</summary>
               <div className="pt-3">
                 <FormulaForm customerId={c.id}>
-                  <SelectField label="Stylist" name="staffId" options={[{ value: "", label: "—" }, ...staff.map((s) => ({ value: s.id, label: s.name }))]} />
-                  <SelectField label="Visit" name="appointmentId" options={[{ value: "", label: "—" }, ...visits.map((v) => ({
+                  <SelectField label="Stylist" name="staffId" options={[{ value: "", label: "-" }, ...staff.map((s) => ({ value: s.id, label: s.name }))]} />
+                  <SelectField label="Visit" name="appointmentId" options={[{ value: "", label: "-" }, ...visits.map((v) => ({
                     value: v.appointment_id, label: `${formatDateTime(v.start_at, tenant.timezone)} · ${v.service}`,
                   }))]} />
                 </FormulaForm>
@@ -284,7 +284,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <ul className="grid gap-1">
           {bookings.map((b) => (
             <li key={b.id}>
-              <Link href={`/app/calendar?date=${b.local_date}&booking=${b.id}`} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
+              <Link href={`/app/bookings/${b.id}`} scroll={false} className="flex flex-wrap items-center gap-2 rounded-md p-1 text-sm hover:bg-muted">
                 <span className="font-medium">{formatDateTime(b.start_at, tenant.timezone)}</span>
                 {b.service} with {b.staff} · {formatPrice(b.price, tenant.currency)}
                 <Badge variant={UPCOMING.includes(b.status) ? "default" : "secondary"}>{STATUS_LABEL[b.status]}</Badge>

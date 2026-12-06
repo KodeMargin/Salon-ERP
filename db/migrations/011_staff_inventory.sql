@@ -1,4 +1,4 @@
--- Phase 1 §7 staff (1.54, 1.56–1.59) and §8 inventory (1.60–1.64) (docs/phase-1-todo.md), with products at the till (1.43)
+-- Phase 1 §7 staff (1.54, 1.56-1.59) and §8 inventory (1.60-1.64) (docs/phase-1-todo.md), with products at the till (1.43)
 -- going back into stock when refunded or voided (1.48).
 
 -- ============ PERMISSIONS (1.04) ============

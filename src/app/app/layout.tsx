@@ -17,16 +17,23 @@ import { getTenantContext, impersonatedBy } from "@/lib/auth/server";
 import { signOut } from "@/app/login/actions";
 import { stopImpersonating } from "@/app/admin/actions";
 import { markAllRead, openNotification } from "./notifications/actions";
+import { StylistSetup } from "./me/my-services";
+import { Onboarding } from "./onboarding";
 import { switchBack } from "./switch/actions";
 
 // The session read sits inside the boundary, per the Cache Components auth guide.
-async function Shell({ children }: { children: React.ReactNode }) {
-  const [{ tenant, user, role, can, device }, admin, jar, help] = await Promise.all([getTenantContext(), impersonatedBy(), cookies(), helpItems()]);
+async function Shell({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
+  const [{ tenant, user, role, can, device, staffId }, admin, jar, help] = await Promise.all([getTenantContext(), impersonatedBy(), cookies(), helpItems()]);
   const notices = await withUser(user.id, async (c) => (await c.query(
     `select id, title, created_at, read_at is not null read, count(*) filter (where read_at is null) over () unread
        from notifications order by created_at desc limit 15`)).rows);
   const bookingPage = can("bookings:view") ? { href: `/${tenant.slug}`, label: "Booking page" } : undefined;
   const offline = tenant.subscriptionStatus === "paused" || tenant.subscriptionStatus === "cancelled";
+  // The owner completes the salon's details and hours first; support (impersonating) goes straight in.
+  // Someone with a staff profile picks the services they do, once (StylistSetup).
+  const setup = admin ? null
+    : role.isOwner ? (device ? null : await Onboarding({ userId: user.id, tenantId: tenant.id }))
+    : staffId ? await StylistSetup({ userId: user.id, tenantId: tenant.id, staffId }) : null;
 
   return (
     <AppShell
@@ -46,8 +53,9 @@ async function Shell({ children }: { children: React.ReactNode }) {
           unread={Number(notices[0]?.unread ?? 0)} open={openNotification} markAll={markAllRead} />
         {tenant.idleLogoutMin && !admin && <IdleLogout minutes={tenant.idleLogoutMin} signOut={signOut} />}
       </>}
-      userMenu={<UserMenu name={user.name} email={user.email} detail={`${role.name} · ${tenant.name}`} link={bookingPage} signOut={signOut}
+      userMenu={<UserMenu name={user.name} email={user.email} photo={user.photo} detail={`${role.name} · ${tenant.name}`} link={bookingPage} signOut={signOut}
         items={[
+          { href: "/app/profile", label: "Profile" },
           ...(device ? [] : [{ href: "/app/account", label: "Account and security" }]),
           ...(tenant.pinSwitching ? [{ href: "/app/switch", label: "Switch user (PIN)" }] : []),
           ...help,
@@ -72,7 +80,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
         )}
       </>}
     >
-      {children}
+      {setup ?? <>{children}{modal}</>}
     </AppShell>
   );
 }
@@ -80,8 +88,7 @@ async function Shell({ children }: { children: React.ReactNode }) {
 export default function AppLayout({ children, modal }: LayoutProps<"/app">) {
   return (
     <Suspense fallback={<ShellSkeleton />}>
-      <Shell>{children}</Shell>
-      {modal}
+      <Shell modal={modal}>{children}</Shell>
     </Suspense>
   );
 }

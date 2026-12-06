@@ -1,5 +1,5 @@
 -- Phase 1 §9 messaging, email only for now (1.66 reminders, 1.69 templates; SMS and WhatsApp come later),
--- and §10 clients (1.35–1.41) (docs/phase-1-todo.md).
+-- and §10 clients (1.35-1.41) (docs/phase-1-todo.md).
 
 -- ============ 1.66 REMINDERS ============
 -- Hours before the visit, one reminder email each (at most 3; empty = no reminders). Default: the 24 h reminder sent so far.

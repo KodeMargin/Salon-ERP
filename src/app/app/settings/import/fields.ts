@@ -1,6 +1,6 @@
 // 1.09: what each import can fill in, and the column headings that map to each field automatically.
 
-export type ImportKind = "clients" | "services" | "products";
+export type ImportKind = "clients" | "services" | "products" | "staff";
 export type ImportField = { key: string; label: string; required?: boolean; aliases: string[] };
 
 export const IMPORT_FIELDS: Record<ImportKind, ImportField[]> = {
@@ -34,6 +34,13 @@ export const IMPORT_FIELDS: Record<ImportKind, ImportField[]> = {
     { key: "stock", label: "Stock on hand", aliases: ["stock", "quantity", "qty", "on hand", "in stock"] },
     { key: "reorder", label: "Reorder level", aliases: ["reorder", "min stock", "minimum stock", "reorder point"] },
   ],
+  staff: [
+    { key: "name", label: "Name", required: true, aliases: ["full name", "staff", "staff name", "employee", "stylist"] },
+    { key: "email", label: "Email", aliases: ["e-mail", "email address"] },
+    { key: "phone", label: "Phone", aliases: ["mobile", "mobile number", "phone number", "tel", "telephone", "cell"] },
+    { key: "experience", label: "Years of experience", aliases: ["experience", "years", "experience years"] },
+    { key: "bio", label: "Bio", aliases: ["about", "description", "profile"] },
+  ],
 };
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -45,6 +52,12 @@ export function guessMapping(kind: ImportKind, header: string[]) {
     const names = [f.key, f.label, ...f.aliases].map(norm);
     return [f.key, cols.findIndex((c) => names.includes(c))];
   })) as Record<string, number>;
+}
+
+/** The template's heading row: the importer's own labels, so every column maps itself. Clients use Name, not First/Last. */
+export function templateHeader(kind: ImportKind) {
+  return IMPORT_FIELDS[kind].filter((f) => kind !== "clients" || (f.key !== "first" && f.key !== "last"))
+    .map((f) => (f.required ? `${f.label} *` : f.label));
 }
 
 export const MAX_IMPORT_ROWS = 2000;

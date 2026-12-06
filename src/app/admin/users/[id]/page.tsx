@@ -43,7 +43,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
             {self && <span className="text-xs text-muted-foreground">You</span>}
           </span>}
         />
-        <div className="flex flex-wrap gap-2">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{/* grid: ActionForm collapses as a flex item */}
           <ActionForm action={sendPasswordReset.bind(null, u.id)} submit="Send password reset" variant="outline"><></></ActionForm>
           <ActionForm action={revokeSessions.bind(null, u.id)} submit="Sign out everywhere" variant="outline"><></></ActionForm>
           <ActionForm action={resetTwoFactor.bind(null, u.id)} submit="Reset two-factor" variant="outline"><></></ActionForm>

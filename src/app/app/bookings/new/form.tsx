@@ -16,7 +16,7 @@ type SP = Record<string, string | string[] | undefined>;
 const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
 
 /**
- * FR-39 / 1.21–1.23: walk-in or phone booking of up to four services (or packages) back to back. Shared by the full page and
+ * FR-39 / 1.21-1.23: walk-in or phone booking of up to four services (or packages) back to back. Shared by the full page and
  * the modal. Prefilled from the URL: ?date&time&staff (calendar click), ?walkin=1 (now, next free stylist), ?customer=id.
  */
 export async function NewBookingForm({ sp }: { sp: SP }) {
@@ -61,7 +61,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       {customer && <Alerts alerts={customer.alerts} allergies={customer.allergies} />}
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
-          <SelectField label={i ? `Then (optional)` : "Service"} name={`item_${i}`} options={i ? [{ value: "", label: "—" }, ...items] : items} />
+          <SelectField label={i ? `Then (optional)` : "Service"} name={`item_${i}`} options={i ? [{ value: "", label: "-" }, ...items] : items} />
           <SelectField label="Staff" name={`staff_${i}`} options={staffOptions(i)} defaultValue={i ? "same" : staffId} />
         </div>
       ))}

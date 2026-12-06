@@ -5,6 +5,7 @@ import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { HoursForm } from "./hours-form";
+import { importKinds, ImportTabs } from "./import/import-tabs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
@@ -18,11 +19,12 @@ import {
 } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
-const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} — ${currencyNames.of(c)}` }));
+const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} - ${currencyNames.of(c)}` }));
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
   const { user, tenant, can, role } = await requirePermission("settings:view");
+  const imports = importKinds(tenant.flags, can);
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
   const { t, hours, closures, rates, templates, plan } = await withUser(user.id, async (c) => {
     const [t, hours, closures, rates, templates, plan] = await Promise.all([
@@ -60,7 +62,8 @@ export default async function SettingsPage() {
           <TabsTrigger value="texts">Text messages</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
-          <TabsTrigger value="plan">Plan &amp; data</TabsTrigger>
+          <TabsTrigger value="plan">Your Plan</TabsTrigger>
+          <TabsTrigger value="data">Master Data</TabsTrigger>
         </TabsList>
         </StickyHead>
         <Panel>
@@ -76,7 +79,7 @@ export default async function SettingsPage() {
             )}
             <div className="grid min-w-0 flex-1 gap-1">
               <h2 id="logo-heading" className="text-sm font-medium">Logo</h2>
-              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 512 KB. It shows next to your salon name in the sidebar and on your booking page.</p>
+              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 2 MB. It shows next to your salon name in the sidebar and on your booking page.</p>
               {/* ActionForm is a size container, so each one gets a block of its own width (not a flex item, which would collapse it) */}
               <div className="grid max-w-sm gap-2 pt-2">
                 <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
@@ -89,13 +92,13 @@ export default async function SettingsPage() {
           </section>
           <ActionForm action={saveProfile} submit="Save profile">
             <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
-            <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} />
+            <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} required />
             {/* data-field: the pair takes one column of the form's two */}
             <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
               <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
-              <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} />
+              <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={t.phone ? formatPhone(t.phone) : ""} required />
             </div>
-            <Field label="Address" name="address" defaultValue={t.address ?? ""} />
+            <Field label="Address" name="address" defaultValue={t.address ?? ""} required maxLength={300} />
             <Field label="Website" name="website" placeholder="yoursalon.com" defaultValue={t.website ?? ""} />
             <Field label="Instagram" name="instagram" placeholder="@yoursalon" defaultValue={t.instagram ? `@${t.instagram}` : ""} />
             <Field label="Facebook" name="facebook" placeholder="facebook.com/yoursalon" defaultValue={t.facebook ? `facebook.com/${t.facebook}` : ""} />
@@ -212,6 +215,11 @@ export default async function SettingsPage() {
           <section className="grid gap-3">
             <h2 className="font-medium">Receipt</h2>
             <ActionForm action={saveReceipt} submit="Save receipt">
+              <SelectField label="Paper size (match your receipt printer)" name="paper" defaultValue={t.receipt_paper} options={[
+                { value: "80mm", label: "80 mm till roll (most receipt printers)" },
+                { value: "58mm", label: "58 mm till roll (small and mobile printers)" },
+                { value: "a4", label: "A4 or Letter sheet (office printer)" },
+              ]} />
               <div className="grid gap-2">
                 <Label htmlFor="header">Header text</Label>
                 <Textarea id="header" name="header" rows={2} maxLength={500} defaultValue={t.receipt_header ?? ""} placeholder="Thank you for visiting!" />
@@ -273,7 +281,7 @@ export default async function SettingsPage() {
           </section>
         </TabsContent>
 
-        <TabsContent value="plan" className="grid items-start gap-8 lg:grid-cols-2">
+        <TabsContent value="plan" className="grid max-w-xl items-start gap-8">
           <section className="grid gap-3">
             <h2 className="font-medium">Your plan{plan.name ? `: ${plan.name}` : ""}</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -281,13 +289,19 @@ export default async function SettingsPage() {
               <dt className="text-muted-foreground">Bookings this month</dt><dd>{plan.bookings}{plan.max_bookings_month ? ` of ${plan.max_bookings_month}` : ""}</dd>
               {plan.name && <><dt className="text-muted-foreground">SMS credits a month</dt><dd>{plan.sms_credits}</dd></>}
             </dl>
-            <p className="text-xs text-muted-foreground">To change plan, contact support.</p>
+            <p role="note" className="rounded-xl bg-amber-100 px-4 py-2 text-sm font-medium text-amber-950">Need more staff or bookings? Contact support to upgrade your plan.</p>
           </section>
+        </TabsContent>
+
+        <TabsContent value="data" className="grid gap-8">
+          {imports.length > 0 && (
+            <section className="grid gap-3">
+              <h2 className="font-medium">Bulk upload</h2>
+              <ImportTabs kinds={imports} />
+            </section>
+          )}
           <section className="grid gap-3">
-            <h2 className="font-medium">Your data</h2>
-            {t.flags.includes("data_import") && (can("customers:update") && can("bookings:create") || can("services:manage") || can("inventory:manage")) ? (
-              <p className="text-sm"><Link href="/app/settings/import" className="underline">Import clients, services or products</Link> from a CSV file (from Excel or another system).</p>
-            ) : null}
+            <h2 className="font-medium">Download all data</h2>
             {role.isOwner ? <>
               <p className="text-sm text-muted-foreground">Download everything your salon has: one CSV file per table, in a zip. The download is in your audit log.</p>
               <Link href="/app/settings/export" prefetch={false} className={buttonVariants({ variant: "outline", className: "w-fit" })}>Download all data</Link>
@@ -306,6 +320,11 @@ function OnlineBooking({ url, name }: { url: string; name: string }) {
   const iframe = `<iframe src="${url}/embed" title="Book at ${name.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`;
   return (
     <>
+      <section className="grid gap-2 lg:col-span-2">
+        <h2 className="font-medium">Your booking page</h2>
+        <p className="text-sm text-muted-foreground">Pick a theme, add a cover photo and gallery, and choose which sections show and in what order.</p>
+        <Link href="/app/settings/site" className={buttonVariants({ className: "w-fit" })}>Customize your booking page</Link>
+      </section>
       <section className="grid gap-2">
         <h2 className="font-medium">Your booking link</h2>
         <textarea readOnly rows={1} className={snippet} value={url} aria-label="Booking link" />

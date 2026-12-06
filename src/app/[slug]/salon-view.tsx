@@ -1,27 +1,30 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { buttonVariants } from "@/components/ui/button";
-import { formatPhone } from "@/lib/country";
+import { localDate } from "@/lib/availability";
 import { pool } from "@/lib/db";
-import { formatDuration, formatPrice } from "@/lib/format";
-import { getPublicTenant, isOpen } from "./data";
+import { readSite, type Section, type Site } from "@/lib/site";
+import { getPublicTenant, isOpen, policyText, type PublicTenant } from "./data";
 import { Unavailable } from "./parts";
+import { pageTenant, SalonPage, type PageData } from "./view";
 
-type Service = {
-  id: string; name: string; category: string | null; description: string | null; duration_min: number;
-  price: string; min_price: string; price_from: boolean;
-};
-type Bundle = { id: string; name: string; description: string | null; price: string; services: string[] };
-
-/** The salon's page: services by category in the owner's order, then packages. base: "/slug" or "/slug/embed". */
+/** The salon's page: data from the database, markup in view.tsx. base: "/slug" or "/slug/embed". */
 export async function SalonView({ slug, base }: { slug: string; base: string }) {
   const t = await getPublicTenant(slug);
   if (!t) notFound();
   if (!isOpen(t)) return <Unavailable t={t} />;
-  // Bookable services someone active can do. min/max over the prices of the levels of the staff who do it (1.15).
-  const [{ rows: services }, { rows: bundles }] = await Promise.all([
-    pool.query<Service>(
-      `select v.id, v.name, c.name category, v.description, v.duration_min, v.price, p.min_price,
+  const site = readSite(t.site);
+  return <SalonPage t={pageTenant(t)} site={site} data={await loadPage(t, site)} base={base} />;
+}
+
+/** What the page shows. Only the visible sections' data, unless `all` (the editor's preview, where any can be turned on). */
+export async function loadPage(t: PublicTenant, site: Site, all = false): Promise<PageData> {
+  const wants = (type: Section["type"]) => site.sections.some((s) => s.visible && s.type === type);
+  const none = { rows: [] };
+
+  // Services are always loaded: they always show.
+  const [{ rows: services }, { rows: bundles }, { rows: team }, { rows: hours }, { rows: closures }] = await Promise.all([
+    // Bookable services someone active can do. min/max over the prices of the levels of the staff who do it (1.15).
+    pool.query<PageData["services"][number]>(
+      `select v.id, v.name, c.name category, v.category_id, v.description, v.duration_min, v.price, p.min_price,
               v.price_from or p.min_price <> p.max_price price_from
          from services v
          left join service_categories c on c.tenant_id = v.tenant_id and c.id = v.category_id
@@ -35,7 +38,7 @@ export async function SalonView({ slug, base }: { slug: string; base: string }) 
       [t.id],
     ),
     // A package is bookable when every service in it is.
-    pool.query<Bundle>(
+    all || wants("packages") ? pool.query<PageData["bundles"][number]>(
       `select b.id, b.name, b.description, b.price, array_agg(v.name order by bs.position) services
          from bundles b join bundle_services bs on bs.bundle_id = b.id join services v on v.id = bs.service_id
         where b.tenant_id = $1 and b.is_active
@@ -45,65 +48,38 @@ export async function SalonView({ slug, base }: { slug: string; base: string }) 
                  where ss.service_id = v.id and s.is_active))
         order by b.sort_order, b.name`,
       [t.id],
+    ) : none,
+    // Bookable stylists only: active and doing at least one service.
+    all || wants("team") ? pool.query<PageData["team"][number]>(
+      // does: the categories of what they do, in menu order (a service without a category by its own name).
+      `select s.id, s.name, s.bio, s.photo_url, s.experience_years, l.name level,
+              array(select x from (
+                select coalesce(k.name, v.name) x, min(coalesce(k.sort_order, 2147483647)) o
+                  from staff_services ss join services v on v.tenant_id = ss.tenant_id and v.id = ss.service_id and v.is_active and not v.is_addon
+                  left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
+                 where ss.tenant_id = s.tenant_id and ss.staff_id = s.id group by 1) d order by o, x) does
+         from staff s left join staff_levels l on l.tenant_id = s.tenant_id and l.id = s.level_id
+        where s.tenant_id = $1 and s.is_active and exists (select 1 from staff_services ss where ss.tenant_id = s.tenant_id and ss.staff_id = s.id)
+        order by s.sort_order, s.name`,
+      [t.id],
+    ) : none,
+    // Always: the cover says whether the salon is open today.
+    pool.query<PageData["hours"][number]>(
+      `select weekday, to_char(open_time, 'HH24:MI') open, to_char(close_time, 'HH24:MI') close
+         from business_hours where tenant_id = $1 order by open_time`,
+      [t.id],
+    ),
+    // date::text: pg would turn a date into a Date at server-local midnight.
+    pool.query<PageData["closures"][number]>(
+      `select date::text date, reason from closures
+        where tenant_id = $1 and date between (now() at time zone $2)::date and (now() at time zone $2)::date + 30 order by date`,
+      [t.id, t.timezone],
     ),
   ]);
-  const groups = Map.groupBy(services, (s) => s.category);
-  const links = [
-    t.website && [new URL(t.website).hostname.replace(/^www\./, ""), t.website],
-    t.instagram && ["Instagram", `https://instagram.com/${t.instagram}`],
-    t.facebook && ["Facebook", `https://facebook.com/${t.facebook}`],
-    t.tiktok && ["TikTok", `https://tiktok.com/@${t.tiktok}`],
-  ].filter((l): l is [string, string] => !!l);
 
-  return (
-    <div className="grid gap-6">
-      {(t.about || t.address || t.phone || links.length > 0) && (
-        <section className="grid gap-1 text-sm">
-          {t.about && <p className="whitespace-pre-line">{t.about}</p>}
-          <p className="flex flex-wrap gap-x-3 text-muted-foreground">
-            {t.address && <span>{t.address}</span>}
-            {t.phone && <a href={`tel:${t.phone}`} className="hover:underline">{formatPhone(t.phone)}</a>}
-            {links.map(([label, href]) => (
-              <a key={href} href={href} target="_blank" className="hover:underline" rel="noopener">{label}</a>
-            ))}
-          </p>
-        </section>
-      )}
-      {services.length === 0 && <p className="text-muted-foreground">No services are bookable online yet.</p>}
-      {[...groups].map(([category, list]) => (
-        <section key={category ?? ""} className="grid gap-2">
-          {category && <h2 className="font-heading text-xl font-medium">{category}</h2>}
-          <ul className="grid gap-2">
-            {list.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel">
-                <div className="grid flex-1 gap-0.5">
-                  <span className="font-medium">{s.name}</span>
-                  <span className="text-sm text-muted-foreground">{formatDuration(s.duration_min)} · {formatPrice(s.min_price, t.currency, s.price_from)}</span>
-                  {s.description && <span className="text-sm text-muted-foreground">{s.description}</span>}
-                </div>
-                <Link href={`${base}/book?service=${s.id}`} className={buttonVariants()} aria-label={`Book ${s.name}`}>Book</Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {bundles.length > 0 && (
-        <section className="grid gap-2">
-          <h2 className="font-heading text-xl font-medium">Packages</h2>
-          <ul className="grid gap-2">
-            {bundles.map((b) => (
-              <li key={b.id} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel">
-                <div className="grid flex-1 gap-0.5">
-                  <span className="font-medium">{b.name}</span>
-                  <span className="text-sm text-muted-foreground">{b.services.join(" + ")} · {formatPrice(b.price, t.currency)}</span>
-                  {b.description && <span className="text-sm text-muted-foreground">{b.description}</span>}
-                </div>
-                <Link href={`${base}/book?bundle=${b.id}`} className={buttonVariants()} aria-label={`Book ${b.name}`}>Book</Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </div>
-  );
+  const today = localDate(new Date(), t.timezone);
+  return {
+    services, bundles, team, hours, closures, policy: [policyText(t), t.booking_terms].filter(Boolean).join("\n\n"),
+    weekday: new Date(`${today}T00:00:00Z`).getUTCDay(), closedToday: closures.some((c) => c.date === today),
+  };
 }

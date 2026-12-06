@@ -11,10 +11,11 @@ import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatPrice, tzCity, tzOffset } from "@/lib/format";
 import { addBlock, deleteBlock } from "../bookings/actions";
-import { BookingPanel } from "../bookings/panel";
+import { BookingModal } from "../bookings/booking-modal";
+import { BookingDetail } from "../bookings/panel";
 import { OPEN, STATUS_CARD, StatusPill } from "../bookings/status";
 import { CalendarDnd } from "./dnd";
-import { MiniCalendar, NewBookings } from "../rail";
+import { MiniCalendar, UpNextToday } from "../rail";
 
 const PPM = 1.6; // pixels per minute
 const mins = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
@@ -178,7 +179,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                     <div key={k.id} data-block="" className="absolute inset-x-1 grid content-start gap-0.5 overflow-hidden rounded-xl border border-dashed bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] p-2 text-xs text-muted-foreground"
                       style={{ top: (mins(k.s) - top) * PPM + 1, height: Math.max(k.len * PPM - 2, 22) }}>
                       <span className="font-medium">{REASONS[k.reason]}{!k.staff_id ? " · whole salon" : view === "week" && all ? ` · ${k.staff}` : ""}</span>
-                      <span>{k.s}–{k.e}{k.note && ` · ${k.note}`}</span>
+                      <span>{k.s}-{k.e}{k.note && ` · ${k.note}`}</span>
                       {can("bookings:update") && (
                         <form action={deleteBlock.bind(null, k.id)} className="mt-auto">
                           <button type="submit" className="cursor-pointer underline">Remove</button>
@@ -187,13 +188,13 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                     </div>
                   ))}
                   {c.rows.map((b) => (
-                    <Link key={b.id} href={href({ booking: b.id })} scroll={false}
+                    <Link key={b.id} href={`/app/bookings/${b.id}`} scroll={false}
                       data-booking={b.id} data-start={mins(b.s)} data-len={b.len} data-editable={can("bookings:update") && OPEN.includes(b.status) ? "" : undefined}
                       className={cn("absolute inset-x-1 grid content-start gap-1 overflow-hidden rounded-xl border p-2 text-xs leading-tight transition-colors",
                         STATUS_CARD[b.status], b.id === bookingId && "ring-2 ring-foreground", can("bookings:update") && OPEN.includes(b.status) && "cursor-grab")}
                       style={{ top: (mins(b.s) - top) * PPM + 1, height: Math.max(b.len * PPM - 2, 22) }}>
                       <span className="font-medium">{b.alerts && <span className="text-destructive" title="Has alerts">● </span>}{b.customer}</span>
-                      <span className="text-muted-foreground tabular-nums">{b.s}–{b.e} · {b.service}</span>
+                      <span className="text-muted-foreground tabular-nums">{b.s}-{b.e} · {b.service}</span>
                       <StatusPill status={b.status} />
                       <span className="mt-auto flex items-center justify-between gap-1 text-muted-foreground">
                         <span className="truncate">{view === "week" && all ? b.staff : ""}</span>
@@ -214,10 +215,11 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
 
       <aside className="grid content-start gap-4 xl:min-h-0 xl:overflow-y-auto">
         <MiniCalendar date={date} today={today} hrefFor={(d) => href({ date: d, booking: undefined })} />
-        <NewBookings ctx={ctx} hrefFor={(id) => href({ booking: id })} />
+        <UpNextToday ctx={ctx} />
       </aside>
 
-      {bookingId && <BookingPanel id={bookingId} ctx={ctx} closeHref={href({})} />}
+      {/* ?booking= (the redirect after adding one, email links): the same modal, over this page */}
+      {bookingId && <BookingModal closeHref={href({})}><BookingDetail id={bookingId} ctx={ctx} /></BookingModal>}
     </div>
   );
 }

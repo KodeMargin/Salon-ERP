@@ -8,15 +8,15 @@ The list has 273 features in four phases: 202 product features plus 71 reporting
 
 | Phase | Goal | Modules | Product features | Reporting features | Total |
 | --- | --- | --- | --- | --- | --- |
-| 1 — Core (mandatory) | Run a salon day to day; sell to the first salons | Platform, Services, Calendar, Online booking, Clients, POS, Staff, Inventory, Reminders, Reports, Security, Support | 84 | 21 | 105 |
-| 2 — Growth | Retain clients, raise spend, justify a paid tier | Client app, Prepaid, Loyalty, Marketing, Booking+, Forms, Staff+, Inventory+, Reports+, Reputation, Ops | 52 | 31 | 83 |
-| 3 — Scale and global | Serve chains, franchises and many countries | Multi-location, Enterprise, Global, Integrations, Front of house, Reliability, Partner | 34 | 13 | 47 |
-| 4 — Advanced and AI | Win against Zenoti, Boulevard and Fresha | AI agents, Smart scheduling, Revenue, Client experience, Staff growth, Medspa | 32 | 6 | 38 |
+| 1 - Core (mandatory) | Run a salon day to day; sell to the first salons | Platform, Services, Calendar, Online booking, Clients, POS, Staff, Inventory, Reminders, Reports, Security, Support | 84 | 21 | 105 |
+| 2 - Growth | Retain clients, raise spend, justify a paid tier | Client app, Prepaid, Loyalty, Marketing, Booking+, Forms, Staff+, Inventory+, Reports+, Reputation, Ops | 52 | 31 | 83 |
+| 3 - Scale and global | Serve chains, franchises and many countries | Multi-location, Enterprise, Global, Integrations, Front of house, Reliability, Partner | 34 | 13 | 47 |
+| 4 - Advanced and AI | Win against Zenoti, Boulevard and Fresha | AI agents, Smart scheduling, Revenue, Client experience, Staff growth, Medspa | 32 | 6 | 38 |
 | Total |  |  | 202 | 71 | 273 |
 
-If you are targeting salons abroad from the start, consider moving 3.14–3.17 (multi-currency, language, local tax, local gateways) and 4.02 (WhatsApp booking agent) earlier.
+If you are targeting salons abroad from the start, consider moving 3.14-3.17 (multi-currency, language, local tax, local gateways) and 4.02 (WhatsApp booking agent) earlier.
 
-## Phase 1 — Core (mandatory)
+## Phase 1 - Core (mandatory)
 
 A salon cannot run without these 84 features: they cover the SaaS platform itself plus booking, checkout, staff, stock and daily reports.
 
@@ -107,7 +107,7 @@ A salon cannot run without these 84 features: they cover the SaaS platform itsel
 | 1.83 | Support | Notifications centre | In-app alerts for owners (low stock, failed payment, new review) |
 | 1.84 | Legal | Terms and privacy | Salon booking terms, privacy notice, cookie notice on booking page |
 
-## Phase 2 — Growth
+## Phase 2 - Growth
 
 These 52 features bring clients back and raise spend per visit. They match what mid-tier competitors such as Phorest, Vagaro and Fresha charge for.
 
@@ -166,7 +166,7 @@ These 52 features bring clients back and raise spend per visit. They match what 
 | 2.51 | Ops | Expenses | Record rent, utilities, supplies for profit reports |
 | 2.52 | Ops | Profit and loss summary | Revenue minus expenses, commissions and cost of goods |
 
-## Phase 3 — Scale and global
+## Phase 3 - Scale and global
 
 These 34 features let the system serve chains, franchises and salons in many countries. They also open the enterprise tier.
 
@@ -207,7 +207,7 @@ These 34 features let the system serve chains, franchises and salons in many cou
 | 3.33 | Partner | Reseller / white-label mode | Agencies resell the platform under their own brand with sub-tenants |
 | 3.34 | Partner | Partner commission tracking | Revenue share for resellers and referrers |
 
-## Phase 4 — Advanced and AI
+## Phase 4 - Advanced and AI
 
 These 32 features are the differentiators. Competitors either lack them or sell them as paid add-ons.
 
@@ -224,7 +224,7 @@ These 32 features are the differentiators. Competitors either lack them or sell 
 | 4.09 | AI agents | AI data import | Maps messy spreadsheets or competitor exports automatically |
 | 4.10 | Smart scheduling | Gap-aware slot offering | Online booking only offers times that avoid dead gaps |
 | 4.11 | Smart scheduling | Processing-time double booking | Books another client while colour develops |
-| 4.12 | Smart scheduling | Personal duration learning | Booking length adapts to each client–stylist pair |
+| 4.12 | Smart scheduling | Personal duration learning | Booking length adapts to each client-stylist pair |
 | 4.13 | Smart scheduling | Demand forecasting | Predicts busy hours; suggests staff per shift |
 | 4.14 | Smart scheduling | Auto rota builder | Builds shift schedules from forecast, skills and leave |
 | 4.15 | Revenue | No-show risk score | Predicts no-shows; requests deposits only from risky bookings |
@@ -248,7 +248,7 @@ These 32 features are the differentiators. Competitors either lack them or sell 
 
 ## Reporting and summaries (all roles)
 
-The reporting layer gets 71 features of its own, spread over all four phases, because three audiences need different summaries: salon owners and managers, staff, and the super admin who runs the platform. These features replace and expand the basic report rows above (1.70–1.78, 2.42–2.47).
+The reporting layer gets 71 features of its own, spread over all four phases, because three audiences need different summaries: salon owners and managers, staff, and the super admin who runs the platform. These features replace and expand the basic report rows above (1.70-1.78, 2.42-2.47).
 
 ### How leading systems display reports
 

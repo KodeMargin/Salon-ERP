@@ -348,7 +348,7 @@ export function formatters(currency: string) {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
   const amount = new Intl.NumberFormat("en", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   const show = (col: Col, v: unknown) => {
-    if (v == null) return "–";
+    if (v == null) return "-";
     if (col.kind === "money") return amount.format(Number(v));
     if (col.kind === "pct") return `${(Number(v) * 100).toFixed(1)}%`;
     if (col.kind === "hours") return `${Number(v).toFixed(1)} h`;
@@ -363,7 +363,7 @@ export function formatters(currency: string) {
     total: (s: Section, col: Col, i: number) =>
       i === 0 ? "Total" : TOTALLED.has(col.kind ?? "") ? show(col, s.rows.reduce((a, r) => a + Number(r[col.key] ?? 0), 0)) : "",
     figure: (k: Kpi) => {
-      if (k.value == null) return "–";
+      if (k.value == null) return "-";
       if (typeof k.value === "string") return k.value;
       if (k.kind === "money") return formatPrice(k.value, currency);
       if (k.kind === "pct") return `${(k.value * 100).toFixed(k.value > 0 && k.value < 0.1 ? 1 : 0)}%`;

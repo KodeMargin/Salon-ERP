@@ -5,7 +5,7 @@ import { getPlatformSettings, money } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 
-const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "—");
+const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "-");
 
 /** Platform trends: the last 12 months, all salons together. Months are UTC calendar months. */
 export default async function ReportsPage() {

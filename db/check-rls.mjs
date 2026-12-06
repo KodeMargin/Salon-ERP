@@ -238,6 +238,19 @@ try {
   ok("checkout numbers the sale, completes the visit, and happens once per visit");
   await fails("42501", sale, [A, cust3, null, tillUser]);
   ok("a receptionist can't approve a discount over the limit");
+
+  // 018: a till-only role saves a walk-in's name and phone at checkout and finds them again, in its own salon only.
+  await asOwner();
+  const cashier = await user("cashier-a");
+  const tillRole = (await one("insert into roles (tenant_id, name) values ($1, 'Till only') returning id", [A])).id;
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) select $1, $2, unnest($3::text[])", [A, tillRole, ["sales:create", "sales:view"]]);
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, cashier, tillRole]);
+  await as(cashier);
+  const tillCust = (await one("insert into customers (tenant_id, name, phone) values ($1, 'Walk In', '+94771230000') returning id", [A])).id;
+  assert.equal((await one("select id from customers where tenant_id = $1 and phone = '+94771230000'", [A])).id, tillCust);
+  await fails("42501", "insert into customers (tenant_id, name) values ($1, 'Elsewhere')", [B]);
+  ok("the till can add and find a walk-in customer, only in its own salon");
+  await as(tillUser); // back to the receptionist for the checks below
   const walkIn = await one(sale, [A, null, null, null]);
   assert.equal(walkIn.number, 2);
   const card = (await one("insert into gift_cards (tenant_id, code, initial, balance) values ($1, 'ABCDEFGHJKLM', 20, 20) returning id", [A])).id;
@@ -288,6 +301,32 @@ try {
   await fails("42501", timeOff, [A, s2, "pending"]);
   assert.equal((await c.query("update staff_time_off set status = 'approved' where staff_id = $1", [s1])).rowCount, 0);
   ok("staff ask for their own time off as pending; only staff:manage approves it");
+
+  // 019: a member picks their own services (first login, then My time), nobody else's.
+  await c.query("delete from staff_services where staff_id = $1", [s1]);
+  await c.query("insert into staff_services (tenant_id, staff_id, service_id) values ($1, $2, $3)", [A, s1, svcA]);
+  await fails("42501", "insert into staff_services (tenant_id, staff_id, service_id) values ($1, $2, $3)", [A, s2, svcA]);
+  assert.equal((await c.query("delete from staff_services where staff_id = $1", [s2])).rowCount, 0);
+  await c.query("select mark_services_chosen($1)", [A]);
+  await c.query("select mark_services_chosen($1)", [B]); // not a member there: changes nothing
+  await asOwner();
+  assert.deepEqual((await c.query("select id from staff where tenant_id = $1 and services_chosen_at is not null", [A])).rows.map((r) => r.id), [s1]);
+  await as(staffUser);
+  ok("staff choose their own services and mark them chosen, never someone else's");
+
+  // 020: the Profile tab. A stylist's photo, name, bio and phone are their staff profile's; nothing else changes.
+  const photo = "/api/logo?key=photos%2F00000000-0000-0000-0000-000000000000%2F11111111-1111-1111-1111-111111111111.jpg";
+  await c.query("select set_my_photo($1, $2)", [A, photo]);
+  await fails("22023", "select set_my_photo($1, 'https://evil.example/x.jpg')", [A]);
+  await c.query("select set_my_profile($1, 'Sam B', 'Colour specialist', null, 8::smallint)", [A]);
+  await fails("23514", "select set_my_profile($1, 'Sam B', null, null, 200::smallint)", [A]);
+  await c.query("select set_my_profile($1, 'pwned', null, null, null)", [B]); // not a member there
+  await asOwner();
+  assert.deepEqual((await one("select name, bio, photo_url, experience_years from staff where id = $1", [s1])),
+    { name: "Sam B", bio: "Colour specialist", photo_url: photo, experience_years: 8 });
+  assert.equal((await c.query("select 1 from staff where name = 'pwned'")).rowCount, 0);
+  await as(staffUser);
+  ok("staff set their own photo (uploads only), name, bio, phone and experience, and nobody else's");
 
   const shift = await one("insert into attendance (tenant_id, staff_id, clock_in) values ($1, $2, '2020-01-01') returning id, clock_in = now() at_now", [A, s1]);
   assert.ok(shift.at_now);
@@ -393,7 +432,7 @@ try {
   await fails("22023", "select merge_customers($1, $2, $3)", [A, fan, twin]);
   ok("merging moves visits and consent to the profile kept, erases the other, and is logged");
 
-  // §12–§13 (015): notifications (1.83), plan limits (1.06), encryption (1.81).
+  // §12-§13 (015): notifications (1.83), plan limits (1.06), encryption (1.81).
   await asOwner();
   await c.query("delete from notifications where tenant_id = any($1)", [[A, B]]);
   const stock = (qty) => c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, 'retail', 'adjust', $3, 'check')", [A, shampoo, qty]);

@@ -13,7 +13,7 @@ const esc = (v: unknown) =>
 export async function GET(req: NextRequest) {
   const { tenant, user, report, f, sections, kpis, staffName } = await loadReport(Object.fromEntries(req.nextUrl.searchParams));
   const { show, head, total, figure } = formatters(tenant.currency.trim());
-  const period = f.from === f.to ? formatDate(f.from) : `${formatDate(f.from)} – ${formatDate(f.to)}`;
+  const period = f.from === f.to ? formatDate(f.from) : `${formatDate(f.from)} - ${formatDate(f.to)}`;
   const num = (kind?: string) => (NUMERIC.has(kind ?? "") ? ' class="n"' : "");
 
   const body = sections.map((s) => `

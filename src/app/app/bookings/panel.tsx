@@ -1,6 +1,7 @@
-import { X } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { TenantContext } from "@/lib/auth/server";
@@ -10,12 +11,12 @@ import { formatDateTime, formatDuration, formatPrice, formatTime } from "@/lib/f
 import { FORMULA_COLUMNS, FormulaForm, FormulaList, type Formula } from "../customers/formulas";
 import { cancelFollowing, moveBooking, saveNote, setStatus } from "./actions";
 
-import { Alerts, NEXT_STATUS, OPEN, StatusPill, UPCOMING } from "./status";
+import { Alerts, NEXT_STATUS, OPEN, STATUS_LABEL, StatusPill, UPCOMING } from "./status";
 
 export { STATUS_LABEL } from "./status";
 
-/** Booking detail drawer (FR-37/41, 1.26, 1.27): plain server-rendered aside, opened by ?booking=id, closed by a link. */
-export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: TenantContext; closeHref: string }) {
+/** Booking detail (FR-37/41, 1.26, 1.27), server-rendered: in BookingModal over a page, or on /app/bookings/[id]. */
+export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContext }) {
   const { user, tenant, can, staffId } = ctx;
   const data = await withUser(user.id, async (c) => {
     const [{ rows: [b] }, { rows: staff }] = await Promise.all([
@@ -49,115 +50,199 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
   const canStatus = can("bookings:update") || (can("my-bookings:update") && b?.staff_id === staffId);
   const next = b && NEXT_STATUS[b.status];
 
+  const step = b ? (b.status === "booked" ? 0 : STEPS.indexOf(b.status)) : -1;
+  const canCancel = can("bookings:cancel");
+
   return (
-    <aside className="fixed inset-y-2 right-2 z-40 grid w-[calc(100%-1rem)] max-w-md content-start gap-4 overflow-y-auto rounded-2xl bg-card p-5 shadow-[0_8px_24px_rgba(28,25,23,0.10)] ring-1 ring-foreground/[0.07]">
-      <div className="flex items-center justify-between">
-        <h2 className="font-heading text-2xl font-medium tracking-tight">Booking details</h2>
-        <Link href={closeHref} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })} aria-label="Close"><X strokeWidth={1.5} /></Link>
-      </div>
+    <>
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
         <>
           <Alerts alerts={b.alerts} allergies={b.allergies} />
-          <section className="grid gap-1">
-            <p className="flex items-center gap-2 text-lg font-medium">
-              {can("customers:view") ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
-              <StatusPill status={b.status} />
-            </p>
-            {b.phone && <a href={`tel:${b.phone}`} className="text-sm hover:underline">{formatPhone(b.phone)}</a>}
-            {b.email && <a href={`mailto:${b.email}`} className="text-sm hover:underline">{b.email}</a>}
-          </section>
-          <section className="grid gap-1 text-sm">
-            <p>{formatDateTime(b.start_at, tenant.timezone)} · {formatDuration(b.duration_min)}</p>
-            <p>{b.service_name} with {b.staff_name} · {formatPrice(b.price, tenant.currency, b.price_from)}</p>
-            <p className="text-muted-foreground">
-              {b.source === "manual" ? "Added by the salon" : "Booked online"}
-              {b.series_id && " · repeats"}
-              {b.arrived_at && ` · arrived ${formatTime(b.arrived_at, tenant.timezone)}`}
-            </p>
-            {b.customer_note && <p className="rounded-lg bg-muted p-2">Customer note: {b.customer_note}</p>}
+
+          {/* Who and when */}
+          <section className="grid gap-3 rounded-xl bg-muted/50 p-4">
+            <div className="grid gap-0.5">
+              <p className="flex flex-wrap items-center gap-2 text-lg font-medium">
+                {can("customers:view") ? <Link href={`/app/customers/${b.customer_id}`} className="hover:underline">{b.customer_name}</Link> : b.customer_name}
+                <StatusPill status={b.status} />
+              </p>
+              <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                {b.phone && <a href={`tel:${b.phone}`} className="hover:underline">{formatPhone(b.phone)}</a>}
+                {b.email && <a href={`mailto:${b.email}`} className="hover:underline">{b.email}</a>}
+              </p>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">When</dt><dd>{formatDateTime(b.start_at, tenant.timezone)} · {formatDuration(b.duration_min)}</dd>
+              <dt className="text-muted-foreground">Service</dt><dd>{b.service_name} with {b.staff_name}</dd>
+              <dt className="text-muted-foreground">Price</dt><dd>{formatPrice(b.price, tenant.currency, b.price_from)}</dd>
+              <dt className="text-muted-foreground">Booked</dt>
+              <dd>
+                {b.source === "manual" ? "By the salon" : "Online by the customer"}
+                {b.series_id && " · repeats"}
+                {b.arrived_at && ` · arrived ${formatTime(b.arrived_at, tenant.timezone)}`}
+              </dd>
+            </dl>
+            {b.customer_note && <p className="rounded-lg bg-card p-2 text-sm">Customer&apos;s note: {b.customer_note}</p>}
             {(b.drink || b.sensitivities || b.preferred_staff) && (
-              <p className="text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {[b.preferred_staff && `Prefers ${b.preferred_staff}`, b.drink && `Drink: ${b.drink}`, b.sensitivities && `Sensitivities: ${b.sensitivities}`].filter(Boolean).join(" · ")}
               </p>
             )}
           </section>
-          {/* 1.38: the latest formulas; the stylist on this line (or anyone who edits customers) records today's. */}
-          <section className="grid gap-2">
-            <h3 className="text-sm font-medium">Formulas</h3>
-            <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
-            {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
-              <details className="rounded-xl bg-muted/50 p-3">
-                <summary className="cursor-pointer text-sm font-medium">Add a formula for this visit</summary>
-                <div className="pt-3"><FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} /></div>
-              </details>
-            )}
-          </section>
+
+          {/* 1.26: where the visit is, and the one next step */}
+          {step >= 0 && (
+            <section className="grid gap-3">
+              <h3 className="text-sm font-medium">Visit progress</h3>
+              <ol className="grid grid-cols-4 gap-1.5 text-xs">
+                {STEPS.map((s, i) => (
+                  <li key={s} className="grid gap-1" aria-current={i === step ? "step" : undefined}>
+                    <span className={`h-1.5 rounded-full ${i <= step ? "bg-primary" : "bg-muted"}`} />
+                    <span className={i === step ? "font-medium" : "text-muted-foreground"}>{STATUS_LABEL[i === 0 ? (b.status === "booked" ? "booked" : "confirmed") : s]}</span>
+                  </li>
+                ))}
+              </ol>
+              {canStatus && next && STEP_COPY[b.status] && (
+                <ActionRow title={STEP_COPY[b.status].title} description={STEP_COPY[b.status].description}>
+                  <ActionForm action={setStatus.bind(null, b.id, next.status)} submit={STEP_COPY[b.status].button}><></></ActionForm>
+                </ActionRow>
+              )}
+            </section>
+          )}
+
+          {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
+          {b.sale_id && can("sales:view") ? (
+            <ActionRow title="Paid" description="This visit has been checked out.">
+              <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline", className: "w-full" })}>View sale</Link>
+            </ActionRow>
+          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
+            <ActionRow title="Take payment" description="Opens the till with this visit's services. Paying marks the visit completed.">
+              <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants({ className: "w-full" })}>Check out</Link>
+            </ActionRow>
+          )}
+
+          {/* Everything else that changes the status, each saying what it does. */}
+          {(OPEN.includes(b.status) ? (canStatus && UPCOMING.includes(b.status)) || canCancel : b.status === "cancelled" ? canCancel : canStatus) && (
+            <section className="grid gap-2">
+              <h3 className="text-sm font-medium">Other actions</h3>
+              {OPEN.includes(b.status) ? <>
+                {canStatus && b.status === "booked" && (
+                  <ActionRow title="Customer confirmed?" description="They said they're coming, for example by phone.">
+                    <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Mark confirmed" variant="outline"><></></ActionForm>
+                  </ActionRow>
+                )}
+                {canStatus && UPCOMING.includes(b.status) && (
+                  <ActionRow title="Didn't come?" description="Frees the time and counts a no-show on their record.">
+                    <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="Mark no-show" variant="outline"><></></ActionForm>
+                  </ActionRow>
+                )}
+                {canCancel && (
+                  <ActionRow title="Cancel the booking" description={UPCOMING.includes(b.status) ? "Frees the time. The customer gets an email." : "Frees the time."}>
+                    <FormDialog label="Cancel booking" variant="outline" className="w-full text-destructive" title="Cancel this booking?"
+                      description={`${b.service_name} on ${formatDateTime(b.start_at, tenant.timezone)}. The time becomes free for others${UPCOMING.includes(b.status) ? ", and the customer is emailed" : ""}.`}>
+                      <div className="grid gap-2">
+                        <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Yes, cancel this booking" variant="destructive"><></></ActionForm>
+                        {b.series_id && UPCOMING.includes(b.status) && (
+                          <ActionForm action={cancelFollowing.bind(null, b.id)} submit="Cancel this and all later repeats" variant="outline"><></></ActionForm>
+                        )}
+                      </div>
+                    </FormDialog>
+                  </ActionRow>
+                )}
+              </> : (
+                <ActionRow title="Changed by mistake?" description="Puts the booking back to confirmed.">
+                  <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Back to confirmed" variant="outline"><></></ActionForm>
+                </ActionRow>
+              )}
+            </section>
+          )}
+
           {b.others && (
             <section className="grid gap-1 text-sm">
-              <h3 className="font-medium">Same visit</h3>
+              <h3 className="font-medium">Also in this visit</h3>
               {b.others.map((o: { id: string; start_at: string; service: string; staff: string; status: string }) => (
-                <Link key={o.id} href={`/app/calendar?date=${b.local_date}&view=day&booking=${o.id}`} scroll={false} className="flex items-center gap-2 rounded-md p-1 hover:bg-muted">
+                <Link key={o.id} href={`/app/bookings/${o.id}`} replace scroll={false} className="flex items-center gap-2 rounded-md p-1 hover:bg-muted">
                   {formatTime(new Date(o.start_at), tenant.timezone)} · {o.service} with {o.staff} <StatusPill status={o.status} className="ml-auto" />
                 </Link>
               ))}
             </section>
           )}
 
-          {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
-          {b.sale_id && can("sales:view") ? (
-            <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
-          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
-            <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
-          )}
-
-          <section className="flex flex-wrap gap-2">
-            {OPEN.includes(b.status) ? (
-              <>
-                {canStatus && next && <ActionForm action={setStatus.bind(null, b.id, next.status)} submit={next.label}><></></ActionForm>}
-                {canStatus && b.status === "booked" && <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Confirmed" variant="outline"><></></ActionForm>}
-                {canStatus && UPCOMING.includes(b.status) && <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="No-show" variant="outline"><></></ActionForm>}
-                {can("bookings:cancel") && <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Cancel booking" variant="outline"><></></ActionForm>}
-                {can("bookings:cancel") && b.series_id && UPCOMING.includes(b.status) && (
-                  <ActionForm action={cancelFollowing.bind(null, b.id)} submit="Cancel this and following" variant="outline"><></></ActionForm>
-                )}
-              </>
-            ) : (b.status === "cancelled" ? can("bookings:cancel") : canStatus) && (
-              <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Back to confirmed"><></></ActionForm>
-            )}
-          </section>
-
-          {can("bookings:update") && (
-            <>
-              <ActionForm action={saveNote.bind(null, b.id)} submit="Save note">
-                <label className="grid gap-2 text-sm font-medium">
-                  Internal note (customers never see it)
-                  <Textarea name="note" rows={2} maxLength={1000} defaultValue={b.internal_note ?? ""} className="font-normal" />
-                </label>
-              </ActionForm>
-              {UPCOMING.includes(b.status) && (
-                <details className="rounded-xl bg-muted/50 p-3">
-                  <summary className="cursor-pointer font-medium">Reschedule</summary>
-                  <div className="pt-3">
-                    <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">
-                      <div className="grid grid-cols-2 gap-2">
-                        <Field label="Date" name="date" type="date" defaultValue={b.local_date} required />
-                        <Field label="Time" name="time" type="time" defaultValue={b.local_time} required />
-                      </div>
-                      <SelectField label="Staff" name="staffId" defaultValue={b.staff_id} options={staff.map((s) => ({ value: s.id, label: s.name }))} />
-                      {b.series_id && (
-                        <SelectField label="Apply to" name="scope" options={[{ value: "this", label: "This visit" }, { value: "following", label: "This and following visits" }]} />
-                      )}
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if they aren&apos;t free
-                      </label>
-                    </ActionForm>
+          {/* Less frequent tools, folded away with a line on what each is for. */}
+          <div className="grid gap-2">
+            {can("bookings:update") && UPCOMING.includes(b.status) && (
+              <Fold title="Reschedule" hint="Change the date, time or staff member.">
+                <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Field label="Date" name="date" type="date" defaultValue={b.local_date} required />
+                    <Field label="Time" name="time" type="time" defaultValue={b.local_time} required />
                   </div>
-                </details>
-              )}
-            </>
-          )}
+                  <SelectField label="Staff" name="staffId" defaultValue={b.staff_id} options={staff.map((s) => ({ value: s.id, label: s.name }))} />
+                  {b.series_id && (
+                    <SelectField label="Apply to" name="scope" options={[{ value: "this", label: "This visit" }, { value: "following", label: "This and following visits" }]} />
+                  )}
+                  <label className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if they aren&apos;t free
+                  </label>
+                </ActionForm>
+              </Fold>
+            )}
+            {can("bookings:update") && (
+              <Fold title="Internal note" hint={b.internal_note ? b.internal_note : "For the team only. Customers never see it."} open={!!b.internal_note}>
+                <ActionForm action={saveNote.bind(null, b.id)} submit="Save note">
+                  <Textarea name="note" rows={2} maxLength={1000} defaultValue={b.internal_note ?? ""} aria-label="Internal note" />
+                </ActionForm>
+              </Fold>
+            )}
+            {/* 1.38: the latest formulas; the stylist on this line (or anyone who edits customers) records today's. */}
+            <Fold title="Colour formulas" hint={b.formulas.length ? `${b.formulas.length} saved for this customer.` : "Record the colour mix used today."}>
+              <div className="grid gap-3">
+                <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
+                {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
+                  <FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} />
+                )}
+              </div>
+            </Fold>
+          </div>
         </>
       )}
-    </aside>
+    </>
+  );
+}
+
+/** A visit's steps at the desk; "booked" (not confirmed yet) shares the first. */
+const STEPS = ["confirmed", "arrived", "in_service", "completed"];
+
+/** The next-step row per status: what's being asked, what the button records. */
+const STEP_COPY: Record<string, { title: string; description: string; button: string }> = {
+  booked: { title: "Customer here?", description: "Records their arrival time and shows them as waiting.", button: "Mark arrived" },
+  confirmed: { title: "Customer here?", description: "Records their arrival time and shows them as waiting.", button: "Mark arrived" },
+  arrived: { title: "Starting now?", description: "Shows the service as in progress on the calendar.", button: "Start service" },
+  in_service: { title: "All done?", description: "Marks the service finished. Check out to take payment.", button: "Mark completed" },
+};
+
+/** Title and one line on the left, the button on the right (a fixed column: ActionForm has no width of its own). */
+function ActionRow({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+  return (
+    <div className="grid gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_10.5rem] sm:items-center sm:gap-4">
+      <div className="grid gap-0.5">
+        <p className="text-sm font-medium">{title}</p>
+        <p className="text-xs text-muted-foreground">{description}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Fold({ title, hint, open, children }: { title: string; hint: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group rounded-xl bg-muted/50 p-3">
+      <summary className="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-3">
+        <span className="text-sm font-medium">{title}</span>
+        <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
+        <span className="col-span-full truncate text-xs text-muted-foreground">{hint}</span>
+      </summary>
+      <div className="pt-3">{children}</div>
+    </details>
   );
 }

@@ -27,7 +27,8 @@ export default async function CashPage() {
         `select s.id, s.opened_at, s.closed_at, s.expected, s.counted, (select json_agg(t) from cash_takings(s.id) t) takings
            from cash_sessions s where s.tenant_id = $1 and s.closed_at is not null order by s.opened_at desc limit 30`, [tenant.id]),
       // Like Zenoti's open-invoice check at register close: warn, don't block.
-      open ? waitingToPay(c, tenant.id, tenant.timezone) : [],
+      // Today's visits that have happened (marked, or past their start time) and aren't paid yet.
+      open ? waitingToPay(c, tenant.id, tenant.timezone).then((w) => w.filter((x) => x.started && !x.earlier)) : [],
     ]);
     return { open, moves, history, waiting };
   });
@@ -101,7 +102,7 @@ export default async function CashPage() {
                     <TableCell className="whitespace-normal text-muted-foreground">{byMethod(h.takings)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(h.expected)}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(h.counted)}</TableCell>
-                    <TableCell className={`text-right tabular-nums ${v ? "text-destructive" : ""}`}>{v === 0 ? "–" : `${v > 0 ? "+" : "−"}${money(Math.abs(v))}`}</TableCell>
+                    <TableCell className={`text-right tabular-nums ${v ? "text-destructive" : ""}`}>{v === 0 ? "-" : `${v > 0 ? "+" : "−"}${money(Math.abs(v))}`}</TableCell>
                   </TableRow>
                 );
               })}

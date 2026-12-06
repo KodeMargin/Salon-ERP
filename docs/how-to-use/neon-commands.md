@@ -1,4 +1,4 @@
-# Neon commands — cheat sheet
+# Neon commands - cheat sheet
 
 Branches: `production` (real user data, Vercel prod uses this) · `dev` (schema-only, local development).
 Env files: `.env.local` → dev · `.env.prod` → production. Both are gitignored.

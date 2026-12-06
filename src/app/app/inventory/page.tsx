@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionForm, Field } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, SPLIT, Segmented, Tag, StickyHead } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
@@ -13,7 +13,7 @@ import { ProductFields, USAGE } from "./fields";
 
 const LOW = "retail_stock + pro_stock <= reorder_level";
 
-/** §8: products with stock on hand (1.60–1.62), the low-stock list (1.63) and suppliers (1.64). */
+/** §8: products with stock on hand (1.60-1.62), the low-stock list (1.63) and suppliers (1.64). */
 export default async function InventoryPage({ searchParams }: PageProps<"/app/inventory">) {
   const { user, tenant } = await requirePermission("inventory:manage");
   const sp = await searchParams;
@@ -49,6 +49,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           { href: "/app/inventory?show=low", label: "Low stock", active: show === "low" },
           { href: "/app/inventory?show=suppliers", label: "Suppliers", active: show === "suppliers" },
         ]} />
+        {show !== "suppliers" && tenant.flags.includes("data_import") &&
+          <Link href="/app/settings/import?kind=products" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
         {show !== "suppliers" && (
           <FormDialog label="Add product" title="Add a product" description="Opening stock is what's on the shelf today.">
             <ActionForm action={addProduct} submit="Add product">
@@ -93,7 +95,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
                     <TableCell>{USAGE[p.usage]}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.retail_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "professional" ? "" : p.retail_stock}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.pro_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "retail" ? "" : p.pro_stock}</TableCell>
-                    {show === "low" ? <TableCell>{p.supplier ?? "–"}</TableCell> : (
+                    {show === "low" ? <TableCell>{p.supplier ?? "-"}</TableCell> : (
                       <TableCell className="text-right tabular-nums">
                         {p.low && <Tag tone="tone-red" className="mr-2">Low</Tag>}{p.usage === "professional" ? "" : money(p.price)}
                       </TableCell>
