@@ -2,8 +2,8 @@
 
 import { refresh } from "next/cache";
 import type { FormState } from "@/components/action-form";
-import { checkCode } from "@/app/login/2fa/actions";
-import { auth, currentUser, getTenantContext, mfaStatus } from "@/lib/auth/server";
+import { checkCode, mustUseTwoFactor } from "@/lib/auth/totp";
+import { auth, currentUser, getTenantContext } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 import { hashPin, PIN } from "@/lib/security";
 
@@ -29,15 +29,6 @@ export async function revokeOtherSessions(): Promise<FormState> {
   return { ok: "Every other device is signed out." };
 }
 
-/** Owners and platform admins keep 2FA while the platform requires it. */
-export async function mustUseTwoFactor(user: { id: string; role?: string | null }) {
-  if (!(await mfaStatus(user.id)).required) return false;
-  if (user.role === "admin") return true;
-  const { rows: [r] } = await pool.query(
-    `select exists (select 1 from tenant_members m join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
-                     where m.user_id = $1 and r.is_owner) owner`, [user.id]);
-  return r.owner as boolean;
-}
 
 export async function turnOffTwoFactor(_: FormState, form: FormData): Promise<FormState> {
   const user = await currentUser();
