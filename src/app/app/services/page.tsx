@@ -293,6 +293,8 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
             title="Add from the salon menu" description="Ready-made services for hair, nails, massage, facials, waxing, lashes and makeup. Tick yours and set your prices.">
             {menu}
           </EditSheet>
+          {tenant.flags.includes("data_import") && can("prices:update") &&
+            <Link href="/app/settings/import?kind=services" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
           {newService}
         </>}
         {manage && tab === "packages" && serviceOptions.length > 1 && (

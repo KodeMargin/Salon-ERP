@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ActionForm, Field } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, SPLIT, Segmented, Tag, StickyHead } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
@@ -49,6 +49,8 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           { href: "/app/inventory?show=low", label: "Low stock", active: show === "low" },
           { href: "/app/inventory?show=suppliers", label: "Suppliers", active: show === "suppliers" },
         ]} />
+        {show !== "suppliers" && tenant.flags.includes("data_import") &&
+          <Link href="/app/settings/import?kind=products" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
         {show !== "suppliers" && (
           <FormDialog label="Add product" title="Add a product" description="Opening stock is what's on the shelf today.">
             <ActionForm action={addProduct} submit="Add product">

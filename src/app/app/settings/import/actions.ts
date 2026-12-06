@@ -15,6 +15,7 @@ const PERMS = {
   clients: ["customers:update", "bookings:create"], // creating a customer is a booking permission (RLS customers_insert)
   services: ["services:manage", "prices:update"],
   products: ["inventory:manage"],
+  staff: ["staff:manage"],
 } as const;
 
 const text = (max: number) => z.string().trim().max(max, `Longer than ${max} characters.`).transform((s) => s || null);
@@ -30,7 +31,7 @@ const count = z.string().trim().refine((s) => s === "" || /^-?\d{1,6}$/.test(s),
  */
 export async function importRows(kind: ImportKind, rows: Record<string, string>[], dryRun: boolean): Promise<ImportResult> {
   if (!(kind in PERMS)) return { error: "Pick what to import." };
-  const { user, tenant, can } = await requirePermission("customers:update", "services:manage", "inventory:manage");
+  const { user, tenant, can } = await requirePermission("customers:update", "services:manage", "inventory:manage", "staff:manage");
   if (!PERMS[kind].every(can)) return { error: `You need ${PERMS[kind].join(" and ")} to import ${kind}.` };
   if (!tenant.flags.includes("data_import")) return { error: "Import is switched off for this salon." };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
@@ -83,6 +84,13 @@ type Importer = {
   insert(c: Db, tenantId: string, values: unknown[]): Promise<unknown>;
 };
 
+/** National numbers in the file are the salon's country. */
+async function salonCountry(c: Db, tenantId: string) {
+  const { rows: [t] } = await c.query("select phone from tenants where id = $1", [tenantId]);
+  return t.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined;
+}
+const email = z.string().trim().toLowerCase().pipe(z.union([z.literal(""), z.email("Not a valid email.")]));
+
 const first = (e: z.ZodError) => `${e.issues[0].path.join(".")}: ${e.issues[0].message}`;
 
 const IMPORTERS: Record<ImportKind, Importer> = {
@@ -90,15 +98,14 @@ const IMPORTERS: Record<ImportKind, Importer> = {
     async prepare(c, tenantId) {
       const { rows } = await c.query(
         "select lower(email) email, phone from customers where tenant_id = $1 and anonymised_at is null", [tenantId]);
-      const { rows: [t] } = await c.query("select phone from tenants where id = $1", [tenantId]);
       return {
         existing: new Set(rows.flatMap((r) => [r.email && `email:${r.email}`, r.phone && `phone:${r.phone}`].filter(Boolean))),
-        country: t.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined, // national numbers are the salon's country
+        country: await salonCountry(c, tenantId),
       };
     },
     check(r, ctx) {
       const p = z.object({
-        name: text(100), email: z.string().trim().toLowerCase().pipe(z.union([z.literal(""), z.email("Not a valid email.")])),
+        name: text(100), email,
         birthday: z.string().trim().refine((s) => s === "" || z.iso.date().safeParse(s).success, "Write it as YYYY-MM-DD."),
         gender: text(30), source: text(60), notes: text(2000), tags: z.string(), phone: z.string().trim(), first: z.string(), last: z.string(),
       }).safeParse(r);
@@ -174,5 +181,36 @@ const IMPORTERS: Record<ImportKind, Importer> = {
         "insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, 'in', $4, 'Opening stock (import)')",
         [t, p.id, usage === "professional" ? "pro" : "retail", stock]);
     },
+  },
+
+  // Only the profile: hours and services are set per person afterwards. Active staff past the plan's limit fail the
+  // plan_limit trigger (PL001), so those rows are skipped with the plan's message.
+  staff: {
+    async prepare(c, tenantId) {
+      const { rows } = await c.query("select lower(name) n, lower(email) email, phone from staff where tenant_id = $1", [tenantId]);
+      return {
+        existing: new Set(rows.flatMap((r) => [`name:${r.n}`, r.email && `email:${r.email}`, r.phone && `phone:${r.phone}`].filter(Boolean))),
+        country: await salonCountry(c, tenantId),
+      };
+    },
+    check(r, ctx) {
+      const p = z.object({
+        name: text(100), email, phone: z.string().trim(), bio: text(1000),
+        experience: z.string().trim().refine((s) => s === "" || (/^\d{1,2}$/.test(s) && Number(s) <= 70), "Whole years, 0 to 70.")
+          .transform((s) => (s ? Number(s) : null)),
+      }).safeParse(r);
+      if (!p.success) return first(p.error);
+      const v = p.data;
+      if (!v.name) return "No name.";
+      const phone = v.phone ? toE164(v.phone, ctx.country) : null;
+      if (v.phone && !phone) return `phone: ${v.phone} isn't a valid number (add + and the country code).`;
+      return {
+        values: [v.name, v.email || null, phone, v.bio, v.experience],
+        dupKeys: [`name:${v.name.toLowerCase()}`, v.email && `email:${v.email}`, phone && `phone:${phone}`].filter((k): k is string => !!k),
+      };
+    },
+    insert: (c, t, v) => c.query(
+      `insert into staff (tenant_id, name, email, phone, bio, experience_years, sort_order)
+       select $1, $2, $3, $4, $5, $6, coalesce(max(sort_order) + 1, 0) from staff where tenant_id = $1`, [t, ...v]),
   },
 };

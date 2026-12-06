@@ -2,7 +2,7 @@ import Link from "next/link";
 import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatPeriod } from "@/lib/format";
@@ -30,7 +30,10 @@ export default async function StaffPage() {
   return (
     <Panel fill className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
-      <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
+      <PageHeader title="Staff" description="Who takes bookings, what they do and when they work.">
+        {tenant.flags.includes("data_import") && can("staff:manage") &&
+          <Link href="/app/settings/import?kind=staff" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
+      </PageHeader>
       {requests.length > 0 && (
         <section className="grid gap-1 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
           <h2 className="font-medium">Time off waiting for approval</h2>

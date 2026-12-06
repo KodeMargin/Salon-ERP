@@ -62,6 +62,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
     <div className="grid gap-3">
       <StickyHead>
       <PageHeader title="Customers">
+        {tenant.flags.includes("data_import") && can("customers:update") && can("bookings:create") &&
+          <Link href="/app/settings/import?kind=clients" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
         {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </PageHeader>
       <form className="grid gap-3">

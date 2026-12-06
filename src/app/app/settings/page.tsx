@@ -5,6 +5,7 @@ import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { HoursForm } from "./hours-form";
+import { importKinds, ImportTabs } from "./import/import-tabs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
@@ -23,6 +24,7 @@ const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), l
 
 export default async function SettingsPage() {
   const { user, tenant, can, role } = await requirePermission("settings:view");
+  const imports = importKinds(tenant.flags, can);
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
   const { t, hours, closures, rates, templates, plan } = await withUser(user.id, async (c) => {
     const [t, hours, closures, rates, templates, plan] = await Promise.all([
@@ -60,7 +62,8 @@ export default async function SettingsPage() {
           <TabsTrigger value="texts">Text messages</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
-          <TabsTrigger value="plan">Plan &amp; data</TabsTrigger>
+          <TabsTrigger value="plan">Your Plan</TabsTrigger>
+          <TabsTrigger value="data">Master Data</TabsTrigger>
         </TabsList>
         </StickyHead>
         <Panel>
@@ -273,7 +276,7 @@ export default async function SettingsPage() {
           </section>
         </TabsContent>
 
-        <TabsContent value="plan" className="grid items-start gap-8 lg:grid-cols-2">
+        <TabsContent value="plan" className="grid max-w-xl items-start gap-8">
           <section className="grid gap-3">
             <h2 className="font-medium">Your plan{plan.name ? `: ${plan.name}` : ""}</h2>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
@@ -281,13 +284,19 @@ export default async function SettingsPage() {
               <dt className="text-muted-foreground">Bookings this month</dt><dd>{plan.bookings}{plan.max_bookings_month ? ` of ${plan.max_bookings_month}` : ""}</dd>
               {plan.name && <><dt className="text-muted-foreground">SMS credits a month</dt><dd>{plan.sms_credits}</dd></>}
             </dl>
-            <p className="text-xs text-muted-foreground">To change plan, contact support.</p>
+            <p role="note" className="rounded-xl bg-amber-100 px-4 py-2 text-sm font-medium text-amber-950">Need more staff or bookings? Contact support to upgrade your plan.</p>
           </section>
+        </TabsContent>
+
+        <TabsContent value="data" className="grid gap-8">
+          {imports.length > 0 && (
+            <section className="grid gap-3">
+              <h2 className="font-medium">Bulk upload</h2>
+              <ImportTabs kinds={imports} />
+            </section>
+          )}
           <section className="grid gap-3">
-            <h2 className="font-medium">Your data</h2>
-            {t.flags.includes("data_import") && (can("customers:update") && can("bookings:create") || can("services:manage") || can("inventory:manage")) ? (
-              <p className="text-sm"><Link href="/app/settings/import" className="underline">Import clients, services or products</Link> from a CSV file (from Excel or another system).</p>
-            ) : null}
+            <h2 className="font-medium">Download all data</h2>
             {role.isOwner ? <>
               <p className="text-sm text-muted-foreground">Download everything your salon has: one CSV file per table, in a zip. The download is in your audit log.</p>
               <Link href="/app/settings/export" prefetch={false} className={buttonVariants({ variant: "outline", className: "w-fit" })}>Download all data</Link>
