@@ -27,7 +27,16 @@ export const PERMISSIONS = {
   "commission:manage": { group: "Staff", label: "Manage commission", description: "Commission rules per staff member, and the commission and tips report." },
   "settings:view": { group: "Settings", label: "See settings", description: "Salon profile, opening hours, booking rules, closures." },
   "settings:update": { group: "Settings", label: "Change settings", description: "Edit the salon profile, opening hours, booking rules and closures." },
-  "reports:view": { group: "Reports", label: "See salon figures", description: "Dashboard totals for the whole salon: bookings, revenue, no-shows, top services." },
+  "reports:view": {
+    group: "Reports",
+    label: "See salon figures",
+    description: "Dashboard totals, and the appointment and client reports: every booking, no-shows, occupancy, new and top clients.",
+  },
+  "reports:sales": {
+    group: "Reports",
+    label: "See money reports",
+    description: "Sales, staff performance, stock, tax and day-end reports, and sales on the dashboard: every sale, payment and drawer.",
+  },
   "members:view": { group: "Team", label: "See the team", description: "Who has a login and with which role." },
   "members:invite": { group: "Team", label: "Invite people", description: "Send and revoke invites." },
   "members:update": { group: "Team", label: "Change people’s roles", description: "Give team members another role (never Owner)." },

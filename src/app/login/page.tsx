@@ -38,6 +38,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
       <Link href="/reset-password" className="mt-4 block text-sm text-muted-foreground underline">
         Forgot your password?
       </Link>
+      <Link href="/signup" className="mt-2 block text-sm text-muted-foreground underline">New salon? Start a free trial</Link>
     </AuthCard>
   );
 }

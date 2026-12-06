@@ -50,7 +50,7 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
       )}
       {sp.moved === "1" && <p role="status" className="rounded-lg bg-muted p-3">Your booking has a new time. We&apos;ve emailed you a new link.</p>}
 
-      <section className="grid gap-2 rounded-lg border bg-card p-4">
+      <section className="grid gap-2 rounded-xl bg-card p-4 shadow-panel">
         <div className="flex items-center gap-2">
           <h1 className="font-heading text-2xl font-medium">{b.service_name}</h1>
           <Badge variant={upcoming ? "default" : "secondary"}>{STATUS[b.status]}</Badge>
@@ -64,7 +64,7 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
       </section>
 
       {b.status === "booked" && +b.start_at > new Date().getTime() && (
-        <section className="grid gap-2 rounded-lg border border-primary/40 p-4">
+        <section className="grid gap-2 rounded-xl bg-primary/5 p-4 ring-1 ring-primary/15">
           <p className="text-sm">Please let {t.name} know you&apos;re coming.</p>
           <ActionForm action={confirmBooking.bind(null, slug, base, id, token)} submit="Confirm I'm coming"><></></ActionForm>
         </section>

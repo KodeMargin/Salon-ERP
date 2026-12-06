@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel } from "@/components/page-header";
+import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,7 +28,7 @@ export default async function StaffPage() {
   });
 
   return (
-    <Panel className="grid gap-6">
+    <Panel fill className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
       <PageHeader title="Staff" description="Who takes bookings, what they do and when they work." />
       {requests.length > 0 && (
@@ -39,12 +39,12 @@ export default async function StaffPage() {
           ))}
         </section>
       )}
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className={`grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
       {staff.length === 0 && <p className="text-muted-foreground">No staff yet. Add the first one.</p>}
 
       <ul className={staff.length ? "grid gap-2 xl:grid-cols-2" : "hidden"}>
         {staff.map((s, i) => (
-          <li key={s.id} className="flex items-center gap-2 rounded-lg border p-3">
+          <li key={s.id} className="flex items-center gap-2 rounded-xl bg-muted/50 p-3">
             <Link href={`/app/staff/${s.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 hover:underline">
               <span className="font-medium">{s.name}</span>
               <span className="text-sm text-muted-foreground">
@@ -63,14 +63,14 @@ export default async function StaffPage() {
       </ul>
 
       <div className="grid gap-6">
-      <section className="grid gap-4 rounded-lg border p-4">
+      <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
         <h2 className="font-heading text-xl">Add a staff member</h2>
         <ActionForm action={addStaff} submit="Add and set up">
           <Field label="Name" name="name" required maxLength={100} />
           <Field label="Email (optional, needed to invite them to log in)" name="email" type="email" />
         </ActionForm>
       </section>
-      <section className="grid gap-3 rounded-lg border p-4">
+      <section className="grid gap-3 rounded-xl bg-muted/50 p-4">
         <h2 className="font-heading text-xl">Levels</h2>
         <p className="text-sm text-muted-foreground">Junior, senior, director… Give each service a price per level on the Services page, and each staff member a level.</p>
         {levels.length > 0 && (

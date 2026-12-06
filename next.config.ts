@@ -9,6 +9,14 @@ const nextConfig: NextConfig = {
       { source: "/:slug/embed/:path*", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
     ];
   },
+  // Checkout, Sales and Cash drawer moved into the POS section; keep old links and bookmarks working.
+  async redirects() {
+    return [
+      { source: "/app/checkout", destination: "/app/pos", permanent: true },
+      { source: "/app/sales/:path*", destination: "/app/pos/sales/:path*", permanent: true },
+      { source: "/app/cash", destination: "/app/pos/cash", permanent: true },
+    ];
+  },
   experimental: {
     agentFeedback: true,
     authInterrupts: true, // forbidden() → src/app/app/forbidden.tsx

@@ -18,7 +18,7 @@ export async function saveCustomerNotes(id: string, _: FormState, form: FormData
   if (!z.uuid().safeParse(id).success) return unknown;
   const notes = optional(2000).safeParse(form.get("notes") ?? "");
   if (!notes.success) return { error: "Notes can be at most 2000 characters." };
-  await withUser(user.id, (c) => c.query("update customers set notes = $3 where tenant_id = $1 and id = $2", [tenant.id, id, notes.data]));
+  await withUser(user.id, (c) => c.query("update customers set notes = seal($3) where tenant_id = $1 and id = $2", [tenant.id, id, notes.data]));
   refresh();
   return { ok: "Notes saved." };
 }
@@ -98,7 +98,7 @@ export async function saveProfile(id: string, _: FormState, form: FormData): Pro
   const p = input.data;
   await withUser(user.id, (c) => c.query(
     `update customers set birthday = $3, gender = $4, source = $5, tags = $6, preferred_staff_id = $7, drink = $8,
-            sensitivities = $9, allergies = $10,
+            sensitivities = seal($9), allergies = seal($10),
             alerts = case when $10::text is null then array_remove(alerts, 'Allergy')
                           when 'Allergy' = any(alerts) or cardinality(alerts) >= 10 then alerts
                           else 'Allergy'::text || alerts end
@@ -151,7 +151,7 @@ export async function addFormula(customerId: string, fixed: { staffId?: string; 
   try {
     await withUser(user.id, (c) => c.query(
       `insert into client_formulas (tenant_id, customer_id, appointment_id, staff_id, product, ratio, developer, processing_min, notes)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8, seal($9))`,
       [tenant.id, customerId, f.appointmentId, staff, f.product, f.ratio, f.developer, f.processing, f.notes]));
   } catch (e) {
     if ((e as { code?: string }).code === "42501") return { error: "You can't record a formula for this customer." };

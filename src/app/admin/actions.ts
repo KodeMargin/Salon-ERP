@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { authAdmin, getPlatformSettings, logAdmin } from "@/lib/admin";
+import { authAdmin, insertTenant, logAdmin } from "@/lib/admin";
 import { requireAdmin, sha256 } from "@/lib/auth/server";
 import { addDaysIso, extendPaidUntil } from "@/lib/billing";
 import { pool, transaction, type Db } from "@/lib/db";
@@ -45,7 +45,6 @@ function sendOwnerInvite(tenantId: string, email: string, salon: string, token: 
 /** FR-03: create a salon (empty, the owner fills it in) and optionally invite its owner. */
 export async function createTenant(_: FormState, form: FormData): Promise<FormState> {
   const me = await requireAdmin();
-  const settings = await getPlatformSettings();
   const input = newTenant.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const t = input.data;
@@ -53,10 +52,7 @@ export async function createTenant(_: FormState, form: FormData): Promise<FormSt
   try {
     // Two statements: the insert trigger seeds the salon's roles, and a CTE wouldn't see them.
     created = await transaction(async (c) => {
-      const { rows: [{ id }] } = await c.query(
-        `insert into tenants (slug, name, timezone, currency, monthly_fee, setup_fee, trial_ends_on)
-         values ($1, $2, $3, $4, $5, $6, current_date + $7::int) returning id`,
-        [t.slug, t.name, t.timezone, t.currency, settings.default_monthly_fee, settings.default_setup_fee, settings.trial_days]);
+      const id = await insertTenant(c, t);
       return { id, token: t.ownerEmail ? await ownerInvite(c, id, t.ownerEmail) : null };
     });
   } catch (e) {
@@ -96,10 +92,15 @@ export async function setSubscription(tenantId: string, form: FormData) {
   refresh();
 }
 
-/** FR-05: log in as the salon's owner (Better Auth admin plugin); the /app banner has the way back. */
+/**
+ * FR-05, 1.07: log in as the salon's owner (Better Auth admin plugin); the /app banner has the way back. Only while the
+ * owner has let support in (Settings → Security), and each visit goes in both audit logs.
+ */
 export async function impersonate(tenantId: string): Promise<FormState> {
   const me = await requireAdmin();
   if (!z.uuid().safeParse(tenantId).success) return { error: "Unknown salon." };
+  const { rows: [consent] } = await pool.query("select 1 from tenants where id = $1 and support_access_until > now()", [tenantId]);
+  if (!consent) return { error: "The owner hasn't let support in. Ask them to allow it under Settings → Security." };
   const { rows } = await pool.query(
     `select m.user_id from tenant_members m join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
       where m.tenant_id = $1 and r.is_owner order by m.user_id limit 1`, [tenantId]);
@@ -107,6 +108,9 @@ export async function impersonate(tenantId: string): Promise<FormState> {
   const { error } = await authAdmin.impersonateUser({ userId: rows[0].user_id });
   if (error) return { error: error.message ?? "Couldn't log in as the owner." };
   await logAdmin(me, "salon.impersonated", { tenantId, targetUserId: rows[0].user_id });
+  await pool.query( // the salon's own log; the admin's email is the label, as support isn't a salon member
+    "insert into audit_log (tenant_id, actor, action, entity, entity_id, label) values ($1, null, 'support.accessed', 'tenant', $1, $2)",
+    [tenantId, `Support (${me.email})`]);
   redirect("/app");
 }
 

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Tag } from "@/components/page-header";
+import { FILL_TAB, FILL_TABS, PageHeader, Panel, SPLIT, Tag } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
@@ -19,7 +19,7 @@ import {
 import { TIME_OFF, TimeOffFields } from "../status";
 
 const check = "size-4 accent-primary";
-const timeInput = "h-8 rounded-lg border border-input px-2";
+const timeInput = "h-8 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2";
 type Range = { weekday: number; start: string; end: string };
 const TABS = ["profile", "services", "hours", "time-off", "attendance", "commission"];
 
@@ -84,9 +84,9 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
   const byDay = Map.groupBy(data.hours.length ? data.hours : data.businessHours, (r) => r.weekday);
 
   return (
-    <Panel className="grid gap-6">
+    <Panel fill className="grid gap-6">
       <PageHeader title={s.name} back={{ href: "/app/staff", label: "Staff" }} />
-      <Tabs defaultValue={TABS.includes(tab) && (tab !== "commission" || commission) ? tab : "profile"}>
+      <Tabs className={FILL_TABS} defaultValue={TABS.includes(tab) && (tab !== "commission" || commission) ? tab : "profile"}>
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="services">Services</TabsTrigger>
@@ -96,7 +96,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           {commission && <TabsTrigger value="commission">Commission</TabsTrigger>}
         </TabsList>
 
-        <TabsContent value="profile" className="grid items-start gap-8 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <TabsContent value="profile" className={`grid items-start gap-8 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
           <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveStaff.bind(null, s.id)} submit="Save profile">
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
@@ -152,7 +152,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           </div>
         </TabsContent>
 
-        <TabsContent value="services" className="pt-4">
+        <TabsContent value="services" className={`pt-4 ${FILL_TAB}`}>
           <fieldset disabled={readOnly} className="contents">
           {services.length ? (
             <ActionForm action={saveStaffServices.bind(null, s.id)} submit="Save services">
@@ -173,7 +173,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="hours" className="pt-4">
+        <TabsContent value="hours" className={`pt-4 ${FILL_TAB}`}>
           <fieldset disabled={readOnly} className="contents">
           {/* ponytail: two ranges per day covers split shifts; a third would be dropped on save. */}
           <ActionForm action={saveStaffHours.bind(null, s.id)} submit="Save hours">
@@ -202,7 +202,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="time-off" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+        <TabsContent value="time-off" className={`grid items-start gap-6 pt-4 lg:grid-cols-2 ${SPLIT}`}>
           <fieldset disabled={readOnly} className="contents">
           {timeOff.length ? (
             <ul className="grid gap-2">
@@ -236,7 +236,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
         </TabsContent>
 
         {/* 1.59: staff clock themselves in on "My time"; fixes here are logged in the audit log. */}
-        <TabsContent value="attendance" className="grid items-start gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <TabsContent value="attendance" className={`grid items-start gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
           <section className="grid gap-2">
             <p className="text-muted-foreground">Last 31 days: <span className="font-medium text-foreground">{formatHours(worked)}</span> worked.</p>
             {data.shifts.length === 0 && <p className="text-muted-foreground">No shifts yet.</p>}
@@ -247,7 +247,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
                   <span className="text-muted-foreground">{x.clock_out ? formatHours(x.minutes) : "clocked in"}</span>
                 </li>
               ) : (
-                <li key={x.id} className="grid gap-2 rounded-lg border p-3">
+                <li key={x.id} className="grid gap-2 rounded-xl bg-muted/50 p-3">
                   <ActionForm action={saveShift.bind(null, s.id, x.id)} submit="Save" variant="outline">
                     <div className="grid grid-cols-2 gap-2">
                       <Field label="Clock in" name="clockIn" type="datetime-local" defaultValue={x.in_local} required />
@@ -272,7 +272,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
         </TabsContent>
 
         {commission && (
-          <TabsContent value="commission" className="grid items-start gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <TabsContent value="commission" className={`grid items-start gap-6 pt-4 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
             <section className="grid gap-2">
               <p className="text-muted-foreground">
                 Worked out on each line when it&apos;s checked out, from the price after discounts and before tax, and kept on the sale.

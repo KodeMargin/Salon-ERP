@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, Tag, StickyHead } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -37,7 +37,8 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
   const link = (f: Filter) => `/admin/users?${new URLSearchParams({ ...(q && { q }), ...(f !== "all" && { filter: f }) })}`;
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Users" description="Everyone who can sign in: salon owners and staff, and platform admins." />
       <div className="flex flex-wrap items-center gap-3">
         <Segmented label="Filter" options={(Object.keys(FILTERS) as Filter[]).map((f) => ({ href: link(f), label: FILTERS[f], active: f === filter }))} />
@@ -47,6 +48,8 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
           <Button type="submit" variant="outline">Search</Button>
         </form>
       </div>
+      </StickyHead>
+      <Panel className="grid gap-4">
 
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">No users found.</p> : (
         <Table>
@@ -82,6 +85,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/admin/user
         </Table>
       )}
       {rows.length === 500 && <p className="text-sm text-muted-foreground">Showing the newest 500. Search to narrow it down.</p>}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

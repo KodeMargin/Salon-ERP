@@ -150,7 +150,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
         </div>
 
         {columns.length === 0 ? <p className="text-muted-foreground">No staff yet.</p> : (
-          <div className="overflow-auto rounded-2xl border xl:min-h-0 xl:flex-1">
+          <div className="overflow-auto rounded-2xl bg-card shadow-panel xl:min-h-0 xl:flex-1">
           <CalendarDnd top={top} ppm={PPM} snap={snap} canCreate={can("bookings:create")}>
             <div className="grid min-w-max" style={{ gridTemplateColumns: `5.5rem repeat(${columns.length}, minmax(8.5rem, 1fr))` }}>
               <div className="sticky top-0 left-0 z-30 grid content-center justify-items-center gap-0.5 border-b bg-card px-1 text-center text-xs text-muted-foreground" title={`Times in ${tenant.timezone.replaceAll("_", " ")}`}>

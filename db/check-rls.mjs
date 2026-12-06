@@ -11,7 +11,7 @@ const ok = (msg) => console.log(`✓ ${msg}`);
 
 // Same switch as withUser() in src/lib/db.ts; "reset role" goes back to the owner.
 const as = (userId) =>
-  c.query("select set_config('role', 'app_user', true), set_config('app.user_id', $1, true)", [userId]);
+  c.query("select set_config('role', 'app_user', true), set_config('app.user_id', $1, true), set_config('app.data_key', 'check-rls-key', true)", [userId]);
 const asOwner = () => c.query("reset role");
 
 async function fails(code, sql, params) {
@@ -158,12 +158,13 @@ try {
   await c.query("update services set price = 30 where id = $1", [svcA]);
   await c.query("update services set name = 'Cut & style' where id = $1", [svcA]); // not a price change: not logged
   await c.query("update bookings set status = 'cancelled' where id = (select id from bookings where staff_id = $1 limit 1)", [s2]);
-  await c.query("update customers set notes = 'Likes tea' where id = $1", [cust]);
+  await c.query("update customers set notes = seal('Likes tea') where id = $1", [cust]);
   const log = async () => (await c.query("select action, actor, before, after from audit_log where tenant_id = $1 order by id", [A])).rows;
   assert.deepEqual((await log()).map((r) => [r.action, r.actor]), [
     ["booking.deleted", null], // the no-show appointment deleted above, as the owner role (no login)
     ["service.price_changed", ownerA], ["booking.cancelled", ownerA], ["customer.updated", ownerA]]);
-  assert.deepEqual((await log())[3].after, { notes: "Likes tea" });
+  assert.deepEqual((await log())[3].after, { notes: "(encrypted)" }); // 1.81: never the text
+  assert.equal((await one("select unseal(notes) n from customers where id = $1", [cust])).n, "Likes tea");
   ok("deletes, price changes, cancellations and customer edits are logged with their actor");
   await fails("42501", "insert into audit_log (tenant_id, action, entity, entity_id) values ($1, 'x', 'x', $1)", [A]);
   await fails("42501", "select audit($1, 'x', 'x', $1, null, null, null)", [A]);
@@ -347,6 +348,23 @@ try {
   assert.equal((await c.query("select 1 from products")).rowCount, 0);
   ok("refunded and voided products go back into stock; a stylist sees no products");
 
+  // §11 reports (014): each report permission reads the whole tables it adds up, and nothing more.
+  await asOwner();
+  const viewer = (await one("insert into roles (tenant_id, name) values ($1, 'Reports') returning id", [A])).id;
+  const viewerUser = await user("reports-a");
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, viewerUser, viewer]);
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'reports:view')", [A, viewer]);
+  await as(viewerUser);
+  assert.ok((await c.query("select 1 from bookings")).rowCount > 0);
+  assert.equal((await c.query("select 1 from sales")).rowCount, 0);
+  await asOwner();
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'reports:sales')", [A, viewer]);
+  await as(viewerUser);
+  assert.ok((await c.query("select 1 from sales")).rowCount > 0);
+  assert.ok((await c.query("select 1 from stock_movements")).rowCount > 0);
+  await fails("42501", "insert into stock_movements (tenant_id, product_id, stock, kind, quantity) values ($1, $2, 'retail', 'in', 1)", [A, shampoo]);
+  ok("reports:view reads every booking but no sale; reports:sales reads sales and stock, and writes neither");
+
   // §10 clients: formulas (1.38), marketing consent (1.41), duplicate merge (1.40).
   await asOwner();
   const person = (name) => one("insert into customers (tenant_id, name, email) values ($1, $2, $3) returning id", [A, name, `${name}@rls.test`]).then((r) => r.id);
@@ -374,6 +392,45 @@ try {
   assert.equal((await one("select actor from audit_log where action = 'customer.merged' and entity_id = $1", [fan])).actor, ownerA);
   await fails("22023", "select merge_customers($1, $2, $3)", [A, fan, twin]);
   ok("merging moves visits and consent to the profile kept, erases the other, and is logged");
+
+  // §12–§13 (015): notifications (1.83), plan limits (1.06), encryption (1.81).
+  await asOwner();
+  await c.query("delete from notifications where tenant_id = any($1)", [[A, B]]);
+  const stock = (qty) => c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, 'retail', 'adjust', $3, 'check')", [A, shampoo, qty]);
+  await c.query("select set_config('app.user_id', '', true)"); // nobody logged in: whoever moves stock isn't told about it
+  await stock(20);
+  await c.query("update products set reorder_level = retail_stock + pro_stock - 5 where id = $1", [shampoo]);
+  await stock(-6); await stock(-1); // crosses the level: one alert; already low: none
+  const lowFor = async (u) => (await one("select count(*)::int n from notifications where user_id = $1 and kind = 'low_stock'", [u])).n;
+  assert.equal(await lowFor(ownerA), 1);
+  assert.equal(await lowFor(staffUser), 0); // a stylist doesn't manage stock
+  await as(staffUser);
+  assert.equal((await c.query("select 1 from notifications where user_id <> $1", [staffUser])).rowCount, 0);
+  await fails("42501", "insert into notifications (tenant_id, user_id, kind, title) values ($1, $2, 'low_stock', 'x')", [A, staffUser]);
+  await asOwner();
+  await as(ownerA);
+  assert.equal((await c.query("update notifications set read_at = now() where user_id = $1", [ownerA])).rowCount, 1);
+  ok("low stock notifies those who manage stock, once as it crosses the level; each sees and marks only their own");
+
+  await asOwner();
+  const { id: tiny } = await one("insert into plans (name, max_staff, max_bookings_month) values ('rls-tiny', 1, 1) returning id");
+  await c.query("update tenants set plan_id = $2 where id = $1", [B, tiny]);
+  await fails("PL001", "insert into staff (tenant_id, name) values ($1, 'one too many')", [B]);
+  await c.query(booking, [B, (await one("insert into customers (tenant_id, name) values ($1, 'p') returning id", [B])).id, sB, svcB, "2032-01-01T10:00Z", null]).catch(() => {});
+  const visits = (await one("select count(*)::int n from appointments where tenant_id = $1 and created_at >= date_trunc('month', now())", [B])).n;
+  if (visits >= 1) await fails("PL001", "insert into appointments (tenant_id, customer_id) select $1, id from customers where tenant_id = $1 limit 1", [B]);
+  ok("a plan's staff and monthly booking limits are enforced in the database (PL001)");
+
+  await as(ownerA);
+  await c.query("update customers set allergies = seal('PPD') where id = $1", [fan]);
+  assert.ok(Buffer.isBuffer((await one("select allergies from customers where id = $1", [fan])).allergies));
+  const before = (await one("select allergies from customers where id = $1", [fan])).allergies;
+  await c.query("update customers set allergies = seal('PPD') where id = $1", [fan]); // same text: same bytes, nothing to log
+  assert.deepEqual((await one("select allergies from customers where id = $1", [fan])).allergies, before);
+  await asOwner();
+  await c.query("select set_config('app.data_key', 'not-the-key', true)");
+  await fails("39000", "select unseal(allergies) from customers where id = $1", [fan]); // wrong key, no text
+  ok("allergies are stored encrypted, re-saving the same text keeps the bytes, and nothing reads them without the key");
 
   await asOwner();
   await as("00000000-0000-0000-0000-000000000000");

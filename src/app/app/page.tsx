@@ -6,9 +6,11 @@ import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDate, formatPrice, formatTime } from "@/lib/format";
 import { STATUS_CARD, StatusPill } from "./bookings/status";
+import { Checklist } from "./checklist";
 import { MiniCalendar, NewBookings } from "./rail";
+import { LINES, OCCUPANCY, VISITS } from "./reports/data";
 
-/** FR-50–52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view. */
+/** FR-50–52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view, sales reports:sales. */
 export default async function Dashboard() {
   const ctx = await getTenantContext();
   const { user, tenant, can } = ctx;
@@ -18,8 +20,12 @@ export default async function Dashboard() {
   const range = (from: string, to: string) => [tenant.id, from, to, tenant.timezone];
   const inRange = "b.tenant_id = $1 and b.start_at >= $2::timestamp at time zone $4 and b.start_at < $3::timestamp at time zone $4";
 
-  const { todays, week, top, low } = await withUser(user.id, async (c) => {
-    const [{ rows: todays }, { rows: [week] }, { rows: top }, { rows: [low] }] = await Promise.all([
+  // 1.70: the reports' own queries, for this week (reports/data.ts takes the last day included).
+  const thisWeek = [tenant.id, monday, addDays(monday, 6), tenant.timezone, null];
+  const figures = can("reports:view");
+
+  const { todays, week, top, low, occ, fresh, sold } = await withUser(user.id, async (c) => {
+    const [{ rows: todays }, { rows: [week] }, { rows: top }, { rows: [low] }, { rows: [occ] }, { rows: [fresh] }, { rows: [sold] }] = await Promise.all([
       c.query(
         `select b.id, b.start_at, b.end_at, b.status, b.price, v.price_from, c.name customer, v.name service, s.name staff
            from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
@@ -28,42 +34,49 @@ export default async function Dashboard() {
           where ${inRange} and b.status <> 'cancelled' order by b.start_at`,
         range(today, addDays(today, 1))),
       c.query(
-        `select count(*) filter (where status <> 'cancelled') bookings,
-                coalesce(sum(price) filter (where status = 'completed'), 0) revenue,
-                count(*) filter (where status = 'no_show') no_shows
+        `select count(*) filter (where status <> 'cancelled') bookings, count(*) filter (where status = 'no_show') no_shows
            from bookings b where ${inRange}`,
         range(monday, addDays(monday, 7))),
       c.query(
         `select v.name, count(*) n from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
           where ${inRange} and b.status not in ('cancelled', 'no_show') group by v.name order by n desc, v.name limit 5`,
         range(addDays(today, -30), addDays(today, 1))),
-      // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) will carry this too.
+      // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) also says when each one runs low.
       c.query("select count(*)::int n from products where tenant_id = $1 and is_active and retail_stock + pro_stock <= reorder_level", [tenant.id]),
+      ...(figures ? [
+        c.query(`select coalesce(sum(booked), 0)::float8 booked, coalesce(sum(available), 0)::float8 available from (${OCCUPANCY}) o`, thisWeek),
+        c.query(`with ${VISITS} select count(*) filter (where is_new)::int n from p`, thisWeek),
+      ] : [{ rows: [] }, { rows: [] }]),
+      can("reports:sales") ? c.query(`with l as (${LINES}) select coalesce(sum(total - tax), 0) net from l`, thisWeek) : { rows: [] },
     ]);
-    return { todays, week, top, low };
+    return { todays, week, top, low, occ, fresh, sold };
   });
 
   const calendarHref = (p: Record<string, string>) => `/app/calendar?${new URLSearchParams(p)}`;
   const tiles = [
+    ...(sold ? [{ label: "Sales this week, before tax", value: formatPrice(sold.net, tenant.currency), key: true }] : []),
     { label: "Bookings this week", value: week.bookings },
-    { label: "Revenue this week, completed", value: formatPrice(week.revenue, tenant.currency), key: true },
+    { label: "Occupancy this week", value: occ?.available ? `${Math.round((occ.booked / occ.available) * 100)}%` : "–" },
+    { label: "New clients this week", value: fresh?.n ?? 0 },
     { label: "No-shows this week", value: week.no_shows },
   ];
 
   return (
-    <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+    // xl: as on the calendar, each column scrolls on its own (p-2/-m-2: room for the panels' shadows inside the scroller).
+    <div className="grid items-start gap-4 xl:h-[calc(100dvh-6rem)] xl:grid-cols-[minmax(0,1fr)_340px] xl:grid-rows-[minmax(0,1fr)] xl:*:relative xl:*:-m-2 xl:*:max-h-[calc(100%+1rem)] xl:*:overflow-y-auto xl:*:p-2">
       <div className="grid min-w-0 gap-4">
+        {can("settings:update") && <Checklist ctx={ctx} />}
         {low.n > 0 && (
           <Link href="/app/inventory?show=low" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 hover:underline">
             {low.n === 1 ? "1 product is" : `${low.n} products are`} low on stock.
           </Link>
         )}
-        {can("reports:view") && (
-          <dl className="grid gap-4 sm:grid-cols-3">
+        {figures && (
+          <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-5">
             {tiles.map((t) => (
-              <div key={t.label} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]">
-                <dt className="text-sm text-muted-foreground">{t.label}</dt>
-                <dd className={`pt-2 text-3xl leading-none font-medium tabular-nums ${t.key ? "text-brand" : ""}`}>{t.value}</dd>
+              <div key={t.label} className={`rounded-2xl p-5 ${t.key ? "surface-brand" : "bg-card shadow-panel"}`}>
+                <dt className={`text-sm ${t.key ? "text-primary-foreground/75" : "text-muted-foreground"}`}>{t.label}</dt>
+                <dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{t.value}</dd>
               </div>
             ))}
           </dl>

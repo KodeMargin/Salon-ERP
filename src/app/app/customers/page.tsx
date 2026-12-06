@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { PageHeader, Panel, Tag } from "@/components/page-header";
+import { SelectField } from "@/components/action-form";
+import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -16,7 +17,7 @@ const SORTS: Record<string, { label: string; sql: string }> = {
   visits: { label: "Visits, most", sql: "visits desc, c.name" },
   new: { label: "Newest customers", sql: "c.created_at desc" },
 };
-const field = "h-9 rounded-lg border border-input bg-transparent px-2 text-sm";
+const field = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-2 text-sm";
 
 /** FR-45: list + search on name, email or phone. 1.39: filter by tag, last visit and spend; sort. */
 export default async function CustomersPage({ searchParams }: PageProps<"/app/customers">) {
@@ -58,27 +59,23 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
   });
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Customers">
         {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </PageHeader>
       <form className="grid gap-3">
         <div className="flex max-w-xl flex-wrap gap-2">
           <Input name="q" type="search" placeholder="Name, email or phone" defaultValue={q} aria-label="Search customers" className="min-w-48 flex-1" />
-          <select name="sort" defaultValue={sort} aria-label="Sort by" className={field}>
-            {Object.entries(SORTS).map(([k, s]) => <option key={k} value={k}>{s.label}</option>)}
-          </select>
+          <SelectField label="Sort by" hideLabel name="sort" defaultValue={sort} className="w-48"
+            options={Object.entries(SORTS).map(([k, s]) => ({ value: k, label: s.label }))} />
           <Button type="submit" variant="outline">Search</Button>
         </div>
         <details open={filtered} className="text-sm">
           <summary className="cursor-pointer text-muted-foreground">Filters{filtered && " (on)"}</summary>
           <div className="flex flex-wrap items-end gap-3 pt-2">
-            <label className="grid gap-1">Tag
-              <select name="tag" defaultValue={f.tag ?? ""} className={field}>
-                <option value="">Any</option>
-                {tags.map((t) => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </label>
+            <SelectField label="Tag" name="tag" defaultValue={f.tag ?? ""} className="w-44 gap-1"
+              options={[{ value: "", label: "Any" }, ...tags.map((t) => ({ value: t, label: t }))]} />
             <label className="grid gap-1">Last visit from<input type="date" name="from" defaultValue={f.from ?? ""} className={field} /></label>
             <label className="grid gap-1">to<input type="date" name="to" defaultValue={f.to ?? ""} className={field} /></label>
             <label className="grid gap-1">Spent at least<input type="number" name="min" min={0} step="0.01" defaultValue={f.min ?? ""} className={`${field} w-28`} /></label>
@@ -88,6 +85,8 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
           </div>
         </details>
       </form>
+      </StickyHead>
+      <Panel className="grid gap-4">
       {rows.length === 0 ? <p className="text-muted-foreground">{q || filtered ? "No customers match." : "No customers yet. They're added when someone books."}</p> : (
         <Table>
           <TableHeader>
@@ -115,6 +114,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
         </Table>
       )}
       {rows.length === 200 && <p className="text-sm text-muted-foreground">Showing the first 200. Search or filter to narrow it down.</p>}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

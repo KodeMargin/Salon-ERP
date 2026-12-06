@@ -155,7 +155,7 @@ async function main() {
         const slot = slots[Math.floor(Math.random() * slots.length)];
         const staffId = slot.staffIds[0];
         const end = new Date(+slot.start + svc.duration * 60_000);
-        const [c] = await q("insert into customers (tenant_id, name, notes) values ($1, $2, 'Demo customer') returning id", [id, DEMO_NAMES[seeded]]);
+        const [c] = await q("insert into customers (tenant_id, name) values ($1, $2) returning id", [id, DEMO_NAMES[seeded]]);
         await q(
           `with a as (insert into appointments (tenant_id, customer_id, reminded_hours, internal_note)
                       values ($1, $2, '{24}', 'Demo booking') returning id)

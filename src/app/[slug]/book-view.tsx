@@ -112,7 +112,7 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
           ))}
         </ul>
         {!visit.bundle && others.length > 0 && mains.length < 6 && (
-          <details className="rounded-lg border p-3 text-sm">
+          <details className="rounded-xl bg-muted/50 p-3 text-sm">
             <summary className="cursor-pointer font-medium">Add another service</summary>
             <ul className="grid gap-1 pt-2">
               {others.map((o) => (
@@ -137,7 +137,7 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
                 const on = m.addons.some((a) => a.id === o.id);
                 return (
                   <Link key={o.id} href={href({ addon: on ? state.addon.filter((a) => a !== o.id) : [...state.addon, o.id], slot: undefined })} scroll={false}
-                    aria-pressed={on} className={cn("flex items-center gap-2 rounded-lg border p-2", on ? "border-primary bg-primary/5" : "hover:border-primary")}>
+                    aria-pressed={on} className={cn("flex items-center gap-2 rounded-xl bg-card p-2 shadow-panel transition", on ? "bg-primary/5 ring-2 ring-primary/70" : "hover:shadow-raised")}>
                     <span aria-hidden className={cn("grid size-4 place-items-center rounded border text-[10px]", on && "border-primary bg-primary text-primary-foreground")}>{on && "✓"}</span>
                     <span className="font-medium">{o.name}</span>
                     <span className="ml-auto text-muted-foreground">+{formatDuration(o.duration_min)} · +{formatPrice(o.price, t.currency, o.price_from)}</span>
@@ -160,7 +160,7 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
           <div className="grid gap-2">
             {mains.length > 1 && <p className="text-sm font-medium">Who for {mains[picked].service.name}?</p>}
             {[{ id: "any", name: "Any available", bio: "First free stylist", photo_url: null }, ...staffFor(mains[picked].service.id)].map((s) => (
-              <Link key={s.id} href={href({ staff: [...staff, s.id], slot: undefined })} scroll={false} className="flex items-center gap-3 rounded-lg border bg-card p-3 hover:border-primary">
+              <Link key={s.id} href={href({ staff: [...staff, s.id], slot: undefined })} scroll={false} className="flex items-center gap-3 rounded-xl bg-card p-3 shadow-panel transition hover:-translate-y-px hover:shadow-raised">
                 {/* eslint-disable-next-line @next/next/no-img-element -- any https host */}
                 {s.photo_url ? <img src={s.photo_url} alt="" width={40} height={40} className="size-10 rounded-full object-cover" />
                   : <span className="grid size-10 place-items-center rounded-full bg-muted font-medium">{s.name[0]}</span>}
@@ -215,8 +215,16 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
             <div aria-hidden className="absolute -left-[9999px]">
               <label>Website <input name="website" tabIndex={-1} autoComplete="off" defaultValue="" /></label>
             </div>
+            {/* 1.84: the salon's own terms, agreed to by booking */}
+            {t.booking_terms && (
+              <details className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">
+                <summary className="cursor-pointer font-medium text-foreground">Booking terms</summary>
+                <p className="pt-2 whitespace-pre-line">{t.booking_terms}</p>
+              </details>
+            )}
             <p className="text-xs text-muted-foreground">
               Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policy && <>{policy} </>}
+              {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
               See our <Link href="/privacy" target="_blank" className="underline">privacy policy</Link>.
             </p>
           </ActionForm>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { brandStyle, getPublicTenant } from "../data";
 
 export async function generateMetadata({ params }: LayoutProps<"/[slug]">): Promise<Metadata> {
@@ -22,10 +23,12 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["p
         </Link>
       </header>
       <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
-      <footer className="flex justify-center gap-4 p-4 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 p-4 text-xs text-muted-foreground">
         <Link href="/privacy" className="hover:underline">Privacy</Link>
         <Link href="/terms" className="hover:underline">Terms</Link>
         <span>Booking by Aura</span>
+        {/* 1.84 cookie notice: true while public pages set no cookies (the auth proxy only runs on /app and /admin) */}
+        <span>No cookies or tracking on this page</span>
       </footer>
     </div>
   );
@@ -33,7 +36,7 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]">["p
 
 export default function PublicLayout({ params, children }: LayoutProps<"/[slug]">) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+    <Suspense fallback={<div className="mx-auto w-full max-w-xl p-4"><PageSkeleton /></div>}>
       <Branded params={params}>{children}</Branded>
     </Suspense>
   );

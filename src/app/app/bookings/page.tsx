@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, StickyHead } from "@/components/page-header";
 import { z } from "zod";
 import { SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { formatDateTime, formatPrice } from "@/lib/format";
 import { BookingPanel, STATUS_LABEL } from "./panel";
 import { STATUSES, StatusPill } from "./status";
 
-const dateInput = "h-9 rounded-lg border border-input bg-card px-3";
+const dateInput = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3";
 
 /** FR-38: list with date range, staff and status filters, all in the URL. */
 export default async function BookingsPage({ searchParams }: PageProps<"/app/bookings">) {
@@ -46,7 +46,8 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
   const href = (p: Record<string, string>) => `/app/bookings?${new URLSearchParams({ ...query, ...p })}`;
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Bookings">
         <Segmented label="Mode" options={[
           { href: "/app/bookings", label: "List mode", active: true },
@@ -62,6 +63,8 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
         <div className="w-36"><SelectField label="Status" name="status" defaultValue={status ?? ""} options={[{ value: "", label: "Any status" }, ...Object.entries(STATUS_LABEL).map(([value, label]) => ({ value, label }))]} /></div>
         <Button type="submit" variant="outline">Filter</Button>
       </form>
+      </StickyHead>
+      <Panel className="grid gap-4">
 
       {rows.length === 0 ? <p className="text-muted-foreground">No bookings match.</p> : (
         <Table>
@@ -85,6 +88,7 @@ export default async function BookingsPage({ searchParams }: PageProps<"/app/boo
       {rows.length === 500 && <p className="text-sm text-muted-foreground">Showing the first 500. Narrow the dates to see the rest.</p>}
 
       {bookingId && <BookingPanel id={bookingId} ctx={ctx} closeHref={`/app/bookings?${new URLSearchParams(query)}`} />}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

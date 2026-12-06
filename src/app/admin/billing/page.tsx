@@ -51,9 +51,9 @@ export default async function BillingPage() {
     <div className="grid gap-4">
       <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {tiles.map((t) => (
-          <div key={t.label} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]">
+          <div key={t.label} className="rounded-2xl bg-card p-5 shadow-panel">
             <dt className="text-sm text-muted-foreground">{t.label}</dt>
-            <dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{t.value}</dd>
+            <dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{t.value}</dd>
           </div>
         ))}
       </dl>

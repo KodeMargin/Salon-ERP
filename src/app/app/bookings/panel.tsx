@@ -24,7 +24,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
                 extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
                 v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
-                c.allergies, c.drink, c.sensitivities, ps.name preferred_staff,
+                unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
                 (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
                    select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
                     where f.tenant_id = b.tenant_id and f.customer_id = b.customer_id order by f.created_at desc limit 3) f) formulas,
@@ -52,7 +52,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
   return (
     <aside className="fixed inset-y-2 right-2 z-40 grid w-[calc(100%-1rem)] max-w-md content-start gap-4 overflow-y-auto rounded-2xl bg-card p-5 shadow-[0_8px_24px_rgba(28,25,23,0.10)] ring-1 ring-foreground/[0.07]">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-medium">Booking details</h2>
+        <h2 className="font-heading text-2xl font-medium tracking-tight">Booking details</h2>
         <Link href={closeHref} scroll={false} className={buttonVariants({ variant: "ghost", size: "sm" })} aria-label="Close"><X strokeWidth={1.5} /></Link>
       </div>
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
@@ -86,7 +86,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
             <h3 className="text-sm font-medium">Formulas</h3>
             <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
             {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
-              <details className="rounded-lg border p-3">
+              <details className="rounded-xl bg-muted/50 p-3">
                 <summary className="cursor-pointer text-sm font-medium">Add a formula for this visit</summary>
                 <div className="pt-3"><FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} /></div>
               </details>
@@ -105,9 +105,9 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
 
           {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
           {b.sale_id && can("sales:view") ? (
-            <Link href={`/app/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
+            <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline" })}>View sale</Link>
           ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
-            <Link href={`/app/checkout?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
+            <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants()}>Check out</Link>
           )}
 
           <section className="flex flex-wrap gap-2">
@@ -135,7 +135,7 @@ export async function BookingPanel({ id, ctx, closeHref }: { id: string; ctx: Te
                 </label>
               </ActionForm>
               {UPCOMING.includes(b.status) && (
-                <details className="rounded-lg border p-3">
+                <details className="rounded-xl bg-muted/50 p-3">
                   <summary className="cursor-pointer font-medium">Reschedule</summary>
                   <div className="pt-3">
                     <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">

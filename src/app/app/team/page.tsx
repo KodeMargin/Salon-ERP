@@ -77,7 +77,7 @@ export default async function TeamPage() {
             {members.map((m) => {
               const editable = me.isOwner || (!m.is_owner && m.user_id !== user.id);
               return (
-                <li key={m.user_id} className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[1fr_14rem] sm:items-start">
+                <li key={m.user_id} className="grid gap-3 rounded-xl bg-muted/50 p-3 sm:grid-cols-[1fr_14rem] sm:items-start">
                   <div className="grid gap-0.5">
                     <span className="font-medium">{m.name}{m.user_id === user.id && " (you)"}</span>
                     <span className="text-sm text-muted-foreground">{m.email}{m.staff_name && ` · staff profile: ${m.staff_name}`}</span>
@@ -131,7 +131,7 @@ export default async function TeamPage() {
         <section className="grid gap-3">
           <h2 className="font-heading text-xl">Roles</h2>
           {roles.map((r) => (
-            <details key={r.id} className="rounded-lg border p-3">
+            <details key={r.id} className="rounded-xl bg-muted/50 p-3">
               <summary className="cursor-pointer">
                 <span className="font-medium">{r.name}</span>{" "}
                 <span className="text-sm text-muted-foreground">
@@ -169,7 +169,7 @@ export default async function TeamPage() {
             </details>
           ))}
           {can("roles:manage") && (
-            <details className="rounded-lg border p-3">
+            <details className="rounded-xl bg-muted/50 p-3">
               <summary className="cursor-pointer font-medium">Add a role</summary>
               <div className="pt-3">
                 <ActionForm key={roles.length} action={saveRole.bind(null, null)} submit="Add role">

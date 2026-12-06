@@ -11,6 +11,8 @@ import { BILLING_LABEL, BILLING_TONE, billingState } from "@/lib/billing";
 import { pool } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { impersonate, inviteOwner, setSubscription, updateBilling } from "../../actions";
+import { setFlags, setPlan } from "../../plans/actions";
+import { FLAGS } from "@/lib/plans";
 import { PaymentForm } from "../../billing/payment-form";
 import { STATUSES, StatusBadge } from "../../status";
 
@@ -21,9 +23,10 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
   await requireAdmin();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   if (!z.uuid().safeParse(id).success) notFound();
-  const [{ rows: [t] }, { rows: members }, { rows: invites }, { rows: payments }, settings] = await Promise.all([
+  const [{ rows: [t] }, { rows: members }, { rows: invites }, { rows: payments }, settings, { rows: plans }] = await Promise.all([
     pool.query(
       `select t.*, t.created_at::date::text created, t.paid_until::text paid_to, t.trial_ends_on::text trial_to,
+              coalesce(t.support_access_until > now(), false) support_open,
               (select count(*)::int from services where tenant_id = t.id) services,
               (select count(*)::int from staff where tenant_id = t.id) staff,
               (select count(*)::int from customers where tenant_id = t.id and anonymised_at is null) customers,
@@ -42,6 +45,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
       `select id, paid_on::text paid_on, kind, amount, months, method, reference
          from platform_payments where tenant_id = $1 order by paid_on desc, created_at desc limit 12`, [id]),
     getPlatformSettings(),
+    pool.query("select id, name, is_active from plans order by monthly_fee, name"),
   ]);
   if (!t) notFound();
   const hasOwner = members.some((m) => m.is_owner);
@@ -57,7 +61,9 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
         description={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={t.subscription_status} /> /{t.slug} · created {formatDate(t.created)}</span>}
       >
         <a href={`/${t.slug}`} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>Booking page ↗</a>
-        {hasOwner && <ActionForm action={impersonate.bind(null, t.id)} submit="Open as owner"><></></ActionForm>}
+        {hasOwner && (t.support_open
+          ? <ActionForm action={impersonate.bind(null, t.id)} submit="Open as owner"><></></ActionForm>
+          : <span className="text-sm text-muted-foreground">Support access: not allowed by the owner</span>)}
       </PageHeader>
       </Panel>
 
@@ -69,7 +75,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[["Services", t.services], ["Staff", t.staff], ["Customers", t.customers], ["Bookings", t.bookings]].map(([k, v]) => (
-          <div key={k} className="rounded-2xl bg-card p-5 ring-1 ring-foreground/[0.05]"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-2 text-3xl leading-none font-medium tabular-nums">{v}</dd></div>
+          <div key={k} className="rounded-2xl bg-card p-5 shadow-panel"><dt className="text-sm text-muted-foreground">{k}</dt><dd className="pt-3 font-heading text-[2rem] leading-none font-medium tracking-tight tabular-nums">{v}</dd></div>
         ))}
       </dl>
 
@@ -91,6 +97,28 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
             <SelectField label="Subscription status" hideLabel name="status" defaultValue={t.subscription_status} className="w-44"
               options={STATUSES.map((s) => ({ value: s, label: s[0].toUpperCase() + s.slice(1) }))} />
             <Button type="submit" variant="outline">Save</Button>
+          </form>
+        </Panel>
+
+        <Panel className={card}>
+          <h2 className="text-lg font-medium">Plan</h2>
+          <p className="text-sm text-muted-foreground">Limits staff and bookings a month; the salon&apos;s monthly fee becomes the plan&apos;s.</p>
+          <form action={setPlan.bind(null, t.id)} className="flex items-center gap-2">
+            <SelectField label="Plan" hideLabel name="planId" defaultValue={t.plan_id ?? ""} className="w-44"
+              options={[{ value: "", label: "No plan" }, ...plans.filter((p) => p.is_active || p.id === t.plan_id).map((p) => ({ value: p.id, label: p.name }))]} />
+            <Button type="submit" variant="outline">Save</Button>
+          </form>
+        </Panel>
+
+        <Panel className={card}>
+          <h2 className="text-lg font-medium">Features</h2>
+          <form action={setFlags.bind(null, t.id)} className="grid gap-2">
+            {Object.entries(FLAGS).map(([k, label]) => (
+              <label key={k} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="flag" value={k} defaultChecked={t.flags.includes(k)} className="size-4 accent-primary" /> {label}
+              </label>
+            ))}
+            <Button type="submit" variant="outline" className="w-fit">Save</Button>
           </form>
         </Panel>
 
@@ -164,7 +192,8 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
       </div>
 
       <p className="text-sm text-muted-foreground">
-        Salon data (bookings, services, staff) is managed inside the salon. Use “Open as owner” to work there; a banner shows you are in support mode.
+        Salon data (bookings, services, staff) is managed inside the salon. Once the owner lets support in (their Settings → Security),
+        “Open as owner” works there until the time they chose; a banner shows you are in support mode, and each visit is in their audit log.
       </p>
     </div>
   );

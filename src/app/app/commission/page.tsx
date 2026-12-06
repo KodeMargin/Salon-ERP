@@ -8,7 +8,7 @@ import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { commissionReport, reportFilter } from "./data";
 
-const input = "h-9 rounded-lg border border-input bg-card px-3 text-sm";
+const input = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3 text-sm";
 const sum = (rows: Record<string, string>[], k: string) => rows.reduce((a, r) => a + Number(r[k]), 0);
 
 /** 1.58: commission and tips per staff member for any period, with a CSV export. */
@@ -83,7 +83,7 @@ export default async function CommissionPage({ searchParams }: PageProps<"/app/c
                 {lines.map((l, i) => (
                   <TableRow key={i}>
                     <TableCell className="text-muted-foreground">{formatDateTime(l.created_at, tenant.timezone)}</TableCell>
-                    <TableCell><Link href={`/app/sales/${l.sale_id}`} className="hover:underline">{l.number}</Link></TableCell>
+                    <TableCell><Link href={`/app/pos/sales/${l.sale_id}`} className="hover:underline">{l.number}</Link></TableCell>
                     <TableCell>{l.name}{l.quantity > 1 && ` × ${l.quantity}`}</TableCell>
                     <TableCell className="text-right tabular-nums">{money(l.net)}</TableCell>
                     <TableCell className="text-right tabular-nums">{l.commission === null ? "–" : money(l.commission)}</TableCell>

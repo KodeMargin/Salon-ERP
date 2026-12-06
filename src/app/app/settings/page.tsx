@@ -1,18 +1,20 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { PageHeader, Panel, Tag } from "@/components/page-header";
+import Link from "next/link";
+import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { HoursForm } from "./hours-form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
 import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { appUrl, cancelled, confirmation, reminder, rescheduled, TEMPLATES, type BookingDetails, type Template, type TemplateEvent } from "@/lib/email";
-import { formatDate, tzOptions, WEEK } from "@/lib/format";
+import { formatDate, formatDateTime, tzOptions } from "@/lib/format";
 import {
-  addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, resetTemplate, saveDiscountLimit, saveHours, saveLogo, saveProfile, saveReceipt,
-  saveReminders, saveRules, saveTaxMode, saveTemplate,
+  addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, resetTemplate, saveDiscountLimit, saveLogo, saveProfile, saveReceipt,
+  saveReminders, saveRules, saveSecurity, saveTaxMode, saveTemplate, setSupportAccess,
 } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
@@ -20,10 +22,10 @@ const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: 
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
-  const { user, tenant, can } = await requirePermission("settings:view");
+  const { user, tenant, can, role } = await requirePermission("settings:view");
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
-  const { t, hours, closures, rates, templates } = await withUser(user.id, async (c) => {
-    const [t, hours, closures, rates, templates] = await Promise.all([
+  const { t, hours, closures, rates, templates, plan } = await withUser(user.id, async (c) => {
+    const [t, hours, closures, rates, templates, plan] = await Promise.all([
       c.query("select * from tenants where id = $1", [tenant.id]),
       c.query(
         `select weekday, to_char(open_time, 'HH24:MI') open, to_char(close_time, 'HH24:MI') close
@@ -34,14 +36,20 @@ export default async function SettingsPage() {
       c.query("select id, date::text date, reason from closures where tenant_id = $1 order by date", [tenant.id]),
       c.query("select id, name, rate::float8 rate from tax_rates where tenant_id = $1 order by name", [tenant.id]),
       c.query("select event, subject, body from message_templates where tenant_id = $1 and channel = 'email'", [tenant.id]),
+      // 1.06: the plan's limits beside what the salon uses now
+      c.query(
+        `select p.name, p.max_staff, p.max_bookings_month, p.sms_credits,
+                (select count(*)::int from staff where tenant_id = $1 and is_active) staff,
+                (select count(*)::int from appointments where tenant_id = $1 and created_at >= date_trunc('month', now())) bookings
+           from tenants t left join plans p on p.id = t.plan_id where t.id = $1`, [tenant.id]),
     ]);
-    return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows, templates: templates.rows };
+    return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows, templates: templates.rows, plan: plan.rows[0] };
   });
 
   return (
-    <Panel className="grid gap-6">
-      <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
-      <Tabs defaultValue="profile">
+    <Tabs defaultValue="profile" className="gap-3">
+        <StickyHead>
+        <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
         <TabsList>
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="hours">Hours</TabsTrigger>
@@ -51,11 +59,15 @@ export default async function SettingsPage() {
           <TabsTrigger value="emails">Emails</TabsTrigger>
           <TabsTrigger value="texts">Text messages</TabsTrigger>
           <TabsTrigger value="online">Online booking</TabsTrigger>
+          <TabsTrigger value="security">Security</TabsTrigger>
+          <TabsTrigger value="plan">Plan &amp; data</TabsTrigger>
         </TabsList>
+        </StickyHead>
+        <Panel>
 
-        <TabsContent value="profile" className="grid gap-6 pt-4">
+        <TabsContent value="profile" className="grid gap-6">
           <fieldset disabled={readOnly} className="contents">
-          <section aria-labelledby="logo-heading" className="flex flex-wrap items-start gap-4 rounded-xl border p-4">
+          <section aria-labelledby="logo-heading" className="flex flex-wrap items-start gap-4 rounded-xl bg-muted/50 p-4">
             {t.logo_url ? (
               // eslint-disable-next-line @next/next/no-img-element -- an upload served by /api/logo, or an older https link
               <img src={t.logo_url} alt="Current logo" width={64} height={64} className="size-16 rounded-lg object-cover ring-1 ring-foreground/[0.07]" />
@@ -69,7 +81,7 @@ export default async function SettingsPage() {
               <div className="grid max-w-sm gap-2 pt-2">
                 <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
                   <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required aria-label="Logo image"
-                    className="text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-background file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
+                    className="text-sm text-muted-foreground file:mr-3 file:h-8 file:cursor-pointer file:rounded-lg file:border file:border-border file:bg-card file:shadow-[0_1px_2px_rgb(60_20_30/0.05)] file:px-3 file:text-sm file:font-medium file:text-foreground hover:file:bg-muted" />
                 </ActionForm>
                 {t.logo_url && <ActionForm action={removeLogo} submit="Remove logo" variant="outline"><></></ActionForm>}
               </div>
@@ -99,28 +111,13 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="hours" className="pt-4">
+        <TabsContent value="hours">
           <fieldset disabled={readOnly} className="contents">
-          <ActionForm action={saveHours} submit="Save hours">
-            <p className="text-muted-foreground">Times are in {t.timezone.replaceAll("_", " ")}. Untick a day to close it.</p>
-            {WEEK.map(([d, name]) => {
-              const h = hours.find((r) => r.weekday === d);
-              return (
-                <fieldset key={d} className="grid grid-cols-[7rem_1fr_1fr] items-center gap-2 sm:grid-cols-[8rem_9rem_9rem]">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" name={`open_${d}`} defaultChecked={!!h} className="size-4 accent-primary" />
-                    {name}
-                  </label>
-                  <input type="time" name={`from_${d}`} aria-label={`${name} opens`} defaultValue={h?.open ?? "09:00"} className="h-8 rounded-lg border border-input px-2" />
-                  <input type="time" name={`to_${d}`} aria-label={`${name} closes`} defaultValue={h?.close ?? "18:00"} className="h-8 rounded-lg border border-input px-2" />
-                </fieldset>
-              );
-            })}
-          </ActionForm>
+          <HoursForm hours={hours} timezone={t.timezone} />
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="rules" className="pt-4">
+        <TabsContent value="rules">
           <fieldset disabled={readOnly} className="contents">
           <ActionForm action={saveRules} submit="Save booking rules">
             <SelectField label="Slot interval" name="slotInterval" options={SLOT_INTERVALS} defaultValue={String(t.slot_interval_min)} />
@@ -135,11 +132,17 @@ export default async function SettingsPage() {
             <p className="text-xs text-muted-foreground">
               Customers see the policy when they book and on their booking link. Fees are shown as policy; charge them at the desk until checkout records balances.
             </p>
+            <div className="grid gap-2">
+              <Label htmlFor="bookingTerms">Booking terms (optional)</Label>
+              <Textarea id="bookingTerms" name="bookingTerms" rows={5} maxLength={3000} defaultValue={t.booking_terms ?? ""}
+                placeholder="e.g. Please arrive 10 minutes early. Patch tests are needed 48 hours before colour services." />
+              <p className="text-xs text-muted-foreground">Shown with the policy on the booking form; booking means agreeing to them.</p>
+            </div>
           </ActionForm>
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="closures" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+        <TabsContent value="closures" className="grid items-start gap-6 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
           {closures.length ? (
             <ul className="grid gap-2">
@@ -164,7 +167,7 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="tax" className="grid items-start gap-8 pt-4 lg:grid-cols-2">
+        <TabsContent value="tax" className="grid items-start gap-8 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
           <div className="grid gap-8">
           <ActionForm action={saveTaxMode} submit="Save tax setting">
@@ -227,25 +230,76 @@ export default async function SettingsPage() {
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="emails" className="grid gap-8 pt-4">
+        <TabsContent value="emails" className="grid gap-8">
           <fieldset disabled={readOnly} className="contents">
             <Emails t={t} own={templates} />
           </fieldset>
         </TabsContent>
 
-        <TabsContent value="texts" className="grid gap-4 pt-4">
+        <TabsContent value="texts" className="grid gap-4">
           <TextMessages t={t} />
         </TabsContent>
 
-        <TabsContent value="online" className="grid items-start gap-6 pt-4 lg:grid-cols-2">
+        <TabsContent value="online" className="grid items-start gap-6 lg:grid-cols-2">
           <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} />
         </TabsContent>
-      </Tabs>
-    </Panel>
+
+        <TabsContent value="security" className="grid items-start gap-8 lg:grid-cols-2">
+          <fieldset disabled={readOnly} className="contents">
+            <ActionForm action={saveSecurity} submit="Save security settings">
+              <Field label="Sign out after no activity for (minutes, blank = never)" name="idleLogout" type="number" min={5} max={720}
+                defaultValue={t.idle_logout_min ?? ""} />
+              {t.flags.includes("pin_switching") ? <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" name="pinSwitching" defaultChecked={t.pin_switching} className="mt-0.5 size-4 accent-primary" />
+                <span>Shared front-desk device: people switch who&apos;s working with a PIN (Switch user in the account menu). Each person sets their PIN under Account and security.</span>
+              </label> : <input type="hidden" name="pinSwitching" value={t.pin_switching ? "on" : ""} />}
+            </ActionForm>
+          </fieldset>
+          <section className="grid gap-3">
+            <h2 className="font-medium">Support access</h2>
+            <p className="text-sm text-muted-foreground">
+              {t.support_access_until && new Date(t.support_access_until) > new Date()
+                ? `Platform support can open your salon until ${formatDateTime(new Date(t.support_access_until), t.timezone)}. Each visit is in your audit log.`
+                : "Platform support can't open your salon. Let them in for a few days when you ask for help; each visit is in your audit log."}
+            </p>
+            {role.isOwner ? (
+              <ActionForm action={setSupportAccess} submit="Save">
+                <SelectField label="Let support in" name="days" defaultValue="0" options={[
+                  { value: "0", label: "Not now (ends any access)" }, { value: "1", label: "For 1 day" },
+                  { value: "3", label: "For 3 days" }, { value: "7", label: "For 7 days" }, { value: "14", label: "For 14 days" },
+                ]} />
+              </ActionForm>
+            ) : <p className="text-xs text-muted-foreground">Only the owner can change this.</p>}
+          </section>
+        </TabsContent>
+
+        <TabsContent value="plan" className="grid items-start gap-8 lg:grid-cols-2">
+          <section className="grid gap-3">
+            <h2 className="font-medium">Your plan{plan.name ? `: ${plan.name}` : ""}</h2>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+              <dt className="text-muted-foreground">Active staff</dt><dd>{plan.staff}{plan.max_staff ? ` of ${plan.max_staff}` : ""}</dd>
+              <dt className="text-muted-foreground">Bookings this month</dt><dd>{plan.bookings}{plan.max_bookings_month ? ` of ${plan.max_bookings_month}` : ""}</dd>
+              {plan.name && <><dt className="text-muted-foreground">SMS credits a month</dt><dd>{plan.sms_credits}</dd></>}
+            </dl>
+            <p className="text-xs text-muted-foreground">To change plan, contact support.</p>
+          </section>
+          <section className="grid gap-3">
+            <h2 className="font-medium">Your data</h2>
+            {t.flags.includes("data_import") && (can("customers:update") && can("bookings:create") || can("services:manage") || can("inventory:manage")) ? (
+              <p className="text-sm"><Link href="/app/settings/import" className="underline">Import clients, services or products</Link> from a CSV file (from Excel or another system).</p>
+            ) : null}
+            {role.isOwner ? <>
+              <p className="text-sm text-muted-foreground">Download everything your salon has: one CSV file per table, in a zip. The download is in your audit log.</p>
+              <Link href="/app/settings/export" prefetch={false} className={buttonVariants({ variant: "outline", className: "w-fit" })}>Download all data</Link>
+            </> : <p className="text-xs text-muted-foreground">Only the owner can download all data.</p>}
+          </section>
+        </TabsContent>
+        </Panel>
+    </Tabs>
   );
 }
 
-const snippet = "h-auto w-full rounded-lg border border-input bg-muted p-2 font-mono text-xs";
+const snippet = "h-auto w-full rounded-lg bg-muted p-2 font-mono text-xs";
 
 /** 1.34: the booking link, the embed for the salon's own website, and where to paste the link on social profiles. */
 function OnlineBooking({ url, name }: { url: string; name: string }) {
@@ -321,7 +375,7 @@ function Emails({ t, own }: {
             <figure className="grid gap-1">
               <figcaption className="text-sm text-muted-foreground">Preview · <span className="text-foreground">{mail.subject}</span></figcaption>
               {/* sandbox="": no scripts, links or forms; everything in it is already escaped (email.ts) */}
-              <iframe title={`Preview: ${d.label}`} srcDoc={mail.html} sandbox="" className="h-96 w-full rounded-lg border bg-white" />
+              <iframe title={`Preview: ${d.label}`} srcDoc={mail.html} sandbox="" className="h-96 w-full rounded-xl bg-white shadow-panel" />
             </figure>
           </section>
         );

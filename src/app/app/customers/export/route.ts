@@ -7,7 +7,7 @@ export async function GET() {
   const { user, tenant } = await requirePermission("customers:export");
   // ponytail: built in memory; stream with a cursor if a salon ever has 100k+ customers.
   const rows = await withUser(user.id, async (c) => (await c.query(
-    `select c.name, c.email, c.phone, c.birthday::text birthday, c.gender, c.source, array_to_string(c.tags, ', ') tags, c.notes, c.created_at,
+    `select c.name, c.email, c.phone, c.birthday::text birthday, c.gender, c.source, array_to_string(c.tags, ', ') tags, unseal(c.notes) notes, c.created_at,
             (select string_agg(channel, ', ' order by channel) from customer_consents x where x.customer_id = c.id) marketing_consent,
             count(*) filter (where b.status = 'completed') visits,
             coalesce(sum(b.price) filter (where b.status = 'completed'), 0) total_spent,

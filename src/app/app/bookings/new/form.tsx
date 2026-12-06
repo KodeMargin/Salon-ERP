@@ -31,7 +31,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       c.query("select id, name, price from bundles where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
       c.query("select phone from tenants where id = $1", [tenant.id]),
-      c.query("select id, name, email, phone, alerts, allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
+      c.query("select id, name, email, phone, alerts, unseal(allergies) allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
     ]);
     return { services, bundles, staff, customer, country: t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : "" };
   });
@@ -89,7 +89,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       {/* The schema expects every contact field; with a known customer they're blank and unused. */}
       {customer && ["name", "email", "phone", "phoneCountry"].map((n) => <input key={n} type="hidden" name={n} value="" />)}
       <Field label="Note (optional)" name="note" maxLength={500} />
-      <details className="rounded-lg border p-3">
+      <details className="rounded-xl bg-muted/50 p-3">
         <summary className="cursor-pointer text-sm font-medium">Repeat</summary>
         <div className="grid gap-2 pt-3">
           <SelectField label="Repeats" name="repeatWeeks" options={REPEAT} />

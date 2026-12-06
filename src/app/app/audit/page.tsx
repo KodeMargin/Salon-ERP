@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHeader, Panel, Segmented } from "@/components/page-header";
+import { PageHeader, Panel, Segmented, StickyHead } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requirePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
@@ -10,8 +10,12 @@ const ACTION: Record<string, string> = {
   "booking.deleted": "Deleted booking", "customer.updated": "Edited customer", "customer.erased": "Erased customer",
   "sale.voided": "Voided sale", "sale.refunded": "Refunded sale", "sale.discount_approved": "Approved a large discount",
   "attendance.added": "Added a shift", "attendance.changed": "Changed a shift", "attendance.deleted": "Deleted a shift",
+  "data.exported": "Downloaded all data", "data.imported": "Imported", "support.access_granted": "Let support in",
+  "support.access_revoked": "Ended support access", "support.accessed": "Support opened the salon",
 };
-const ENTITIES = { "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales", attendance: "Attendance" } as const;
+const ENTITIES = {
+  "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales", attendance: "Attendance", tenant: "Data and support",
+} as const;
 
 type Row = {
   action: string; entity: string; entity_id: string; label: string | null; occurred_at: Date;
@@ -36,6 +40,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
   const money = (v: unknown) => (v == null ? "–" : formatPrice(String(v), tenant.currency));
   const detail = (r: Row) => {
     const b = r.before ?? {}, a = r.after ?? {};
+    if (r.entity === "tenant") return "";
     if (r.entity === "service") return `${formatPrice(String(b.price), tenant.currency, !!b.price_from)} → ${formatPrice(String(a.price), tenant.currency, !!a.price_from)}`;
     if (r.entity === "booking") return `${formatDateTime(new Date(String(b.start_at)), tenant.timezone)} · ${b.status}${a.status ? ` → ${a.status}` : ""}`;
     if (r.action === "sale.discount_approved") return `${money(a.discount)} off ${money(b.subtotal)}`;
@@ -55,10 +60,13 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
   const customerId = (r: Row) => (r.entity === "customer" ? r.entity_id : (r.before?.customer_id as string | undefined));
 
   return (
-    <Panel className="grid gap-4">
+    <div className="grid gap-3">
+      <StickyHead>
       <PageHeader title="Audit log" description="Price changes, cancelled bookings, customer edits and erasures, voided and refunded sales, large discounts, attendance fixes." />
       <Segmented label="Show" options={Object.entries(ENTITIES).map(([e, label]) => ({
         href: e ? `/app/audit?entity=${e}` : "/app/audit", label, active: e === entity }))} />
+      </StickyHead>
+      <Panel className="grid gap-4">
       {rows.length === 0 ? <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing logged yet.</p> : (
         <Table>
           <TableHeader>
@@ -69,10 +77,10 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
               <TableRow key={i}>
                 <TableCell className="text-muted-foreground">{formatDateTime(r.occurred_at, tenant.timezone)}</TableCell>
                 {/* No login: the customer's manage link, a scheduled job or the platform. */}
-                <TableCell>{r.actor ? r.who ?? "Former team member" : "Customer or system"}</TableCell>
+                <TableCell>{r.actor ? r.who ?? "Former team member" : r.action === "support.accessed" ? "Platform support" : "Customer or system"}</TableCell>
                 <TableCell>{ACTION[r.action] ?? r.action}</TableCell>
                 <TableCell>
-                  {r.entity === "sale" ? <Link href={`/app/sales/${r.entity_id}`} className="hover:underline">Invoice {r.label}</Link> : r.label}
+                  {r.entity === "sale" ? <Link href={`/app/pos/sales/${r.entity_id}`} className="hover:underline">Invoice {r.label}</Link> : r.label}
                   {customerId(r) && (
                     <Link href={`/app/customers/${customerId(r)}`} className="block text-xs text-muted-foreground hover:underline">
                       {r.customer ?? "Customer"}
@@ -85,6 +93,7 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
           </TableBody>
         </Table>
       )}
-    </Panel>
+      </Panel>
+    </div>
   );
 }

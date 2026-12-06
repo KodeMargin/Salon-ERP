@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { brandStyle, getPublicTenant } from "../data";
 
 export async function generateMetadata({ params }: LayoutProps<"/[slug]/embed">): Promise<Metadata> {
@@ -15,10 +16,12 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]/embe
   return (
     <div style={brandStyle(t.brand_color)} className="flex flex-1 flex-col">
       <main className="mx-auto w-full max-w-xl flex-1 p-4">{children}</main>
-      <footer className="flex justify-center gap-4 p-4 text-xs text-muted-foreground">
+      <footer className="flex flex-wrap justify-center gap-x-4 gap-y-1 p-4 text-xs text-muted-foreground">
         <a href="/privacy" target="_blank" className="hover:underline">Privacy</a>
         <a href="/terms" target="_blank" className="hover:underline">Terms</a>
         <a href={`/${t.slug}`} target="_blank" className="hover:underline">Booking by Aura</a>
+        {/* 1.84 cookie notice: true while public pages set no cookies (the auth proxy only runs on /app and /admin) */}
+        <span>No cookies or tracking on this page</span>
       </footer>
     </div>
   );
@@ -26,7 +29,7 @@ async function Branded({ params, children }: { params: LayoutProps<"/[slug]/embe
 
 export default function EmbedLayout({ params, children }: LayoutProps<"/[slug]/embed">) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Loading…</p>}>
+    <Suspense fallback={<div className="mx-auto w-full max-w-xl p-4"><PageSkeleton /></div>}>
       <Branded params={params}>{children}</Branded>
     </Suspense>
   );

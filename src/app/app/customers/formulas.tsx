@@ -9,14 +9,14 @@ export type Formula = {
 };
 
 /** The query's select list: alias the table `f`, join staff as `fs`. */
-export const FORMULA_COLUMNS = "f.id, f.product, f.ratio, f.developer, f.processing_min, f.notes, fs.name staff, f.created_at";
+export const FORMULA_COLUMNS = "f.id, f.product, f.ratio, f.developer, f.processing_min, unseal(f.notes) notes, fs.name staff, f.created_at";
 
 export function FormulaList({ formulas, tz, canDelete }: { formulas: Formula[]; tz: string; canDelete?: boolean }) {
   if (!formulas.length) return <p className="text-sm text-muted-foreground">No formulas yet.</p>;
   return (
     <ul className="grid gap-2 text-sm">
       {formulas.map((f) => (
-        <li key={f.id} className="grid gap-0.5 rounded-lg border p-2">
+        <li key={f.id} className="grid gap-0.5 rounded-xl bg-muted/50 p-2">
           <p className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium">{f.product}</span>
             {[f.ratio && `ratio ${f.ratio}`, f.developer && `developer ${f.developer}`, f.processing_min != null && `${f.processing_min} min`]
