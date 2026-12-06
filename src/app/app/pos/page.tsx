@@ -65,6 +65,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
       {data.customer && <Alerts alerts={data.customer.alerts} />}
       {desk && <Visits waiting={data.waiting} timezone={tenant.timezone} currency={tenant.currency} />}
       <CartForm
+        key={appointmentId ?? "new"} // its state starts from `visit`: a new visit needs a fresh bill
         currency={tenant.currency}
         inclusive={data.t.prices_include_tax}
         limitPct={data.t.limit_pct}

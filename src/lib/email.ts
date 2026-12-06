@@ -195,6 +195,19 @@ export const invite = (to: string, salon: string, role: string, link: string): M
     + button(link, "Accept invite"),
 });
 
+// ---- the customer's details form (023) ----
+
+export const detailsRequest = (to: string, name: string, salon: string, link: string): Mail => {
+  const first = name.trim().split(/\s+/)[0];
+  return {
+    template: "details_request",
+    to,
+    subject: `${salon}: please fill in your details`,
+    html: layout(`Hi${first ? ` ${first}` : ""}`, `<p>${esc(salon)} would like a few details from you: your contact details, birthday, preferences and any allergies, so they can look after you better. It takes a minute. The link works once and expires in 30 days.</p>`)
+      + button(link, "Fill in my details"),
+  };
+};
+
 // ---- receipts and invoices (1.49, 1.51) ----
 
 export type ReceiptData = {

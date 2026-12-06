@@ -6,7 +6,10 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { getTenantContext, requirePermission } from "@/lib/auth/server";
+import { newManageToken, tokenMatches } from "@/lib/booking";
+import { DETAILS_TOKEN, linkExpired } from "@/lib/customer-details";
 import { pool, withUser } from "@/lib/db";
+import { appUrl, detailsRequest, send } from "@/lib/email";
 import { Bucket, s3 } from "@/lib/storage";
 import { firstIssue, optional } from "@/lib/validation";
 import { ALERTS } from "../bookings/status";
@@ -57,7 +60,7 @@ export async function anonymiseCustomer(id: string, _: FormState, form: FormData
     await c.query(
       `update customers set name = 'Deleted customer', email = null, phone = null, notes = null, alerts = '{}', tags = '{}',
               birthday = null, gender = null, source = null, photo_key = null, preferred_staff_id = null, drink = null,
-              sensitivities = null, allergies = null, anonymised_at = now()
+              sensitivities = null, allergies = null, details_token_hash = null, details_requested_at = null, details_submitted_at = null, details_consent_at = null, anonymised_at = now()
         where tenant_id = $1 and id = $2`, [tenant.id, id]);
     await c.query(
       "update appointments set customer_note = null, internal_note = null, manage_token_hash = null where tenant_id = $1 and customer_id = $2",
@@ -106,6 +109,45 @@ export async function saveProfile(id: string, _: FormState, form: FormData): Pro
     [tenant.id, id, p.birthday, p.gender, p.source, p.tags, p.preferredStaff, p.drink, p.sensitivities, p.allergies]));
   refresh();
   return { ok: "Profile saved." };
+}
+
+export type DetailsLinkState = { link?: string; error?: string; ok?: string };
+
+/**
+ * 023: a new link for the customer to fill in their own details (src/app/[slug]/(site)/details). The previous link stops
+ * working. Only the hash is stored, so the link is shown now and never again; the desk makes a new one if it's lost.
+ * With `email`, it's also sent to the customer's email address.
+ */
+export async function createDetailsLink(id: string, email: boolean): Promise<DetailsLinkState> {
+  const { user, tenant } = await requirePermission("customers:update");
+  if (!z.uuid().safeParse(id).success) return unknown;
+  const { token, hash } = newManageToken();
+  const c = await withUser(user.id, async (db) => (await db.query(
+    `update customers set details_token_hash = $3, details_requested_at = now()
+      where tenant_id = $1 and id = $2 and anonymised_at is null returning name, email`, [tenant.id, id, hash])).rows[0]);
+  if (!c) return unknown;
+  const link = `${appUrl()}/${tenant.slug}/details/${token}`;
+  refresh();
+  return email ? { link, ...await emailLink(tenant, c, link) } : { link };
+}
+
+/** Emails the link already on screen. The token must still be this customer's current one (constant-time check). */
+export async function emailDetailsLink(id: string, link: string): Promise<DetailsLinkState> {
+  const { user, tenant } = await requirePermission("customers:update");
+  const token = link.split("/").pop() ?? "";
+  if (!z.uuid().safeParse(id).success || !DETAILS_TOKEN.test(token)) return unknown;
+  const c = await withUser(user.id, async (db) => (await db.query(
+    "select name, email, details_token_hash, details_requested_at from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, id])).rows[0]);
+  if (!c || !tokenMatches(token, c.details_token_hash) || linkExpired(c.details_requested_at)) return { error: "This link has been replaced or used. Make a new one." };
+  return emailLink(tenant, c, `${appUrl()}/${tenant.slug}/details/${token}`);
+}
+
+/** Not exported: every export of a "use server" file is callable from the browser. */
+async function emailLink(tenant: { id: string; name: string }, c: { name: string; email: string | null }, link: string): Promise<DetailsLinkState> {
+  if (!c.email) return { error: "This customer has no email address. Send the link another way." };
+  const { rows: [t] } = await pool.query("select email from tenants where id = $1", [tenant.id]);
+  const sent = await send(pool, "email", { id: tenant.id, name: tenant.name, email: t?.email ?? null }, detailsRequest(c.email, c.name, tenant.name, link));
+  return sent ? { ok: `Emailed to ${c.email}.` } : { error: "The email couldn't be sent. Copy the link and send it another way." };
 }
 
 const CHANNELS = ["email", "sms", "whatsapp"];

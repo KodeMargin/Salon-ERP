@@ -8,17 +8,17 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
+import { DETAILS_LINK_DAYS, GENDERS, linkExpired, SOURCES } from "@/lib/customer-details";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { ALERTS, Alerts, STATUS_LABEL, UPCOMING } from "../../bookings/status";
 import { SALE_STATUS, SALE_TONE } from "../../pos/sales/data";
 import { anonymiseCustomer, mergeCustomers, saveAlerts, saveConsents, saveCustomerNotes, saveProfile } from "../actions";
 import { FORMULA_COLUMNS, FormulaForm, FormulaList } from "../formulas";
+import { DetailsLink } from "../details-link";
 
-const GENDERS = ["Female", "Male", "Non-binary", "Prefer not to say"];
-const SOURCES = ["Walk-in", "Online booking", "Instagram", "Facebook", "Google", "TikTok", "Referral", "Other"];
 const CHANNELS = [["email", "Email"], ["sms", "SMS"], ["whatsapp", "WhatsApp"]] as const;
-const CONSENT_SOURCE: Record<string, string> = { online_booking: "when booking online", desk: "at the desk" };
+const CONSENT_SOURCE: Record<string, string> = { online_booking: "when booking online", desk: "at the desk", details_form: "on their details form" };
 const PHOTO_ERROR: Record<string, string> = {
   missing: "Choose a photo to upload.", "too-big": "The photo can be at most 4 MB.", type: "Upload a PNG, JPEG or WebP image.",
 };
@@ -72,6 +72,12 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   const live = !c.anonymised_at;
   const canEdit = live && can("customers:update");
   const visits = [...new Map(bookings.filter((b) => b.status !== "cancelled").map((b) => [b.appointment_id, b])).values()].slice(0, 20);
+  // 023: where the customer's own details form stands.
+  const filledIn = c.details_submitted_at && `Filled in by the customer on ${formatDateTime(c.details_submitted_at, tenant.timezone)}${c.details_consent_at ? " (data storage consent given)" : ""}.`;
+  const detailsStatus = !c.details_token_hash ? filledIn
+    : linkExpired(c.details_requested_at)
+      ? `The last link expired on ${formatDateTime(new Date(+c.details_requested_at + DETAILS_LINK_DAYS * 86_400_000), tenant.timezone)}.`
+      : [`Link made on ${formatDateTime(c.details_requested_at, tenant.timezone)}, not filled in yet.`, filledIn].filter(Boolean).join(" ");
 
   return (
     <Panel className="grid gap-6">
@@ -131,6 +137,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       )}
       <Alerts alerts={c.alerts} allergies={c.allergies} />
       {c.tags.length > 0 && <p className="flex flex-wrap gap-1">{c.tags.map((t: string) => <Tag key={t} tone="tone-slate">{t}</Tag>)}</p>}
+      {canEdit && (
+        <DetailsLink customerId={c.id} name={c.name} phone={c.phone} email={c.email} salon={tenant.name} status={detailsStatus || null} />
+      )}
       {live && (
         <fieldset disabled={!canEdit} className="contents">
         <details className="rounded-xl bg-muted/50 p-3" open={!c.source && !c.tags.length && !c.birthday}>
