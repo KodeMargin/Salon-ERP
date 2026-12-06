@@ -168,8 +168,9 @@ export async function saveBundle(_: FormState, form: FormData): Promise<FormStat
       ? (await c.query("update bundles set name = $2, description = $3, is_active = $4 where tenant_id = $1 and id = $5 returning id",
           [tenant.id, b.name, b.description, b.isActive, b.id])).rows[0]?.id
       : (await c.query(
-          `insert into bundles (tenant_id, name, description, is_active, sort_order)
-           select $1, $2, $3, $4, coalesce(max(sort_order) + 1, 0) from bundles where tenant_id = $1 returning id`,
+          // price is not null; 0 passes price_guard, and the real price is set below when allowed
+          `insert into bundles (tenant_id, name, description, is_active, sort_order, price)
+           select $1, $2, $3, $4, coalesce(max(sort_order) + 1, 0), 0 from bundles where tenant_id = $1 returning id`,
           [tenant.id, b.name, b.description, b.isActive])).rows[0].id;
     if (!id) return;
     if (can("prices:update")) await c.query("update bundles set price = $3 where tenant_id = $1 and id = $2", [tenant.id, id, b.price ?? "0"]);

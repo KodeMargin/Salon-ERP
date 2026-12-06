@@ -25,12 +25,14 @@ export function ActionForm({
   submit,
   sentMessage,
   variant,
+  submitDisabled,
   children,
 }: {
   action: (state: State, form: FormData) => Promise<State>;
   submit: string;
   sentMessage?: string;
   variant?: "default" | "outline" | "destructive" | "secondary";
+  submitDisabled?: boolean;
   children: ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(action, undefined);
@@ -53,7 +55,7 @@ export function ActionForm({
       {children}
       {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
       {state?.ok && !pending && <p role="status" className="text-sm text-muted-foreground wrap-anywhere">{/* long invite links */}{state.ok}</p>}
-      <Button type="submit" variant={variant} disabled={pending} className="@2xl:min-w-40 @2xl:justify-self-start">
+      <Button type="submit" variant={variant} disabled={pending || submitDisabled} className="@2xl:min-w-40 @2xl:justify-self-start">
         {pending ? "Please wait…" : submit}
       </Button>
     </form>
