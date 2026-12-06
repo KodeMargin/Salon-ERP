@@ -12,7 +12,8 @@ import { send, timeOffRequest } from "@/lib/email";
 import { formatPeriod, WEEK } from "@/lib/format";
 import { fromCents, parseDiscount } from "@/lib/money";
 import { planLimit } from "@/lib/plans";
-import { checkbox, firstIssue, httpsUrl, optional, optionalEmail } from "@/lib/validation";
+import { dropPhoto, storePhoto } from "@/lib/storage";
+import { checkbox, experienceYears, firstIssue, optional, optionalEmail } from "@/lib/validation";
 
 const isUuid = (id: string) => z.uuid().safeParse(id).success;
 const unknown = { error: "Unknown staff member." };
@@ -38,12 +39,35 @@ export async function addStaff(_: FormState, form: FormData): Promise<FormState>
   redirect(`/app/staff/${id}`);
 }
 
+/** A staff member's photo, as a manager sets it (the member sets their own on Profile). Shown on the booking page. */
+async function setStaffPhoto(id: string, url: string | null) {
+  const { user, tenant } = await requirePermission("staff:manage");
+  const old = await withUser(user.id, async (c) => (await c.query<{ photo_url: string | null }>(
+    "update staff s set photo_url = $3 from staff o where s.tenant_id = $1 and s.id = $2 and o.tenant_id = s.tenant_id and o.id = s.id returning o.photo_url",
+    [tenant.id, id, url])).rows[0]?.photo_url);
+  await dropPhoto(old);
+  refresh();
+}
+
+export async function saveStaffPhoto(id: string, _: FormState, form: FormData): Promise<FormState> {
+  const { tenant } = await requirePermission("staff:manage");
+  if (!isUuid(id)) return unknown;
+  const stored = await storePhoto(tenant.id, form.get("image"));
+  if ("error" in stored) return stored;
+  await setStaffPhoto(id, stored.url);
+  return { ok: "Photo updated." };
+}
+
+export async function removeStaffPhoto(id: string) {
+  if (isUuid(id)) await setStaffPhoto(id, null);
+}
+
 const staffSchema = z.object({
   name,
   email: optionalEmail,
   phone: z.string().trim().max(30).default(""),
-  photoUrl: httpsUrl("The photo must be an https:// link."),
   bio: optional(1000),
+  experience: experienceYears,
   isActive: checkbox,
   levelId: z.union([z.literal(""), z.uuid()]).optional().transform((v) => v || null),
 });
@@ -59,8 +83,8 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
   try {
     await withUser(user.id, (c) =>
       c.query(
-        "update staff set name = $3, email = $4, photo_url = $5, bio = $6, is_active = $7, level_id = $8, phone = $9 where tenant_id = $1 and id = $2",
-        [tenant.id, id, s.name, s.email, s.photoUrl, s.bio, s.isActive, s.levelId, phone],
+        "update staff set name = $3, email = $4, bio = $5, is_active = $6, level_id = $7, phone = $8, experience_years = $9 where tenant_id = $1 and id = $2",
+        [tenant.id, id, s.name, s.email, s.bio, s.isActive, s.levelId, phone, s.experience],
       ),
     );
   } catch (e) {

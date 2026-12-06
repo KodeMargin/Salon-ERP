@@ -1,5 +1,5 @@
 import {
-  BarChart3, CalendarDays, Clock, CreditCard, Gauge, HandCoins, KeyRound, Layers, LayoutDashboard, ListChecks, Package, Scissors, ShoppingCart,
+  BarChart3, CalendarDays, CircleUserRound, Clock, CreditCard, Gauge, HandCoins, KeyRound, Layers, LayoutDashboard, ListChecks, Package, Scissors, ShoppingCart,
   ScrollText, Settings, ShieldCheck, Store, UserCog, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { Permission } from "@/lib/auth/permissions";
@@ -27,6 +27,8 @@ export const APP_NAV: NavItem[] = [
   { href: "/app/team", label: "Team", icon: ShieldCheck, group: "Salon", any: ["members:view", "roles:view"] },
   { href: "/app/settings", label: "Settings", icon: Settings, group: "Salon", any: ["settings:view"] },
   { href: "/app/audit", label: "Audit log", icon: ScrollText, group: "Salon", any: ["audit:view"] },
+  // Everyone: their photo, and with a staff profile the name, bio and services customers see.
+  { href: "/app/profile", label: "Profile", icon: CircleUserRound, group: "You" },
 ];
 
 /** Platform admin console; the whole area is behind requireAdmin(). */

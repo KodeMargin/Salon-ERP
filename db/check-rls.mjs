@@ -302,6 +302,32 @@ try {
   assert.equal((await c.query("update staff_time_off set status = 'approved' where staff_id = $1", [s1])).rowCount, 0);
   ok("staff ask for their own time off as pending; only staff:manage approves it");
 
+  // 019: a member picks their own services (first login, then My time), nobody else's.
+  await c.query("delete from staff_services where staff_id = $1", [s1]);
+  await c.query("insert into staff_services (tenant_id, staff_id, service_id) values ($1, $2, $3)", [A, s1, svcA]);
+  await fails("42501", "insert into staff_services (tenant_id, staff_id, service_id) values ($1, $2, $3)", [A, s2, svcA]);
+  assert.equal((await c.query("delete from staff_services where staff_id = $1", [s2])).rowCount, 0);
+  await c.query("select mark_services_chosen($1)", [A]);
+  await c.query("select mark_services_chosen($1)", [B]); // not a member there: changes nothing
+  await asOwner();
+  assert.deepEqual((await c.query("select id from staff where tenant_id = $1 and services_chosen_at is not null", [A])).rows.map((r) => r.id), [s1]);
+  await as(staffUser);
+  ok("staff choose their own services and mark them chosen, never someone else's");
+
+  // 020: the Profile tab. A stylist's photo, name, bio and phone are their staff profile's; nothing else changes.
+  const photo = "/api/logo?key=photos%2F00000000-0000-0000-0000-000000000000%2F11111111-1111-1111-1111-111111111111.jpg";
+  await c.query("select set_my_photo($1, $2)", [A, photo]);
+  await fails("22023", "select set_my_photo($1, 'https://evil.example/x.jpg')", [A]);
+  await c.query("select set_my_profile($1, 'Sam B', 'Colour specialist', null, 8::smallint)", [A]);
+  await fails("23514", "select set_my_profile($1, 'Sam B', null, null, 200::smallint)", [A]);
+  await c.query("select set_my_profile($1, 'pwned', null, null, null)", [B]); // not a member there
+  await asOwner();
+  assert.deepEqual((await one("select name, bio, photo_url, experience_years from staff where id = $1", [s1])),
+    { name: "Sam B", bio: "Colour specialist", photo_url: photo, experience_years: 8 });
+  assert.equal((await c.query("select 1 from staff where name = 'pwned'")).rowCount, 0);
+  await as(staffUser);
+  ok("staff set their own photo (uploads only), name, bio, phone and experience, and nobody else's");
+
   const shift = await one("insert into attendance (tenant_id, staff_id, clock_in) values ($1, $2, '2020-01-01') returning id, clock_in = now() at_now", [A, s1]);
   assert.ok(shift.at_now);
   await fails("42501", "insert into attendance (tenant_id, staff_id) values ($1, $2)", [A, s2]);

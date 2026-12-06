@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { formatPhone } from "@/lib/country";
-import { formatDate, formatDuration, formatPrice, WEEK } from "@/lib/format";
+import { WEEK, formatDate, formatDuration, formatExperience, formatPrice } from "@/lib/format";
 import { imageUrl, pageStyle, SECTIONS, THEMES, type Section, type Site } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import type { PublicTenant } from "./data";
@@ -22,7 +22,7 @@ type Service = {
   price: string; min_price: string; price_from: boolean;
 };
 type Bundle = { id: string; name: string; description: string | null; price: string; services: string[] };
-type Staff = { id: string; name: string; bio: string | null; photo_url: string | null };
+type Staff = { id: string; name: string; bio: string | null; photo_url: string | null; level: string | null; experience_years: number | null; does: string[] };
 type Hours = { weekday: number; open: string; close: string };
 type Closure = { date: string; reason: string | null };
 /**
@@ -233,16 +233,25 @@ export function SalonPage({ t, site, data, base }: { t: PageTenant; site: Site; 
           id: b.id, name: b.name, description: [b.services.join(" + "), b.description].filter(Boolean).join(". "),
           href: `${base}/book?bundle=${b.id}`, price: formatPrice(b.price, t.currency), duration: null,
         })) }]} />;
-      case "team":
+      case "team": {
+        // Level, what they do (from their services), bio, and a way to book them: something to read even without a bio.
+        const about = (p: Staff) => <>
+          {(p.level || p.experience_years != null) && (
+            <span className="text-sm">{[p.level, formatExperience(p.experience_years)].filter(Boolean).join(" · ")}</span>
+          )}
+          {p.does.length > 0 && <span className="text-sm text-muted-foreground">{p.does.slice(0, 4).join(", ")}</span>}
+          {p.bio && <span className="line-clamp-3 text-sm">{p.bio}</span>}
+          <a href={`${base}/book?with=${p.id}`} className="w-fit text-sm font-medium text-primary underline-offset-4 hover:underline">Book with {p.name.split(" ")[0]}</a>
+        </>;
         // Portraits when the salon has staff photos; without any, a compact list (big empty frames look unfinished).
         if (data.team.length && !data.team.some((p) => p.photo_url)) return (
-          <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+          <ul className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
             {data.team.map((p) => (
               <li key={p.id} className="flex items-start gap-4">
                 <span aria-hidden className={cn(display, "grid size-14 shrink-0 place-items-center rounded-full bg-muted text-2xl text-muted-foreground")}>{p.name.charAt(0)}</span>
-                <span className="grid gap-1 pt-1">
+                <span className="grid gap-1.5 pt-1">
                   <span className={cn(named(th), "text-xl font-medium")}>{p.name}</span>
-                  {p.bio && <span className="line-clamp-3 text-sm text-muted-foreground">{p.bio}</span>}
+                  {about(p)}
                 </span>
               </li>
             ))}
@@ -251,17 +260,18 @@ export function SalonPage({ t, site, data, base }: { t: PageTenant; site: Site; 
         return data.team.length > 0 && (
           <ul className="grid grid-cols-2 gap-x-5 gap-y-10 md:grid-cols-4">
             {data.team.map((p) => (
-              <li key={p.id} className="grid content-start gap-3">
+              <li key={p.id} className="grid content-start gap-1.5">
                 {p.photo_url
                   // eslint-disable-next-line @next/next/no-img-element -- staff photos are any https host or an upload
-                  ? <img src={p.photo_url} alt="" loading="lazy" className="aspect-[4/5] w-full rounded-lg object-cover" />
-                  : <span aria-hidden className={cn(display, "grid aspect-[4/5] w-full place-items-center rounded-lg bg-muted text-5xl text-muted-foreground")}>{p.name.charAt(0)}</span>}
+                  ? <img src={p.photo_url} alt="" loading="lazy" className="mb-1.5 aspect-[4/5] w-full rounded-lg object-cover" />
+                  : <span aria-hidden className={cn(display, "mb-1.5 grid aspect-[4/5] w-full place-items-center rounded-lg bg-muted text-5xl text-muted-foreground")}>{p.name.charAt(0)}</span>}
                 <span className={cn(named(th), "text-xl font-medium")}>{p.name}</span>
-                {p.bio && <span className="-mt-2 line-clamp-3 text-sm text-muted-foreground">{p.bio}</span>}
+                {about(p)}
               </li>
             ))}
           </ul>
         );
+      }
       case "gallery":
         return site.gallery.length > 0 && (
           <ul className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-3">

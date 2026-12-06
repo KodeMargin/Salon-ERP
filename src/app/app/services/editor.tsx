@@ -2,64 +2,10 @@
 
 import { ChevronDown, ChevronUp, Search, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useContext, useEffect, useState, type ReactNode } from "react";
-import { cn } from "cn";
-import type { FormState } from "@/components/action-form";
-import { DialogDone } from "@/components/form-dialog";
+import { useState, type ReactNode } from "react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { moveCategory, moveService } from "./actions";
-
-/** A slide-over editor opened by its trigger; a successful ActionForm inside closes it (DialogDone), like FormDialog. */
-export function EditSheet({ label, className, title, description, wide, children }: {
-  label: ReactNode;
-  className: string;
-  title: string;
-  description?: ReactNode;
-  wide?: boolean;
-  children: ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger className={className}>{label}</SheetTrigger>
-      <SheetContent className={cn("w-full gap-0 overflow-y-auto", wide ? "data-[side=right]:sm:max-w-3xl" : "data-[side=right]:sm:max-w-lg")}>
-        <SheetHeader className="sticky top-0 z-10 border-b bg-popover p-5 pr-12">
-          <SheetTitle className="text-xl">{title}</SheetTitle>
-          {description && <SheetDescription>{description}</SheetDescription>}
-        </SheetHeader>
-        <div className="grid gap-6 p-5">
-          <DialogDone.Provider value={() => setOpen(false)}>{children}</DialogDone.Provider>
-        </div>
-      </SheetContent>
-    </Sheet>
-  );
-}
-
-/** Delete in two steps (a slip of the finger shouldn't lose a service); closes the editor once done. */
-export function ConfirmDelete({ action, what }: { action: () => Promise<FormState>; what: string }) {
-  const [asking, setAsking] = useState(false);
-  const [state, run, pending] = useActionState(action, undefined);
-  const done = useContext(DialogDone);
-  useEffect(() => { if (state?.ok && done) done(); }, [state, done]);
-  return (
-    <div className="grid gap-2 border-t pt-5">
-      {!asking ? (
-        <Button type="button" variant="ghost" className="justify-self-start text-destructive hover:text-destructive" onClick={() => setAsking(true)}>
-          Delete {what}
-        </Button>
-      ) : (
-        <form action={run} className="flex flex-wrap items-center gap-2 rounded-xl bg-destructive/5 p-3">
-          <span className="mr-auto text-sm">Delete this {what}? This can&apos;t be undone.</span>
-          <Button type="button" variant="ghost" onClick={() => setAsking(false)}>Keep it</Button>
-          <Button type="submit" variant="destructive" disabled={pending}>{pending ? "Deleting…" : "Delete"}</Button>
-        </form>
-      )}
-      {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-    </div>
-  );
-}
 
 export type Row = { id: string; name: string; text: string; hidden: boolean; addon: boolean; unassigned: boolean; node: ReactNode };
 export type Group = { id: string | null; name: string; rows: Row[] };

@@ -74,7 +74,7 @@ export async function setActing(userId: string | null) {
 }
 
 export type TenantContext = {
-  user: { id: string; email: string; name: string };
+  user: { id: string; email: string; name: string; photo: string | null };
   /** Set while someone else is acting on this login's device with their PIN (1.80): the login's own user. */
   device: { id: string; name: string; email: string } | null;
   tenant: {
@@ -94,6 +94,7 @@ async function membership(userId: string, tenantId: string | null) {
     const { rows } = await c.query(
       `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, t.idle_logout_min, t.pin_switching, t.flags,
               m.staff_id, r.id role_id, r.name role_name, r.is_owner,
+              coalesce((select s.photo_url from staff s where s.tenant_id = m.tenant_id and s.id = m.staff_id), m.photo_url) photo,
               array(select permission from role_permissions rp where rp.role_id = r.id) permissions
          from tenant_members m join tenants t on t.id = m.tenant_id
          join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
@@ -128,7 +129,7 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
   // Exactly what has_perm() sees, so the UI never offers what RLS refuses.
   const permissions: Permission[] = m.is_owner ? ALL_PERMISSIONS : m.permissions;
   return {
-    user: { id: actor.id, email: actor.email, name: actor.name },
+    user: { id: actor.id, email: actor.email, name: actor.name, photo: m.photo },
     device,
     tenant: {
       id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status,

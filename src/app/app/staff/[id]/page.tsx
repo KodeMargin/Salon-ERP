@@ -3,6 +3,8 @@ import { FILL_TAB, FILL_TABS, PageHeader, Panel, SPLIT, Tag } from "@/components
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { Avatar } from "@/components/avatar";
+import { ImageUpload } from "@/components/image-upload";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -13,8 +15,8 @@ import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatHours, formatPeriod, formatPrice, WEEK } from "@/lib/format";
 import { inviteMember } from "../../team/actions";
 import {
-  addTimeOff, decideTimeOff, deleteCommissionRule, deleteShift, deleteStaff, deleteTimeOff, saveCommissionRule, saveShift, saveStaff,
-  saveStaffHours, saveStaffServices,
+  addTimeOff, decideTimeOff, deleteCommissionRule, deleteShift, deleteStaff, deleteTimeOff, removeStaffPhoto, saveCommissionRule, saveShift, saveStaff,
+  saveStaffHours, saveStaffPhoto, saveStaffServices,
 } from "../actions";
 import { TIME_OFF, TimeOffFields } from "../status";
 
@@ -102,7 +104,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
             <Field label="Email" name="email" type="email" defaultValue={s.email ?? ""} />
             <Field label="Phone (with country code)" name="phone" type="tel" autoComplete="tel" placeholder="+94 77 123 4567" defaultValue={s.phone ? formatPhone(s.phone) : ""} />
-            <Field label="Photo URL" name="photoUrl" type="url" placeholder="https://…" defaultValue={s.photo_url ?? ""} />
+            <Field label="Years of experience (optional)" name="experience" type="number" inputMode="numeric" min={0} max={70} step={1} defaultValue={s.experience_years ?? ""} />
             {data.levels.length > 0 && (
               <SelectField label="Level (sets their prices)" name="levelId" defaultValue={s.level_id ?? ""}
                 options={[{ value: "", label: "No level" }, ...data.levels.map((l) => ({ value: l.id, label: l.name }))]} />
@@ -119,6 +121,19 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           </fieldset>
 
           <div className="grid gap-8">
+          <section className="grid gap-3">
+            <h2 className="font-heading text-xl">Photo</h2>
+            <div className="flex flex-wrap items-center gap-4">
+              <Avatar src={s.photo_url} name={s.name} className="size-20 text-2xl" />
+              {!readOnly && (
+                <div className="grid gap-1">
+                  <ImageUpload action={saveStaffPhoto.bind(null, s.id)} label={s.photo_url ? "Change photo" : "Upload photo"} />
+                  {s.photo_url && <form action={removeStaffPhoto.bind(null, s.id)}><Button type="submit" variant="ghost" size="sm" className="text-muted-foreground">Remove photo</Button></form>}
+                </div>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground">Shown on the booking page. {s.has_login && `${s.name} can also change it on their Profile.`}</p>
+          </section>
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Login</h2>
             {s.has_login ? (

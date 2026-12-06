@@ -41,6 +41,10 @@ export const formatHours = (min: number) => formatDuration(Math.round(min)) || "
 /** Weekdays Monday first; the value stored is 0 = Sunday … 6 = Saturday. */
 export const WEEK = [[1, "Monday"], [2, "Tuesday"], [3, "Wednesday"], [4, "Thursday"], [5, "Friday"], [6, "Saturday"], [0, "Sunday"]] as const;
 
+/** 1 → "1 year's experience", 8 → "8 years' experience"; null when not given. */
+export const formatExperience = (y: number | null | undefined) =>
+  y == null ? null : y === 0 ? "New to the team" : `${y} year${y === 1 ? "'s" : "s'"} experience`;
+
 /** 45 → "45 min", 90 → "1 h 30 min", 120 → "2 h". */
 export function formatDuration(min: number) {
   const h = Math.floor(min / 60), m = min % 60;

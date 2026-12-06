@@ -20,9 +20,10 @@ export type LineRequest = { serviceId: string; staffId: string | null; sameAs?: 
 
 /**
  * Everything getSlots needs for one salon-local date and visit, one query per table, busy times for the day ±1 (zone edges).
- * exclude: booking ids being moved (they don't block themselves).
+ * exclude: booking ids being moved (they don't block themselves). until: load through this date too, so getSlots can be
+ * run for each day from `date` to `until` with `{ ...input, date: day }` (the booking calendar's free days).
  */
-export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], date: string, exclude: string[] = []) {
+export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], date: string, exclude: string[] = [], until = date) {
   const q = <R>(sql: string, args: unknown[]) => db.query(sql, args).then((r) => r.rows as R[]);
   const ids = [...new Set(req.map((l) => l.serviceId))];
   const [services, assigned, active, levels, needs] = await Promise.all([
@@ -51,7 +52,7 @@ export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], dat
   });
   const staffIds = [...new Set(lineStaff.flat())];
   const resourceIds = [...new Set(needs.map((n) => n.id))];
-  const from = `${addDays(date, -1)}T00:00:00Z`, to = `${addDays(date, 2)}T00:00:00Z`;
+  const from = `${addDays(date, -1)}T00:00:00Z`, to = `${addDays(until, 2)}T00:00:00Z`;
   const [businessHours, staffHours, timeOff, blocks, bookings, held, closures] = await Promise.all([
     q<Range>(`select weekday, to_char(open_time, 'HH24:MI') start, to_char(close_time, 'HH24:MI') "end" from business_hours where tenant_id = $1`, [t.id]),
     q<Range & { staffId: string }>(
@@ -71,7 +72,7 @@ export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], dat
       `select resource_id, unit, start_at start, end_at "end" from booking_resources
         where tenant_id = $1 and resource_id = any($2) and start_at < $4 and end_at > $3 and booking_id <> all($5::uuid[])`,
       [t.id, resourceIds, from, to, exclude]),
-    q<{ date: string }>("select date::text date from closures where tenant_id = $1 and date = $2", [t.id, date]),
+    q<{ date: string }>("select date::text date from closures where tenant_id = $1 and date between $2 and $3", [t.id, date, until]),
   ]);
   // Staff with no hours saved work the salon's opening hours (the staff page shows those as their default).
   const withHours = new Set(staffHours.map((h) => h.staffId));

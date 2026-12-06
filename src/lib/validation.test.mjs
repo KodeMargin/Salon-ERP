@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { socialHandle, websiteUrl } from "./validation.ts";
+import { formatExperience } from "./format.ts";
+import { experienceYears, socialHandle, websiteUrl } from "./validation.ts";
 
 test("socialHandle keeps the bare handle from @name, name or a pasted link", () => {
   const tiktok = socialHandle("tiktok.com", /^[A-Za-z0-9._]{2,24}$/, "bad");
@@ -17,4 +18,15 @@ test("websiteUrl adds https:// and refuses non-web URLs", () => {
   assert.equal(websiteUrl.parse("http://glamstudio.com/book"), "http://glamstudio.com/book");
   assert.equal(websiteUrl.parse(""), null);
   for (const s of ["javascript:alert(1)", "localhost", "https://", "ftp://x.com"]) assert.ok(!websiteUrl.safeParse(s).success, s);
+});
+
+test("years of experience: blank is none, whole years 0-70, and how they read", () => {
+  assert.equal(experienceYears.parse(""), null);
+  assert.equal(experienceYears.parse(undefined), null);
+  assert.equal(experienceYears.parse("8"), 8);
+  for (const bad of ["-1", "71", "2.5", "abc"]) assert.equal(experienceYears.safeParse(bad).success, false, bad);
+  assert.equal(formatExperience(null), null);
+  assert.equal(formatExperience(0), "New to the team");
+  assert.equal(formatExperience(1), "1 year's experience");
+  assert.equal(formatExperience(8), "8 years' experience");
 });

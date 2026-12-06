@@ -24,7 +24,8 @@ test("a code works once and only near its time", () => {
 
 test("secrets, signatures and PINs round-trip and reject tampering", () => {
   assert.equal(s.openSecret(s.sealSecret("JBSWY3DP")), "JBSWY3DP");
-  assert.throws(() => s.openSecret(s.sealSecret("x").replace(/.$/, "A")));
+  // The first character (of the IV) carries all 6 of its bits; the last one may not, so changing it can change nothing.
+  assert.throws(() => s.openSecret(s.sealSecret("x").replace(/^./, (c) => (c === "A" ? "B" : "A"))));
   const signed = s.sign("session-1");
   assert.equal(s.unsign(signed), "session-1");
   assert.equal(s.unsign(signed.replace("session-1", "session-2")), null);

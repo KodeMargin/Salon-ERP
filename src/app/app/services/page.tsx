@@ -1,7 +1,8 @@
-import { Check, ChevronRight, Plus, Sparkles } from "lucide-react";
+import { ChevronRight, Plus, Sparkles } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ActionForm, Field, SelectField, SuggestField } from "@/components/action-form";
+import { Chip } from "@/components/chip";
 import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -11,7 +12,8 @@ import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { MENU_CATEGORIES } from "@/lib/service-menu";
 import { deleteBundle, deleteResource, deleteService, saveBundle, saveResource, saveService } from "./actions";
-import { ConfirmDelete, EditSheet, ServiceList, type Group } from "./editor";
+import { ConfirmDelete, EditSheet } from "@/components/edit-sheet";
+import { ServiceList, type Group } from "./editor";
 import { MenuPicker } from "./menu-picker";
 
 type Service = {
@@ -39,17 +41,6 @@ function Toggle({ name, label, hint, defaultChecked, disabled }: { name: string;
       </span>
       <input type="checkbox" role="switch" name={name} defaultChecked={defaultChecked} disabled={disabled}
         className="relative mt-0.5 h-5 w-9 shrink-0 cursor-pointer appearance-none rounded-full bg-input outline-none transition-colors before:absolute before:top-0.5 before:left-0.5 before:size-4 before:rounded-full before:bg-white before:shadow-sm before:transition-transform checked:bg-primary checked:before:translate-x-4 focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50" />
-    </label>
-  );
-}
-
-/** A tick box drawn as a pill: for picking several people or things at once. */
-function Chip({ name, value, label, defaultChecked }: { name: string; value: string; label: string; defaultChecked?: boolean }) {
-  return (
-    <label className="group relative inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition-colors has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
-      <input type="checkbox" name={name} value={value} defaultChecked={defaultChecked} className="sr-only" />
-      <Check aria-hidden className="hidden size-3.5 text-primary group-has-checked:block" />
-      {label}
     </label>
   );
 }
@@ -279,7 +270,7 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
             <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
           </>}>
             {lock(<ActionForm action={saveService} submit="Save changes"><ServiceFields s={s} p={s.id} x={x} /></ActionForm>)}
-            {manage && <ConfirmDelete action={deleteService.bind(null, s.id)} what="service" />}
+            {manage && <ConfirmDelete action={deleteService.bind(null, s.id)} what="this service" />}
           </EditSheet>
         ),
       })),
@@ -352,7 +343,7 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
                 <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
               </>}>
                 {lock(<ActionForm action={saveBundle} submit="Save changes"><BundleFields b={b} services={serviceOptions} pricing={x.pricing} /></ActionForm>)}
-                {manage && <ConfirmDelete action={deleteBundle.bind(null, b.id)} what="package" />}
+                {manage && <ConfirmDelete action={deleteBundle.bind(null, b.id)} what="this package" />}
               </EditSheet>
             </li>
           ))}
@@ -378,7 +369,7 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
                   <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
                 </>}>
                   {lock(<ActionForm action={saveResource} submit="Save changes"><ResourceFields r={r} /></ActionForm>)}
-                  {manage && <ConfirmDelete action={deleteResource.bind(null, r.id)} what={r.kind === "room" ? "room" : "equipment"} />}
+                  {manage && <ConfirmDelete action={deleteResource.bind(null, r.id)} what={r.kind === "room" ? "this room" : "this equipment"} />}
                 </EditSheet>
               </li>
             );

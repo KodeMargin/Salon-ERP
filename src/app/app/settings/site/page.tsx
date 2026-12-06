@@ -8,7 +8,7 @@ import { imageUrl, MAX_GALLERY, readSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { addPhoto, removeCover, removePhoto, removeServicePhoto, saveCover, saveServicePhoto } from "./actions";
 import { SiteEditor } from "./editor";
-import { ImageUpload } from "./image-upload";
+import { ImageUpload } from "@/components/image-upload";
 
 /** The salon's own booking page: theme, photos and sections, with the live page beside them. */
 export default async function SitePage() {

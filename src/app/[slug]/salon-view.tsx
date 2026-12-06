@@ -51,7 +51,14 @@ export async function loadPage(t: PublicTenant, site: Site, all = false): Promis
     ) : none,
     // Bookable stylists only: active and doing at least one service.
     all || wants("team") ? pool.query<PageData["team"][number]>(
-      `select s.id, s.name, s.bio, s.photo_url from staff s
+      // does: the categories of what they do, in menu order (a service without a category by its own name).
+      `select s.id, s.name, s.bio, s.photo_url, s.experience_years, l.name level,
+              array(select x from (
+                select coalesce(k.name, v.name) x, min(coalesce(k.sort_order, 2147483647)) o
+                  from staff_services ss join services v on v.tenant_id = ss.tenant_id and v.id = ss.service_id and v.is_active and not v.is_addon
+                  left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
+                 where ss.tenant_id = s.tenant_id and ss.staff_id = s.id group by 1) d order by o, x) does
+         from staff s left join staff_levels l on l.tenant_id = s.tenant_id and l.id = s.level_id
         where s.tenant_id = $1 and s.is_active and exists (select 1 from staff_services ss where ss.tenant_id = s.tenant_id and ss.staff_id = s.id)
         order by s.sort_order, s.name`,
       [t.id],
