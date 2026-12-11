@@ -1,5 +1,5 @@
 import type { Permission } from "@/lib/auth/permissions";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { type Db, withUser } from "@/lib/db";
 import { PAYMENT_METHOD } from "@/lib/email";
 import { formatDay, formatPrice } from "@/lib/format";
@@ -324,7 +324,7 @@ export function pickReport(tab: unknown, can: (p: Permission) => boolean) {
  * filter on reports without one), the sections, the headline figures and the staff list for the filter.
  */
 export async function loadReport(sp: Record<string, string | string[] | undefined>) {
-  const ctx = await requirePermission("reports:view");
+  const ctx = await requireFeaturePermission("reports", "reports:view");
   const { user, tenant, can } = ctx;
   const tab = pickReport(sp.tab, can);
   const report = REPORTS[tab];

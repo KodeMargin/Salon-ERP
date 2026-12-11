@@ -4,10 +4,11 @@ import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { getTenantContext, requirePermission } from "@/lib/auth/server";
+import { requireFeature, requireFeaturePermission, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser } from "@/lib/db";
 import { TEMPLATES } from "@/lib/email";
+import { isFeature, withFeatureDependencies } from "@/lib/features";
 import { Bucket, imageType, LOGO_KEY, LOGO_TYPES, s3 } from "@/lib/storage";
 import { checkbox, firstIssue, optional, socialHandle, websiteUrl } from "@/lib/validation";
 
@@ -231,7 +232,7 @@ export async function saveReceipt(_: FormState, form: FormData): Promise<FormSta
 
 /** 1.44: discounts above this percent of the bill need sales:discount-over-limit. Blank = no limit. */
 export async function saveDiscountLimit(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("discounts", "settings:update");
   const limit = z.union([z.literal(""), z.string().trim().regex(/^\d{1,3}(\.\d{1,2})?$/).refine((v) => Number(v) <= 100)])
     .safeParse(String(form.get("limit") ?? "").trim());
   if (!limit.success) return { error: "Enter a percentage from 0 to 100, or leave it blank for no limit." };
@@ -244,7 +245,7 @@ export async function saveDiscountLimit(_: FormState, form: FormData): Promise<F
 
 /** Up to 3 reminder times, in hours before the visit, e.g. "24, 2". Blank = no reminders. */
 export async function saveReminders(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("email_notifications", "settings:update");
   const parts = String(form.get("hours") ?? "").split(",").map((h) => h.trim()).filter(Boolean);
   const hours = [...new Set(parts.map(Number))].sort((a, b) => b - a);
   if (parts.length > 3 || hours.some((h) => !Number.isInteger(h) || h < 1 || h > 336)) {
@@ -261,7 +262,7 @@ const templateSchema = z.object({
 });
 
 export async function saveTemplate(event: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("email_notifications", "settings:update");
   if (!(event in TEMPLATES)) return { error: "Unknown message." };
   const input = templateSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -274,7 +275,7 @@ export async function saveTemplate(event: string, _: FormState, form: FormData):
 }
 
 export async function resetTemplate(event: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("email_notifications", "settings:update");
   await withUser(user.id, (c) => c.query("delete from message_templates where tenant_id = $1 and event = $2 and channel = 'email'", [tenant.id, event]));
   refresh();
   return { ok: "Back to the default wording." };
@@ -301,7 +302,7 @@ export async function saveSecurity(_: FormState, form: FormData): Promise<FormSt
 
 /** Only the owner lets platform support in, for 1-14 days; each grant and revoke is in the salon's audit log. */
 export async function setSupportAccess(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, role } = await getTenantContext();
+  const { user, tenant, role } = await requireFeature("support_access");
   if (!role.isOwner) return { error: "Only the owner can let support in." };
   const days = z.coerce.number().int().min(0).max(14).safeParse(form.get("days"));
   if (!days.success) return { error: "Pick how long." };
@@ -313,4 +314,22 @@ export async function setSupportAccess(_: FormState, form: FormData): Promise<Fo
     [tenant.id, user.id, days.data ? "support.access_granted" : "support.access_revoked", days.data ? `${days.data} day${days.data === 1 ? "" : "s"}` : null]);
   refresh();
   return { ok: days.data ? `Support can open your salon for ${days.data} day${days.data === 1 ? "" : "s"}.` : "Support access ended." };
+}
+
+/** Salon Owner or any role with `features:manage`: opt out of (or re-enable) features entitled by the platform. */
+export async function saveTenantFeatures(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant, entitledFeatures } = await requirePermission("features:manage");
+  const entitledSet = new Set(entitledFeatures);
+  const requested = form.getAll("feature").map(String).filter(isFeature).filter((f) => entitledSet.has(f));
+  const enabled = new Set(withFeatureDependencies(requested).filter((f) => entitledSet.has(f)));
+  const disabledFeatures = entitledFeatures.filter((f) => !enabled.has(f));
+  await withUser(user.id, (c) =>
+    c.query("update tenants set disabled_features = $2 where id = $1", [tenant.id, disabledFeatures]),
+  );
+  refresh();
+  return {
+    ok: disabledFeatures.length
+      ? `Saved (${enabled.size} enabled, ${disabledFeatures.length} turned off).`
+      : `Saved (all ${enabled.size} entitled features enabled).`,
+  };
 }

@@ -27,7 +27,10 @@ export async function GET(req: Request) {
                 select h from unnest(t.reminder_hours) h
                  where f.start_at <= now() + make_interval(hours => h) and a.created_at < f.start_at - make_interval(hours => h)
                    and h <> all(a.reminded_hours)) hours
-         from first f join appointments a on a.id = f.appointment_id join tenants t on t.id = a.tenant_id)
+         from first f join appointments a on a.id = f.appointment_id join tenants t on t.id = a.tenant_id
+        where 'email_notifications' = any(t.flags)
+          and not ('email_notifications' = any(t.disabled_features))
+          and not ('email_notifications' = any((select disabled_features from platform_settings))))
      update appointments a set reminded_hours = a.reminded_hours || d.hours from due d
       where a.id = d.appointment_id and cardinality(d.hours) > 0 and not (a.reminded_hours && d.hours)
       returning d.id, a.id appointment_id, a.tenant_id`,

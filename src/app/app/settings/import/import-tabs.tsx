@@ -1,18 +1,20 @@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { Permission } from "@/lib/auth/permissions";
+import type { Feature } from "@/lib/features";
 import type { ImportKind } from "./fields";
 import { Importer } from "./importer";
 
 const LABELS: Record<ImportKind, string> = { clients: "Clients", services: "Services", products: "Products", staff: "Staff" };
 
 /** Which imports this user may run (the server action checks the same again). */
-export function importKinds(flags: string[], can: (p: Permission) => boolean): ImportKind[] {
-  if (!flags.includes("data_import")) return [];
+export function importKinds(features: Feature[], can: (p: Permission) => boolean): ImportKind[] {
+  const on = (f: Feature) => features.includes(f);
+  if (!on("data_import")) return [];
   return ([
-    ["clients", can("customers:update") && can("bookings:create")],
-    ["services", can("services:manage") && can("prices:update")],
-    ["products", can("inventory:manage")],
-    ["staff", can("staff:manage")],
+    ["clients", on("customers") && can("customers:update") && can("bookings:create")],
+    ["services", on("services") && can("services:manage") && can("prices:update")],
+    ["products", on("inventory") && can("inventory:manage")],
+    ["staff", on("staff") && can("staff:manage")],
   ] as const).filter(([, ok]) => ok).map(([k]) => k);
 }
 

@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { sha256 } from "@/lib/auth/server";
 import { addDays, durationOf, splitPrice, type AvailabilityInput, type Busy, type Line, type Plan, type Range } from "@/lib/availability";
 import type { Db } from "@/lib/db";
+import { resolveFeatures } from "@/lib/features";
 import * as mail from "@/lib/email";
 
 export type Rules = {
@@ -309,6 +310,14 @@ export async function loadTemplates(db: Db, tenantId: string) {
  * What the customer did also goes to the salon's address and (1.68) to each stylist on the visit with an email.
  */
 export async function notify(db: Db, tenantId: string, bookingId: string, event: Event, token?: string) {
+  const { rows: [feat] } = await db.query<{ flags: string[]; disabled_features: string[]; platform_disabled: string[] }>(
+    `select t.flags, t.disabled_features, (select disabled_features from platform_settings) platform_disabled
+       from tenants t where t.id = $1`,
+    [tenantId],
+  );
+  if (feat && !resolveFeatures({ platformDisabled: feat.platform_disabled, tenantFlags: feat.flags, tenantDisabled: feat.disabled_features }).includes("email_notifications")) {
+    return;
+  }
   const b = await bookingDetails(db, tenantId, bookingId);
   if (!b) return;
   const salon = b.tenant;

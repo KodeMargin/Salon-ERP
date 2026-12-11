@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { after } from "next/server";
 import type { FormState } from "@/components/action-form";
-import { getTenantContext, requirePermission } from "@/lib/auth/server";
+import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
 import { toE164 } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
 import { send, timeOffRequest } from "@/lib/email";
@@ -20,7 +20,7 @@ const unknown = { error: "Unknown staff member." };
 const name = z.string().trim().min(1, "Enter the staff member’s name.").max(100);
 
 export async function addStaff(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   const input = z.object({ name, email: optionalEmail }).safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   let id: string;
@@ -41,7 +41,7 @@ export async function addStaff(_: FormState, form: FormData): Promise<FormState>
 
 /** A staff member's photo, as a manager sets it (the member sets their own on Profile). Shown on the booking page. */
 async function setStaffPhoto(id: string, url: string | null) {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   const old = await withUser(user.id, async (c) => (await c.query<{ photo_url: string | null }>(
     "update staff s set photo_url = $3 from staff o where s.tenant_id = $1 and s.id = $2 and o.tenant_id = s.tenant_id and o.id = s.id returning o.photo_url",
     [tenant.id, id, url])).rows[0]?.photo_url);
@@ -50,7 +50,7 @@ async function setStaffPhoto(id: string, url: string | null) {
 }
 
 export async function saveStaffPhoto(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { tenant } = await requirePermission("staff:manage");
+  const { tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   const stored = await storePhoto(tenant.id, form.get("image"));
   if ("error" in stored) return stored;
@@ -73,7 +73,7 @@ const staffSchema = z.object({
 });
 
 export async function saveStaff(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   const input = staffSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -95,7 +95,7 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
 }
 
 export async function deleteStaff(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   try {
     // hours, services, time off and invites cascade; a linked login keeps its membership without staff_id
@@ -109,7 +109,7 @@ export async function deleteStaff(id: string): Promise<FormState> {
 
 /** Swap with the neighbour, then renumber 0..n (handles default-0 ties). */
 export async function moveStaff(id: string, dir: "up" | "down") {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query("select id from staff where tenant_id = $1 order by sort_order, name, id", [tenant.id]);
@@ -127,7 +127,7 @@ export async function moveStaff(id: string, dir: "up" | "down") {
 }
 
 export async function saveStaffServices(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   const services = z.array(z.uuid()).safeParse(form.getAll("service"));
   if (!services.success) return { error: "Unknown service." };
@@ -147,7 +147,7 @@ const hhmm = /^\d{2}:\d{2}$/;
 
 /** Up to two ranges per working day (e.g. 09:00-13:00 and 14:00-18:00). */
 export async function saveStaffHours(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   const rows: [number, string, string][] = [];
   for (const [d, day] of WEEK) {
@@ -208,7 +208,7 @@ async function insertTimeOff(c: Db, tenantId: string, tz: string, staffId: strin
 
 /** A manager enters time off: approved at once. */
 export async function addTimeOff(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return unknown;
   const r = await withUser(user.id, (c) => insertTimeOff(c, tenant.id, tenant.timezone, id, "approved", form));
   if ("error" in r) return r;
@@ -218,7 +218,7 @@ export async function addTimeOff(id: string, _: FormState, form: FormData): Prom
 
 /** 1.56: a member asks for time off on their own staff profile. It blocks nothing until approved; the salon is emailed. */
 export async function requestTimeOff(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, staffId } = await getTenantContext();
+  const { user, tenant, staffId } = await requireFeature("staff");
   if (!staffId) return { error: "Your login isn’t linked to a staff profile." };
   const r = await withUser(user.id, async (c) => {
     const r = await insertTimeOff(c, tenant.id, tenant.timezone, staffId, "pending", form);
@@ -234,14 +234,14 @@ export async function requestTimeOff(_: FormState, form: FormData): Promise<Form
 
 /** Removes time off. Staff can withdraw their own request while it's pending (RLS); staff:manage removes any. */
 export async function deleteTimeOff(id: string) {
-  const { user, tenant } = await getTenantContext();
+  const { user, tenant } = await requireFeature("staff");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from staff_time_off where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
 }
 
 export async function decideTimeOff(id: string, status: "approved" | "rejected") {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id) || !["approved", "rejected"].includes(status)) return;
   await withUser(user.id, (c) => c.query("update staff_time_off set status = $3 where tenant_id = $1 and id = $2", [tenant.id, id, status]));
   refresh();
@@ -253,7 +253,7 @@ const target = z.string().regex(/^(default|(category|service|product):[0-9a-f-]{
 
 /** One rule per staff member and target, typed like a discount: "10%" of the price before tax, or "5" per item. */
 export async function saveCommissionRule(staffId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("commission:manage");
+  const { user, tenant } = await requireFeaturePermission("commission", "commission:manage");
   if (!isUuid(staffId)) return unknown;
   const t = target.safeParse(form.get("target"));
   if (!t.success) return { error: firstIssue(t.error) };
@@ -275,7 +275,7 @@ export async function saveCommissionRule(staffId: string, _: FormState, form: Fo
 }
 
 export async function deleteCommissionRule(id: string) {
-  const { user, tenant } = await requirePermission("commission:manage");
+  const { user, tenant } = await requireFeaturePermission("commission", "commission:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from commission_rules where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
@@ -285,7 +285,7 @@ export async function deleteCommissionRule(id: string) {
 
 /** Clocks the login's own staff profile in or out at the current time (attendance_guard allows nothing else). */
 export async function clock(dir: "in" | "out") {
-  const { user, tenant, staffId } = await getTenantContext();
+  const { user, tenant, staffId } = await requireFeature("staff");
   if (!staffId) return;
   try {
     await withUser(user.id, (c) => dir === "in"
@@ -302,7 +302,7 @@ const shiftSchema = z.object({ clockIn: localDateTime, clockOut: z.union([z.lite
 
 /** staff:manage adds a shift or fixes one (shiftId), in salon local time. Logged (audit_attendance). */
 export async function saveShift(staffId: string, shiftId: string | null, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(staffId) || (shiftId && !isUuid(shiftId))) return unknown;
   const input = shiftSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -323,7 +323,7 @@ export async function saveShift(staffId: string, shiftId: string | null, _: Form
 }
 
 export async function deleteShift(id: string) {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from attendance where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
@@ -333,7 +333,7 @@ export async function deleteShift(id: string) {
 
 /** Junior, senior, director…: services can be priced per level. */
 export async function addLevel(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   const n = z.string().trim().min(1, "Enter a level, e.g. Senior.").max(50).safeParse(form.get("name") ?? "");
   if (!n.success) return { error: firstIssue(n.error) };
   try {
@@ -350,7 +350,7 @@ export async function addLevel(_: FormState, form: FormData): Promise<FormState>
 
 /** Staff on it go back to no level (their services' own prices); its prices go too. */
 export async function deleteLevel(id: string) {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from staff_levels where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();

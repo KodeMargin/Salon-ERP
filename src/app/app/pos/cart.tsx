@@ -34,9 +34,9 @@ function Choice({ label, value, onChange, options, className }: {
 }
 
 /** Tap-to-add tiles, like a till: services grouped by category, retail products, a search over both. */
-function Catalogue({ services, products, currency, counts, onService, onProduct, onGiftCard }: {
+function Catalogue({ services, products, currency, counts, onService, onProduct, onGiftCard, giftCards }: {
   services: Service[]; products: Product[]; currency: string; counts: Map<string, number>;
-  onService: (id: string) => void; onProduct: (id: string) => void; onGiftCard: () => void;
+  onService: (id: string) => void; onProduct: (id: string) => void; onGiftCard: () => void; giftCards: boolean;
 }) {
   const [tab, setTab] = useState<"services" | "products">("services");
   const [q, setQ] = useState("");
@@ -65,7 +65,7 @@ function Catalogue({ services, products, currency, counts, onService, onProduct,
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input type="search" placeholder="Search" aria-label="Search items" value={q} onChange={(e) => setQ(e.target.value)} className={`${field} pl-8`} />
         </label>
-        <Button type="button" variant="outline" size="sm" onClick={onGiftCard}><Gift /> Gift card</Button>
+        {giftCards && <Button type="button" variant="outline" size="sm" onClick={onGiftCard}><Gift /> Gift card</Button>}
       </div>
 
       {tab === "services" ? (
@@ -107,11 +107,12 @@ function Catalogue({ services, products, currency, counts, onService, onProduct,
  * The cart: lines, discounts, tip and payments, priced live with the same maths as the server (src/lib/money.ts).
  * The server prices it again on submit; this is the preview.
  */
-export function CartForm({ currency, inclusive, limitPct, can, services, products, levelPrices, staff, appointmentId, customerId, visit }: {
+export function CartForm({ currency, inclusive, limitPct, can, giftCards = true, services, products, levelPrices, staff, appointmentId, customerId, visit }: {
   currency: string;
   inclusive: boolean;
   limitPct: number | null;
   can: { discount: boolean; overLimit: boolean; price: boolean };
+  giftCards?: boolean;
   services: Service[];
   products: Product[];
   levelPrices: { service_id: string; level_id: string; price: string }[];
@@ -184,7 +185,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
     <form action={action} onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => action(data)); }}
       className={`grid items-start gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] ${SPLIT}`}>
       <input type="hidden" name="cart" value={JSON.stringify(cart)} />
-      <Catalogue services={services} products={products} currency={currency} counts={counts} onService={addService} onProduct={addProduct} onGiftCard={addGiftCard} />
+      <Catalogue services={services} products={products} currency={currency} counts={counts} onService={addService} onProduct={addProduct} onGiftCard={addGiftCard} giftCards={giftCards} />
 
       {/* The bill: its own column on a wide screen (SPLIT), so it stays in view while tiles are tapped. */}
       <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
@@ -300,7 +301,7 @@ export function CartForm({ currency, inclusive, limitPct, can, services, product
             );
           })}
           <div className="flex flex-wrap gap-1">
-            {METHODS.map(([m, label]) => (
+            {METHODS.filter(([m]) => giftCards || m !== "gift_card").map(([m, label]) => (
               <Button key={m} type="button" variant="outline" size="sm"
                 onClick={() => setPayments((ps) => [...ps, { method: m, amount: fromCents(remaining), code: "" }])}>
                 + {label}

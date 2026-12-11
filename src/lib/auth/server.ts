@@ -5,6 +5,7 @@ import { forbidden, notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cache } from "react";
 import { pool, withUser } from "@/lib/db";
+import { resolveEntitledFeatures, resolveFeatures, type Feature } from "@/lib/features";
 import { sign, unsign } from "@/lib/security";
 import { ALL_PERMISSIONS, type Permission } from "./permissions";
 
@@ -79,20 +80,25 @@ export type TenantContext = {
   device: { id: string; name: string; email: string } | null;
   tenant: {
     id: string; slug: string; name: string; timezone: string; currency: string; subscriptionStatus: string; logoUrl: string | null;
-    idleLogoutMin: number | null; pinSwitching: boolean; flags: string[];
+    idleLogoutMin: number | null; pinSwitching: boolean; flags: string[]; disabledFeatures: string[];
   };
   role: { id: string; name: string; isOwner: boolean };
   /** The login's staff profile, if any: "own bookings" are this staff member's. */
   staffId: string | null;
   permissions: Permission[];
   can: (p: Permission) => boolean;
+  /** Effective active features after platform global switches, salon entitlements, salon opt-outs and dependencies. */
+  features: Feature[];
+  /** Features allowed for this salon by the platform (layers 1 + 2), before salon-level opt-outs. */
+  entitledFeatures: Feature[];
+  hasFeature: (f: Feature) => boolean;
 };
 
 async function membership(userId: string, tenantId: string | null) {
   // ponytail: first membership wins; add a tenant switcher when someone belongs to two salons.
   return withUser(userId, async (c) => {
     const { rows } = await c.query(
-      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, t.idle_logout_min, t.pin_switching, t.flags,
+      `select t.id, t.slug, t.name, t.timezone, t.currency, t.subscription_status, t.logo_url, t.idle_logout_min, t.pin_switching, t.flags, t.disabled_features,
               m.staff_id, r.id role_id, r.name role_name, r.is_owner,
               coalesce((select s.photo_url from staff s where s.tenant_id = m.tenant_id and s.id = m.staff_id), m.photo_url) photo,
               array(select permission from role_permissions rp where rp.role_id = r.id) permissions
@@ -112,13 +118,21 @@ async function membership(userId: string, tenantId: string | null) {
 export const getTenantContext = cache(async (): Promise<TenantContext> => {
   const user = await currentUser();
   if (!user) redirect("/login");
-  const own = await membership(user.id, null);
+  const [own, platformRow] = await Promise.all([
+    membership(user.id, null),
+    pool.query<{ disabled_features: string[] }>("select disabled_features from platform_settings").then((r) => r.rows[0]),
+  ]);
   if (!own) redirect((user as { role?: string }).role === "admin" ? "/admin" : "/login?error=no-salon"); // platform admins have no salon
   await requireSecondFactor(user.id, own.is_owner);
 
+  const platformDisabled = platformRow?.disabled_features ?? [];
+  const entitledFeatures = resolveEntitledFeatures({ platformDisabled, tenantFlags: own.flags });
+  const features = resolveFeatures({ platformDisabled, tenantFlags: own.flags, tenantDisabled: own.disabled_features });
+  const hasFeature = (f: Feature) => features.includes(f);
+
   let m = own, actor: { id: string; email: string; name: string } = user, device: TenantContext["device"] = null;
-  // 1.80, only while the salon has it on and the platform hasn't switched the feature off (1.07)
-  const acting = own.pin_switching && own.flags.includes("pin_switching") ? unsign((await cookies()).get(ACTING_COOKIE)?.value)?.split(":") : undefined;
+  // 1.80, only while the salon has it on and the feature is enabled (1.07)
+  const acting = own.pin_switching && hasFeature("pin_switching") ? unsign((await cookies()).get(ACTING_COOKIE)?.value)?.split(":") : undefined;
   if (acting?.[0] === (await sessionId()) && acting[1] !== user.id) {
     const [other, { rows: [u] }] = await Promise.all([
       membership(acting[1], own.id),
@@ -133,12 +147,19 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
     device,
     tenant: {
       id: m.id, slug: m.slug, name: m.name, timezone: m.timezone, currency: m.currency, subscriptionStatus: m.subscription_status,
-      logoUrl: m.logo_url, idleLogoutMin: m.idle_logout_min, pinSwitching: m.pin_switching && m.flags.includes("pin_switching"), flags: m.flags,
+      logoUrl: m.logo_url,
+      idleLogoutMin: hasFeature("idle_logout") ? m.idle_logout_min : null,
+      pinSwitching: m.pin_switching && hasFeature("pin_switching"),
+      flags: m.flags,
+      disabledFeatures: m.disabled_features ?? [],
     },
     role: { id: m.role_id, name: m.role_name, isOwner: m.is_owner },
     staffId: m.staff_id,
     permissions,
     can: (p) => permissions.includes(p),
+    features,
+    entitledFeatures,
+    hasFeature,
   };
 });
 
@@ -149,6 +170,20 @@ export const getTenantContext = cache(async (): Promise<TenantContext> => {
 export async function requirePermission(...perms: [Permission, ...Permission[]]) {
   const ctx = await getTenantContext();
   if (!perms.some(ctx.can)) forbidden();
+  return ctx;
+}
+
+/** Ensures a system feature is enabled for the current salon, else 403. */
+export async function requireFeature(feature: Feature) {
+  const ctx = await getTenantContext();
+  if (!ctx.hasFeature(feature)) forbidden();
+  return ctx;
+}
+
+/** Ensures both a system feature is enabled and the user holds at least one of `perms`, else 403. */
+export async function requireFeaturePermission(feature: Feature, ...perms: [Permission, ...Permission[]]) {
+  const ctx = await getTenantContext();
+  if (!ctx.hasFeature(feature) || !perms.some(ctx.can)) forbidden();
   return ctx;
 }
 

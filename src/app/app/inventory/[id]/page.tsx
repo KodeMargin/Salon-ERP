@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
 import { deleteProduct, recordStock, saveProduct } from "../actions";
@@ -18,7 +18,8 @@ const POOLS: Record<string, ("retail" | "pro")[]> = { retail: ["retail"], profes
 
 /** One product: its details, stock on hand by kind (1.62), and its stock ledger (1.61). */
 export default async function ProductPage({ params }: PageProps<"/app/inventory/[id]">) {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("inventory", "inventory:manage");
+  const suppliersOn = hasFeature("suppliers");
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const data = await withUser(user.id, async (c) => {
@@ -29,7 +30,7 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
            from stock_movements m left join sales s on s.tenant_id = m.tenant_id and s.id = m.sale_id
            left join member_profiles($1) u on u.user_id = m.created_by
           where m.tenant_id = $1 and m.product_id = $2 order by m.created_at desc limit 200`, [tenant.id, id]),
-      c.query("select id, name from suppliers where tenant_id = $1 order by name", [tenant.id]),
+      suppliersOn ? c.query("select id, name from suppliers where tenant_id = $1 order by name", [tenant.id]) : { rows: [] },
       c.query("select id, name || ' (' || rate::float8 || '%)' as name from tax_rates where tenant_id = $1 order by name", [tenant.id]),
     ]);
     return { p, moves, suppliers, taxRates };
@@ -50,7 +51,7 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
 
       <div className={`grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem] ${SPLIT}`}>
         <ActionForm action={saveProduct.bind(null, p.id)} submit="Save product">
-          <ProductFields p={p} suppliers={data.suppliers} taxRates={data.taxRates} />
+          <ProductFields p={p} suppliers={data.suppliers} taxRates={data.taxRates} showSupplier={suppliersOn} />
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" name="isActive" defaultChecked={p.is_active} className="size-4 accent-primary" />
             Active (sold at the till, listed for stock)

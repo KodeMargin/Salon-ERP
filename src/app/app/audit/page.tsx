@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PageHeader, Panel, Segmented, StickyHead } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
 
@@ -12,6 +12,7 @@ const ACTION: Record<string, string> = {
   "attendance.added": "Added a shift", "attendance.changed": "Changed a shift", "attendance.deleted": "Deleted a shift",
   "data.exported": "Downloaded all data", "data.imported": "Imported", "support.access_granted": "Let support in",
   "support.access_revoked": "Ended support access", "support.accessed": "Support opened the salon",
+  "tenant.features_changed": "Changed features",
 };
 const ENTITIES = {
   "": "Everything", service: "Prices", booking: "Bookings", customer: "Customers", sale: "Sales", attendance: "Attendance", tenant: "Data and support",
@@ -24,7 +25,7 @@ type Row = {
 
 /** 1.05: what changed in the salon, written by the triggers in db/migrations/007_foundations.sql. Newest first. */
 export default async function AuditPage({ searchParams }: PageProps<"/app/audit">) {
-  const { user, tenant } = await requirePermission("audit:view");
+  const { user, tenant } = await requireFeaturePermission("audit_log", "audit:view");
   const sp = await searchParams;
   const entity = typeof sp.entity === "string" && sp.entity in ENTITIES ? sp.entity : "";
   // ponytail: newest 300 only; add date paging when the log grows.
@@ -40,6 +41,13 @@ export default async function AuditPage({ searchParams }: PageProps<"/app/audit"
   const money = (v: unknown) => (v == null ? "-" : formatPrice(String(v), tenant.currency));
   const detail = (r: Row) => {
     const b = r.before ?? {}, a = r.after ?? {};
+    if (r.action === "tenant.features_changed") {
+      const prev = Array.isArray(b.disabled_features) ? (b.disabled_features as string[]) : [];
+      const next = Array.isArray(a.disabled_features) ? (a.disabled_features as string[]) : [];
+      const off = next.filter((f) => !prev.includes(f));
+      const on = prev.filter((f) => !next.includes(f));
+      return [on.length && `Enabled: ${on.join(", ")}`, off.length && `Disabled: ${off.join(", ")}`].filter(Boolean).join(" · ");
+    }
     if (r.entity === "tenant") return "";
     if (r.entity === "service") return `${formatPrice(String(b.price), tenant.currency, !!b.price_from)} → ${formatPrice(String(a.price), tenant.currency, !!a.price_from)}`;
     if (r.entity === "booking") return `${formatDateTime(new Date(String(b.start_at)), tenant.timezone)} · ${b.status}${a.status ? ` → ${a.status}` : ""}`;

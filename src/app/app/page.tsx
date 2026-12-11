@@ -13,8 +13,12 @@ import { LINES, OCCUPANCY, VISITS } from "./reports/data";
 /** FR-50-52. RLS scopes the list: bookings:view sees the salon, my-bookings:view their own. Totals need reports:view, sales reports:sales. */
 export default async function Dashboard() {
   const ctx = await getTenantContext();
-  const { user, tenant, can } = ctx;
+  const { user, tenant, can, hasFeature } = ctx;
   const all = can("bookings:view");
+  const bookingsOn = hasFeature("bookings");
+  const posOn = hasFeature("pos");
+  const inventoryOn = hasFeature("inventory");
+  const reportsOn = hasFeature("reports");
   const today = localDate(new Date(), tenant.timezone);
   const monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
   const range = (from: string, to: string) => [tenant.id, from, to, tenant.timezone];
@@ -22,32 +26,32 @@ export default async function Dashboard() {
 
   // 1.70: the reports' own queries, for this week (reports/data.ts takes the last day included).
   const thisWeek = [tenant.id, monday, addDays(monday, 6), tenant.timezone, null];
-  const figures = can("reports:view");
+  const figures = can("reports:view") && reportsOn;
 
   const { todays, week, top, low, occ, fresh, sold } = await withUser(user.id, async (c) => {
     const [{ rows: todays }, { rows: [week] }, { rows: top }, { rows: [low] }, { rows: [occ] }, { rows: [fresh] }, { rows: [sold] }] = await Promise.all([
-      c.query(
+      bookingsOn ? c.query(
         `select b.id, b.start_at, b.end_at, b.status, b.price, v.price_from, c.name customer, v.name service, s.name staff
            from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
            join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
           where ${inRange} and b.status <> 'cancelled' order by b.start_at`,
-        range(today, addDays(today, 1))),
-      c.query(
+        range(today, addDays(today, 1))) : { rows: [] },
+      bookingsOn ? c.query(
         `select count(*) filter (where status <> 'cancelled') bookings, count(*) filter (where status = 'no_show') no_shows
            from bookings b where ${inRange}`,
-        range(monday, addDays(monday, 7))),
-      c.query(
+        range(monday, addDays(monday, 7))) : { rows: [{ bookings: 0, no_shows: 0 }] },
+      bookingsOn && figures ? c.query(
         `select v.name, count(*) n from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
           where ${inRange} and b.status not in ('cancelled', 'no_show') group by v.name order by n desc, v.name limit 5`,
-        range(addDays(today, -30), addDays(today, 1))),
+        range(addDays(today, -30), addDays(today, 1))) : { rows: [] },
       // 1.63: RLS counts none without inventory:manage. The notifications centre (1.83) also says when each one runs low.
-      c.query("select count(*)::int n from products where tenant_id = $1 and is_active and retail_stock + pro_stock <= reorder_level", [tenant.id]),
-      ...(figures ? [
+      inventoryOn ? c.query("select count(*)::int n from products where tenant_id = $1 and is_active and retail_stock + pro_stock <= reorder_level", [tenant.id]) : { rows: [{ n: 0 }] },
+      ...(figures && bookingsOn ? [
         c.query(`select coalesce(sum(booked), 0)::float8 booked, coalesce(sum(available), 0)::float8 available from (${OCCUPANCY}) o`, thisWeek),
         c.query(`with ${VISITS} select count(*) filter (where is_new)::int n from p`, thisWeek),
       ] : [{ rows: [] }, { rows: [] }]),
-      can("reports:sales") ? c.query(`with l as (${LINES}) select coalesce(sum(total - tax), 0) net from l`, thisWeek) : { rows: [] },
+      can("reports:sales") && reportsOn && posOn ? c.query(`with l as (${LINES}) select coalesce(sum(total - tax), 0) net from l`, thisWeek) : { rows: [] },
     ]);
     return { todays, week, top, low, occ, fresh, sold };
   });
@@ -55,10 +59,12 @@ export default async function Dashboard() {
   const calendarHref = (p: Record<string, string>) => `/app/calendar?${new URLSearchParams(p)}`;
   const tiles = [
     ...(sold ? [{ label: "Sales this week, before tax", value: formatPrice(sold.net, tenant.currency), key: true }] : []),
-    { label: "Bookings this week", value: week.bookings },
-    { label: "Occupancy this week", value: occ?.available ? `${Math.round((occ.booked / occ.available) * 100)}%` : "-" },
-    { label: "New clients this week", value: fresh?.n ?? 0 },
-    { label: "No-shows this week", value: week.no_shows },
+    ...(bookingsOn ? [
+      { label: "Bookings this week", value: week.bookings },
+      { label: "Occupancy this week", value: occ?.available ? `${Math.round((occ.booked / occ.available) * 100)}%` : "-" },
+      { label: "New clients this week", value: fresh?.n ?? 0 },
+      { label: "No-shows this week", value: week.no_shows },
+    ] : []),
   ];
 
   return (
@@ -71,7 +77,7 @@ export default async function Dashboard() {
             {low.n === 1 ? "1 product is" : `${low.n} products are`} low on stock.
           </Link>
         )}
-        {figures && (
+        {figures && tiles.length > 0 && (
           <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3 2xl:grid-cols-5">
             {tiles.map((t) => (
               <div key={t.label} className={`rounded-2xl p-5 ${t.key ? "surface-brand" : "bg-card shadow-panel"}`}>
@@ -82,9 +88,10 @@ export default async function Dashboard() {
           </dl>
         )}
 
+        {bookingsOn && (
         <Panel className="grid gap-4">
           <PageHeader title="Today's schedule" description={formatDate(today)}>
-            {(all || can("my-bookings:view")) && (
+            {bookingsOn && (all || can("my-bookings:view")) && (
               <Link href="/app/calendar" className={buttonVariants({ variant: "outline" })}>Open calendar</Link>
             )}
           </PageHeader>
@@ -111,8 +118,9 @@ export default async function Dashboard() {
             </ul>
           )}
         </Panel>
+        )}
 
-        {can("reports:view") && (
+        {figures && bookingsOn && (
           <Panel className="grid gap-3">
             <PageHeader title="Top services" description="Last 30 days" />
             {top.length === 0 ? <p className="text-sm text-muted-foreground">No bookings in the last 30 days</p> : (
@@ -131,7 +139,7 @@ export default async function Dashboard() {
         )}
       </div>
 
-      {(all || can("my-bookings:view")) && (
+      {bookingsOn && (all || can("my-bookings:view")) && (
         <aside className="grid gap-4">
           <MiniCalendar date={today} today={today} hrefFor={(d) => calendarHref({ date: d })} />
           <UpNextToday ctx={ctx} />

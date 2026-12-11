@@ -9,7 +9,7 @@ import { dismissChecklist } from "./setup/actions";
 
 /** 1.82: getting started, on the dashboard until everything is done or it's dismissed. Each item checks the data itself. */
 export async function Checklist({ ctx }: { ctx: TenantContext }) {
-  const { user, tenant } = ctx;
+  const { user, tenant, hasFeature } = ctx;
   const [r, settings] = await Promise.all([
     withUser(user.id, async (c) => (await c.query(
       `select t.checklist_dismissed_at is not null dismissed, t.phone is not null or t.address is not null details, t.logo_url is not null logo,
@@ -22,16 +22,16 @@ export async function Checklist({ ctx }: { ctx: TenantContext }) {
          from tenants t where t.id = $1`, [tenant.id])).rows[0]),
     getPlatformSettings(),
   ]);
-  const items = [
-    [r.details, "Add your salon's phone and address", "/app/setup?step=details"],
-    [r.hours, "Set your opening hours", "/app/setup?step=hours"],
-    [r.services, "Add your services", "/app/setup?step=services"],
-    [r.staff, "Add your staff and what they do", "/app/setup?step=staff"],
-    [r.tax, "Add your tax rate, if you charge tax", "/app/setup?step=tax"],
-    [r.logo, "Upload your logo", "/app/settings"],
-    [r.team, "Invite your team to log in", "/app/team"],
-    [r.online, "Share your booking link and take your first online booking", "/app/settings"],
-  ] as const;
+  const items = ([
+    [r.details, "Add your salon's phone and address", "/app/setup?step=details", true],
+    [r.hours, "Set your opening hours", "/app/setup?step=hours", true],
+    [r.services, "Add your services", "/app/setup?step=services", hasFeature("services")],
+    [r.staff, "Add your staff and what they do", "/app/setup?step=staff", hasFeature("staff")],
+    [r.tax, "Add your tax rate, if you charge tax", "/app/setup?step=tax", hasFeature("pos")],
+    [r.logo, "Upload your logo", "/app/settings", true],
+    [r.team, "Invite your team to log in", "/app/team", true],
+    [r.online, "Share your booking link and take your first online booking", "/app/settings", hasFeature("online_booking")],
+  ] as const).filter(([, , , show]) => show);
   const left = items.filter(([done]) => !done).length;
   if (r.dismissed || left === 0) return null;
 

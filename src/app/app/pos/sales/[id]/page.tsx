@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { PAYMENT_METHOD, receiptHtml } from "@/lib/email";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -16,7 +16,7 @@ const refundMethods = payMethods.filter((m) => m.value !== "gift_card");
 
 /** One sale: the invoice (1.51) as the customer sees it, and what can still happen to it (1.48, 1.49, 1.53). */
 export default async function SalePage({ params, searchParams }: PageProps<"/app/pos/sales/[id]">) {
-  const { user, tenant, can } = await requirePermission("sales:view");
+  const { user, tenant, can } = await requireFeaturePermission("pos", "sales:view");
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, id));

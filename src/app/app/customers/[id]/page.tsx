@@ -6,7 +6,7 @@ import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { DETAILS_LINK_DAYS, GENDERS, linkExpired, SOURCES } from "@/lib/customer-details";
 import { withUser } from "@/lib/db";
@@ -28,7 +28,7 @@ const opts = (list: string[], current: string | null) =>
 
 /** FR-46: visit history, total spent, no-shows, notes; FR-47 erasure; §10 profile, preferences, formulas, consent, merge. */
 export default async function CustomerPage({ params, searchParams }: PageProps<"/app/customers/[id]">) {
-  const { user, tenant, can } = await requirePermission("customers:view");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("customers", "customers:view");
   const check = "size-4 accent-primary";
   const { id } = await params;
   const photoError = PHOTO_ERROR[String((await searchParams).photo)];
@@ -89,8 +89,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           {c.anonymised_at && <span>Personal data deleted on {formatDateTime(c.anonymised_at, tenant.timezone)}</span>}
         </p>
       }>
-        {live && can("sales:create") && <Link href={`/app/pos?customer=${c.id}`} className={buttonVariants({ variant: "outline" })}>New sale</Link>}
-        {live && can("bookings:create") && <Link href={`/app/bookings/new?customer=${c.id}`} className={buttonVariants()}>New booking</Link>}
+        {live && hasFeature("pos") && can("sales:create") && <Link href={`/app/pos?customer=${c.id}`} className={buttonVariants({ variant: "outline" })}>New sale</Link>}
+        {live && hasFeature("bookings") && can("bookings:create") && <Link href={`/app/bookings/new?customer=${c.id}`} className={buttonVariants()}>New booking</Link>}
       </PageHeader>
 
       {/* Wide screens: figures, profile, notes, consent and erasure on the left; formulas and history on the right. */}
@@ -137,7 +137,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       )}
       <Alerts alerts={c.alerts} allergies={c.allergies} />
       {c.tags.length > 0 && <p className="flex flex-wrap gap-1">{c.tags.map((t: string) => <Tag key={t} tone="tone-slate">{t}</Tag>)}</p>}
-      {canEdit && (
+      {canEdit && hasFeature("customer_self_update") && (
         <DetailsLink customerId={c.id} name={c.name} phone={c.phone} email={c.email} salon={tenant.name} status={detailsStatus || null} />
       )}
       {live && (
@@ -238,7 +238,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       </div>
 
       <div className="grid gap-6">
-      {live && (
+      {live && hasFeature("customer_formulas") && (
         <section className="grid gap-2">
           <h2 className="font-heading text-xl">Formulas</h2>
           <FormulaList formulas={formulas} tz={tenant.timezone} canDelete={canEdit} />
@@ -257,7 +257,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
           )}
         </section>
       )}
-      {sales.length > 0 && (
+      {hasFeature("pos") && sales.length > 0 && (
         <section className="grid gap-2">
           <h2 className="font-heading text-xl">Sales</h2>
           <ul className="grid gap-1">

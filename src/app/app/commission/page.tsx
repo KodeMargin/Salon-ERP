@@ -3,7 +3,7 @@ import { SelectField } from "@/components/action-form";
 import { PageHeader, Panel } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
 import { commissionReport, reportFilter } from "./data";
@@ -13,7 +13,7 @@ const sum = (rows: Record<string, string>[], k: string) => rows.reduce((a, r) =>
 
 /** 1.58: commission and tips per staff member for any period, with a CSV export. */
 export default async function CommissionPage({ searchParams }: PageProps<"/app/commission">) {
-  const { user, tenant } = await requirePermission("commission:manage");
+  const { user, tenant } = await requireFeaturePermission("commission", "commission:manage");
   const sp = await searchParams;
   const f = reportFilter(sp, tenant.timezone);
   const { staff, lines, all } = await withUser(user.id, async (c) => ({

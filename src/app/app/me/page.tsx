@@ -1,7 +1,7 @@
 import { ActionForm } from "@/components/action-form";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
-import { getTenantContext } from "@/lib/auth/server";
+import { requireFeature } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatHours, formatPeriod, formatTime } from "@/lib/format";
@@ -10,7 +10,7 @@ import { TIME_OFF, TimeOffFields } from "../staff/status";
 
 /** 1.56, 1.59: the login's own staff profile: clock in and out, hours worked, time off requests. */
 export default async function MyTimePage() {
-  const { user, tenant, staffId } = await getTenantContext();
+  const { user, tenant, staffId } = await requireFeature("bookings");
   if (!staffId) {
     return <Panel><PageHeader title="My time" description="Your login isn’t linked to a staff profile, so there are no shifts or time off to show." /></Panel>;
   }

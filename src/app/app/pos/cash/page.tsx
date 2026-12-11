@@ -1,7 +1,7 @@
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { PageHeader, Panel } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { PAYMENT_METHOD } from "@/lib/email";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -16,7 +16,7 @@ type Takings = { method: string; amount: string }[] | null;
  * (1.77): takings by payment method while it was open, and what the count was over or short.
  */
 export default async function CashPage() {
-  const { user, tenant } = await requirePermission("cash:close");
+  const { user, tenant } = await requireFeaturePermission("cash_drawer", "cash:close");
   const { open, moves, history, waiting } = await withUser(user.id, async (c) => {
     const { rows: [open] } = await c.query(
       `select s.id, s.opened_at, s.opening_float, cash_expected(s.id) expected, (select json_agg(t) from cash_takings(s.id) t) takings

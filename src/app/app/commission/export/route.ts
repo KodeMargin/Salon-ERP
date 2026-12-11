@@ -1,12 +1,12 @@
 import type { NextRequest } from "next/server";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { csvResponse } from "@/lib/csv";
 import { withUser } from "@/lib/db";
 import { commissionReport, reportFilter } from "../data";
 
 /** 1.58: the commission and tips report as CSV, same filters as the page. One staff member also gets their lines. */
 export async function GET(req: NextRequest) {
-  const { user, tenant } = await requirePermission("commission:manage");
+  const { user, tenant } = await requireFeaturePermission("commission", "commission:manage");
   const f = reportFilter(Object.fromEntries(req.nextUrl.searchParams), tenant.timezone);
   const { staff, lines } = await withUser(user.id, (c) => commissionReport(c, tenant.id, tenant.timezone, f));
   const rows: unknown[][] = [

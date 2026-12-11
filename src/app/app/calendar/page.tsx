@@ -6,7 +6,7 @@ import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, Segmented } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatPrice, tzCity, tzOffset } from "@/lib/format";
@@ -29,7 +29,7 @@ const REASONS = { break: "Break", meeting: "Meeting", other: "Blocked" } as Reco
 
 /** FR-37: week view (a column per day) and day view (a column per staff member), in the salon's time zone. Without bookings:view, only your own. */
 export default async function CalendarPage({ searchParams }: PageProps<"/app/calendar">) {
-  const ctx = await requirePermission("bookings:view", "my-bookings:view");
+  const ctx = await requireFeaturePermission("bookings", "bookings:view", "my-bookings:view");
   const { user, tenant, can, staffId } = ctx;
   const all = can("bookings:view");
   const sp = await searchParams;

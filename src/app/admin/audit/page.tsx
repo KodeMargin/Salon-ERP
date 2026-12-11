@@ -13,6 +13,8 @@ const ACTION: Record<string, string> = {
   "user.banned": "Banned user", "user.unbanned": "Unbanned user", "user.sessions_revoked": "Signed user out",
   "user.password_reset_sent": "Sent password reset", "admin.granted": "Made admin", "admin.revoked": "Removed admin",
   "admin.invited": "Added admin", "role_template.updated": "Changed role template", "settings.updated": "Changed settings",
+  "platform.features_changed": "Changed global features", "salon.flags_changed": "Changed salon features",
+  "salon.plan_changed": "Changed salon plan", "plan.created": "Created plan", "plan.updated": "Updated plan",
   "permission.granted": "Granted permission", "permission.revoked": "Revoked permission",
 };
 const SOURCES = { "": "Everything", admin: "Platform admins", salon: "Salon permissions" } as const;

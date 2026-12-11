@@ -4,7 +4,7 @@ import { Tag, PageHeader, Panel, Segmented } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { PAYMENT_METHOD } from "@/lib/email";
@@ -16,7 +16,7 @@ import { SALE_STATUS, SALE_TONE } from "./data";
  * emailed again. q: an invoice number, or part of the customer's name or phone.
  */
 export default async function SalesPage({ searchParams }: PageProps<"/app/pos/sales">) {
-  const { user, tenant, can } = await requirePermission("sales:view");
+  const { user, tenant, can } = await requireFeaturePermission("pos", "sales:view");
   const sp = await searchParams;
   const owed = sp.owed === "1";
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";

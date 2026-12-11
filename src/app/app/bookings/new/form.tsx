@@ -2,7 +2,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { localDate } from "@/lib/availability";
 import { countryOptions } from "@/lib/country";
 import { withUser } from "@/lib/db";
@@ -20,7 +20,7 @@ const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
  * the modal. Prefilled from the URL: ?date&time&staff (calendar click), ?walkin=1 (now, next free stylist), ?customer=id.
  */
 export async function NewBookingForm({ sp }: { sp: SP }) {
-  const { user, tenant } = await requirePermission("bookings:create");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:create");
   const customerId = z.uuid().safeParse(one(sp.customer)).data;
   const { services, bundles, staff, country, customer } = await withUser(user.id, async (c) => {
     const [{ rows: services }, { rows: bundles }, { rows: staff }, { rows: [t] }, { rows: [customer] }] = await Promise.all([

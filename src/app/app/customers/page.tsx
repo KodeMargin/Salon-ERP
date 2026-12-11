@@ -4,7 +4,7 @@ import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -21,7 +21,7 @@ const field = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(
 
 /** FR-45: list + search on name, email or phone. 1.39: filter by tag, last visit and spend; sort. */
 export default async function CustomersPage({ searchParams }: PageProps<"/app/customers">) {
-  const { user, tenant, can } = await requirePermission("customers:view");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("customers", "customers:view");
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string).trim().slice(0, 100) : "");
   const q = one("q");
@@ -62,9 +62,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
     <div className="grid gap-3">
       <StickyHead>
       <PageHeader title="Customers">
-        {tenant.flags.includes("data_import") && can("customers:update") && can("bookings:create") &&
+        {hasFeature("data_import") && can("customers:update") && can("bookings:create") &&
           <Link href="/app/settings/import?kind=clients" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
-        {can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
+        {hasFeature("customer_export") && can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </PageHeader>
       <form className="grid gap-3">
         <div className="flex max-w-xl flex-wrap gap-2">

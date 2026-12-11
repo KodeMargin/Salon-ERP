@@ -7,7 +7,7 @@ import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { MENU_CATEGORIES } from "@/lib/service-menu";
@@ -186,7 +186,7 @@ function ResourceFields({ r }: { r?: { id: string; name: string; kind: string; q
 }
 
 export default async function ServicesPage({ searchParams }: PageProps<"/app/services">) {
-  const { user, tenant, can } = await requirePermission("services:view");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("services", "services:view");
   const sp = await searchParams;
   const tab = TABS.find(([k]) => k === sp.tab)?.[0] ?? "services";
   const data = await withUser(user.id, async (c) => {
@@ -293,7 +293,7 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
             title="Add from the salon menu" description="Ready-made services for hair, nails, massage, facials, waxing, lashes and makeup. Tick yours and set your prices.">
             {menu}
           </EditSheet>
-          {tenant.flags.includes("data_import") && can("prices:update") &&
+          {hasFeature("data_import") && can("prices:update") &&
             <Link href="/app/settings/import?kind=services" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
           {newService}
         </>}

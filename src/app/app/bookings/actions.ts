@@ -11,7 +11,7 @@ import {
   deskRules, findOrCreateCustomer, forcedPlan, insertAppointment, loadAvailability, moveLines, newManageToken, notify,
   type LineRequest, type Rules,
 } from "@/lib/booking";
-import { getTenantContext, requirePermission } from "@/lib/auth/server";
+import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
 import { formatDate } from "@/lib/format";
@@ -40,7 +40,7 @@ const NOT_FREE =
  * visit (every line you may change).
  */
 export async function setStatus(id: string, status: string): Promise<FormState> {
-  const { user, tenant, can, staffId } = await getTenantContext();
+  const { user, tenant, can, staffId } = await requireFeature("bookings");
   // Bound args come from the client: check them like form fields.
   if (!isUuid(id) || !STATUSES.includes(status)) return { error: "Unknown booking." };
   if (status === "cancelled" && !can("bookings:cancel")) return { error: "You don’t have permission to cancel bookings." };
@@ -83,7 +83,7 @@ export async function setStatus(id: string, status: string): Promise<FormState> 
 
 /** 1.22: cancels this visit and every later one in its series. The customer is emailed about this visit only. */
 export async function cancelFollowing(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:cancel");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:cancel");
   if (!isUuid(id)) return { error: "Unknown booking." };
   const n = await withUser(user.id, async (c) => (await c.query(
     `with me as (select b.start_at, a.series_id from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
@@ -101,7 +101,7 @@ export async function cancelFollowing(id: string): Promise<FormState> {
 
 /** FR-43 */
 export async function saveNote(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:update");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:update");
   if (!isUuid(id)) return { error: "Unknown booking." };
   const note = optional(1000).safeParse(form.get("note") ?? "");
   if (!note.success) return { error: "Notes can be at most 1000 characters." };
@@ -125,7 +125,7 @@ const when = z.object({
  * 1.22 "this and following": later visits of the series move by the same days and local time, staff swapped likewise.
  */
 export async function moveBooking(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:update");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:update");
   if (!isUuid(id)) return { error: "Unknown booking." };
   const input = when.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -187,7 +187,7 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
  * No availability check: the desk can book anything the DB allows; a clash (23P01) is refused and the card goes back.
  */
 export async function dragBooking(id: string, date: string, time: string, lengthMin: number, staffId: string | null): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:update");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:update");
   const ok = z.object({ id: z.uuid(), date: z.iso.date(), time: hhmm, lengthMin: z.number().int().min(5).max(720), staffId: z.uuid().nullable() })
     .safeParse({ id, date, time, lengthMin, staffId });
   if (!ok.success) return { error: "That move didn't work. Try again." };
@@ -280,7 +280,7 @@ function occurrences(m: z.infer<typeof manual>): string[] | string {
  * real overlap. A series books every date that's free and lists the ones that aren't.
  */
 export async function createManualBooking(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:create");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:create");
   const input = manual.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const m = input.data;
@@ -346,7 +346,7 @@ const blockSchema = z.object({
 });
 
 export async function addBlock(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("bookings:update");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:update");
   const input = blockSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const b = input.data;
@@ -359,7 +359,7 @@ export async function addBlock(_: FormState, form: FormData): Promise<FormState>
 }
 
 export async function deleteBlock(id: string) {
-  const { user, tenant } = await requirePermission("bookings:update");
+  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:update");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from blocks where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();

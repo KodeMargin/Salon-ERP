@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { receiptHtml } from "@/lib/email";
 import { loadSale, toReceipt } from "../../data";
@@ -17,7 +17,7 @@ const PAPER = {
 
 /** 1.49: the receipt alone, as a document for the salon's printer, printed by the sale's Print button through a hidden frame. */
 export async function GET(_: Request, ctx: RouteContext<"/app/pos/sales/[id]/receipt">) {
-  const { user, tenant } = await requirePermission("sales:view");
+  const { user, tenant } = await requireFeaturePermission("pos", "sales:view");
   const { id } = await ctx.params;
   if (!z.uuid().safeParse(id).success) return new Response("Not found", { status: 404 });
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, id));

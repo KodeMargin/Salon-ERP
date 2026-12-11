@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { z } from "zod";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { BookingModal } from "../../../bookings/booking-modal";
 import { BookingDetail } from "../../../bookings/panel";
 
@@ -25,7 +25,7 @@ export default function BookingModalPage({ params }: PageProps<"/app/bookings/[i
 }
 
 async function Detail({ params }: Pick<PageProps<"/app/bookings/[id]">, "params">) {
-  const [ctx, { id }] = await Promise.all([requirePermission("bookings:view", "my-bookings:view"), params]);
+  const [ctx, { id }] = await Promise.all([requireFeaturePermission("bookings", "bookings:view", "my-bookings:view"), params]);
   if (!z.uuid().safeParse(id).success) return <p className="text-muted-foreground">This booking doesn&apos;t exist.</p>;
   return <BookingDetail id={id} ctx={ctx} />;
 }

@@ -4,7 +4,7 @@ import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { MAX_GALLERY, siteSchema } from "@/lib/site";
 import { Bucket, imageType, LOGO_TYPES, s3 } from "@/lib/storage";
@@ -16,7 +16,7 @@ const pageSchema = siteSchema.pick({ theme: true, tagline: true, sections: true 
 const brandColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Pick a brand colour.");
 
 export async function saveSite(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   let raw: unknown;
   try { raw = JSON.parse(String(form.get("site"))); } catch { return { error: "Something went wrong. Reload the page and try again." }; }
   const input = pageSchema.safeParse(raw);
@@ -63,7 +63,7 @@ async function dropPhoto(tenantId: string, key: unknown) {
 }
 
 export async function saveCover(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   const key = await storePhoto(tenant.id, form);
   if (typeof key !== "string") return key;
   const old = await withUser(user.id, async (c) => {
@@ -77,7 +77,7 @@ export async function saveCover(_: FormState, form: FormData): Promise<FormState
 }
 
 export async function removeCover(): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   const old = await withUser(user.id, async (c) => {
     const { rows: [t] } = await c.query("select site->>'cover' cover from tenants where id = $1 for update", [tenant.id]);
     await c.query(`update tenants set site = site || '{"cover": null}' where id = $1`, [tenant.id]);
@@ -91,7 +91,7 @@ export async function removeCover(): Promise<FormState> {
 const gallery = "coalesce(site->'gallery', '[]')";
 
 export async function addPhoto(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   const full = `You can show up to ${MAX_GALLERY} photos. Remove one to add another.`;
   const count = await withUser(user.id, async (c) =>
     (await c.query(`select jsonb_array_length(${gallery}) n from tenants where id = $1`, [tenant.id])).rows[0]?.n ?? 0);
@@ -115,7 +115,7 @@ export async function addPhoto(_: FormState, form: FormData): Promise<FormState>
 
 /** A gallery photo's remove button (a plain form action, like moveCategory). */
 export async function removePhoto(key: string) {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   // Delete the object only if it was in the gallery (not, say, the cover).
   const { rowCount } = await withUser(user.id, (c) =>
     c.query(`update tenants set site = jsonb_set(site, '{gallery}', ${gallery} - $2::text) where id = $1 and ${gallery} ? $2`, [tenant.id, key]));
@@ -128,7 +128,7 @@ const categoryId = z.uuid();
 
 /** A service category's photo, for the "Photo cards" menu. categoryId comes from the client (bound): checked here. */
 export async function saveServicePhoto(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   if (!categoryId.safeParse(id).success) return { error: "That category no longer exists. Reload the page." };
   const found = await withUser(user.id, async (c) =>
     (await c.query("select 1 from service_categories where tenant_id = $1 and id = $2", [tenant.id, id])).rowCount);
@@ -147,7 +147,7 @@ export async function saveServicePhoto(id: string, _: FormState, form: FormData)
 
 /** A category photo's remove button (a plain form action). */
 export async function removeServicePhoto(id: string) {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   if (!categoryId.safeParse(id).success) return;
   const old = await withUser(user.id, async (c) => {
     const { rows: [t] } = await c.query(`select ${photos}->>$2::text old from tenants where id = $1 for update`, [tenant.id, id]);

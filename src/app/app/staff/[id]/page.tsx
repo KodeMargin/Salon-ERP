@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatHours, formatPeriod, formatPrice, WEEK } from "@/lib/format";
@@ -26,7 +26,7 @@ type Range = { weekday: number; start: string; end: string };
 const TABS = ["profile", "services", "hours", "time-off", "attendance", "commission"];
 
 export default async function StaffMemberPage({ params, searchParams }: PageProps<"/app/staff/[id]">) {
-  const { user, tenant, can, role: me } = await requirePermission("staff:view");
+  const { user, tenant, can, hasFeature, role: me } = await requireFeaturePermission("staff", "staff:view");
   const readOnly = !can("staff:manage"); // a disabled <fieldset> disables every control in it
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
@@ -70,7 +70,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
     ]);
     return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles, levels, rules, categories, products, shifts };
   });
-  const commission = can("commission:manage");
+  const commission = can("commission:manage") && hasFeature("commission");
   const rate = (r: { pct: string | null; fixed: string | null }) => (r.pct !== null ? `${Number(r.pct)}%` : `${formatPrice(r.fixed!, tenant.currency)} per item`);
   const targets = [
     { value: "default", label: "Default (everything else)" },

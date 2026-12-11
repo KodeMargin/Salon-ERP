@@ -1,10 +1,10 @@
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { csvResponse } from "@/lib/csv";
 import { withUser } from "@/lib/db";
 
 /** FR-48: customers as CSV. */
 export async function GET() {
-  const { user, tenant } = await requirePermission("customers:export");
+  const { user, tenant } = await requireFeaturePermission("customer_export", "customers:export");
   // ponytail: built in memory; stream with a cursor if a salon ever has 100k+ customers.
   const rows = await withUser(user.id, async (c) => (await c.query(
     `select c.name, c.email, c.phone, c.birthday::text birthday, c.gender, c.source, array_to_string(c.tags, ', ') tags, unseal(c.notes) notes, c.created_at,

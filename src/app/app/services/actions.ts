@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser, type Db } from "@/lib/db";
 import { SERVICE_MENU } from "@/lib/service-menu";
 import { checkbox, firstIssue, optional } from "@/lib/validation";
@@ -42,7 +42,7 @@ async function categoryId(c: Db, tenantId: string, name: string | null) {
  * Without prices:update the price fields are disabled and not sent; the price_guard trigger refuses them anyway.
  */
 export async function saveService(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, can } = await requirePermission("services:manage");
+  const { user, tenant, can } = await requireFeaturePermission("services", "services:manage");
   const input = serviceSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const s = input.data;
@@ -109,7 +109,7 @@ async function reorder(c: Db, table: "services" | "service_categories" | "bundle
 
 /** Within its category. */
 export async function moveService(id: string, dir: "up" | "down") {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query(
@@ -123,7 +123,7 @@ export async function moveService(id: string, dir: "up" | "down") {
 
 /** 1.13: category order, followed by the booking page. */
 export async function moveCategory(id: string, dir: "up" | "down") {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, async (c) => {
     const { rows } = await c.query("select id from service_categories where tenant_id = $1 order by sort_order, name, id", [tenant.id]);
@@ -133,7 +133,7 @@ export async function moveCategory(id: string, dir: "up" | "down") {
 }
 
 export async function deleteService(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   if (!isUuid(id)) return { error: "Unknown service." };
   try {
     await withUser(user.id, (c) => c.query("delete from services where id = $1 and tenant_id = $2", [id, tenant.id]));
@@ -157,7 +157,7 @@ const bundleSchema = z.object({
 });
 
 export async function saveBundle(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, can } = await requirePermission("services:manage");
+  const { user, tenant, can } = await requireFeaturePermission("services", "services:manage");
   const input = bundleSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const b = input.data;
@@ -184,7 +184,7 @@ export async function saveBundle(_: FormState, form: FormData): Promise<FormStat
 }
 
 export async function deleteBundle(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   if (!isUuid(id)) return { error: "Unknown package." };
   await withUser(user.id, (c) => c.query("delete from bundles where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
@@ -201,7 +201,7 @@ const resourceSchema = z.object({
 });
 
 export async function saveResource(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   const input = resourceSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const r = input.data;
@@ -213,7 +213,7 @@ export async function saveResource(_: FormState, form: FormData): Promise<FormSt
 }
 
 export async function deleteResource(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
   if (!isUuid(id)) return { error: "Unknown resource." };
   await withUser(user.id, (c) => c.query("delete from resources where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
@@ -226,7 +226,7 @@ export async function deleteResource(id: string): Promise<FormState> {
  * Menu names come from the menu, not the form; ones the salon already has (any case) are skipped.
  */
 export async function addFromMenu(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, can } = await requirePermission("services:manage");
+  const { user, tenant, can } = await requireFeaturePermission("services", "services:manage");
   const pricing = can("prices:update");
   const picks: { category: string; name: string; minutes: number; price: string; staff: string[] }[] = [];
   for (const pick of form.getAll("pick").map(String)) {

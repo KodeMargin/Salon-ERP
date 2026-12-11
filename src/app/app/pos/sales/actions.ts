@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { pool, withUser, type Db } from "@/lib/db";
 import { findOrCreateCustomer } from "@/lib/booking";
 import { toE164 } from "@/lib/country";
@@ -96,13 +96,22 @@ function payFor(raw: z.infer<typeof payment>[], due: number) {
  * raising a "from" price. Discounts need sales:discount, and above the salon's limit sales:discount-over-limit.
  */
 export async function checkout(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, can } = await requirePermission("sales:create");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("pos", "sales:create");
   const money = (c: number) => formatPrice(fromCents(c), tenant.currency);
   let raw: unknown;
   try { raw = JSON.parse(String(form.get("cart"))); } catch { return { error: "Something went wrong with the cart. Reload the page." }; }
   const input = cartSchema.safeParse(raw);
   if (!input.success) return { error: firstIssue(input.error) };
   const cart = input.data;
+  if (!hasFeature("gift_cards") && (cart.lines.some((l) => l.kind === "gift_card") || cart.payments.some((p) => p.method === "gift_card"))) {
+    return { error: "Gift cards are switched off for this salon." };
+  }
+  if (!hasFeature("inventory") && cart.lines.some((l) => l.kind === "product")) {
+    return { error: "Inventory is switched off for this salon." };
+  }
+  if (!hasFeature("discounts") && (cart.billDiscount.trim() !== "" || cart.lines.some((l) => l.discount.trim() !== ""))) {
+    return { error: "Checkout discounts are switched off for this salon." };
+  }
 
   let result: { id: string; change: number };
   try {
@@ -229,7 +238,7 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
 
 /** 1.53: pays off what's still owed on a sale, in one go or bit by bit. */
 export async function takePayment(saleId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("sales:create");
+  const { user, tenant } = await requireFeaturePermission("pos", "sales:create");
   if (!z.uuid().safeParse(saleId).success) return { error: "Unknown sale." };
   const input = payment.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -262,7 +271,7 @@ const refundSchema = z.object({
  * A gift card sold on the sale goes back only if it hasn't been used. The audit log keeps the reason (refunds_audit).
  */
 export async function refundSale(saleId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("sales:refund");
+  const { user, tenant } = await requireFeaturePermission("pos", "sales:refund");
   if (!z.uuid().safeParse(saleId).success) return { error: "Unknown sale." };
   const input = refundSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -319,7 +328,7 @@ export async function refundSale(saleId: string, _: FormState, form: FormData): 
 
 /** 1.49: emails the receipt to the customer, or to any address typed at the desk. */
 export async function emailReceipt(saleId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("sales:view");
+  const { user, tenant } = await requireFeaturePermission("pos", "sales:view");
   const to = z.email("Enter a valid email.").safeParse(String(form.get("email") ?? "").trim().toLowerCase());
   if (!to.success) return { error: firstIssue(to.error) };
   if (!z.uuid().safeParse(saleId).success) return { error: "Unknown sale." };

@@ -1,4 +1,4 @@
-import { getTenantContext } from "@/lib/auth/server";
+import { requireFeature } from "@/lib/auth/server";
 import { cell } from "@/lib/csv";
 import { transaction, withDataKey } from "@/lib/db";
 import { localDate } from "@/lib/availability";
@@ -12,7 +12,7 @@ const SECRET = /hash|secret|token/;
  * with or without a policy) and always filtered by this salon; the download is in the audit log.
  */
 export async function GET() {
-  const { user, tenant, role } = await getTenantContext();
+  const { user, tenant, role } = await requireFeature("data_export");
   if (!role.isOwner) return new Response("Only the salon's owner can export all its data.", { status: 403 });
 
   const files = await transaction(async (c) => {

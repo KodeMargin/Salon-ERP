@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { PageHeader, Panel } from "@/components/page-header";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatPrice, formatTime } from "@/lib/format";
@@ -15,7 +15,7 @@ import { waitingToPay, type Waiting } from "./data";
  * (so part can go on their balance); neither is a walk-in sale.
  */
 export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos">) {
-  const { user, tenant, can } = await requirePermission("sales:create", "sales:view", "cash:close"); // any POS tab
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("pos", "sales:create", "sales:view", "cash:close"); // any POS tab
   if (!can("sales:create")) redirect(can("sales:view") ? "/app/pos/sales" : "/app/pos/cash");
   const sp = await searchParams;
   const appointmentId = z.uuid().safeParse(sp.appointment).data ?? null;
@@ -71,9 +71,10 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
         currency={tenant.currency}
         inclusive={data.t.prices_include_tax}
         limitPct={data.t.limit_pct}
-        can={{ discount: can("sales:discount"), overLimit: can("sales:discount-over-limit"), price: can("prices:update") }}
+        can={{ discount: can("sales:discount") && hasFeature("discounts"), overLimit: can("sales:discount-over-limit") && hasFeature("discounts"), price: can("prices:update") }}
+        giftCards={hasFeature("gift_cards")}
         services={data.services}
-        products={data.products}
+        products={hasFeature("inventory") ? data.products : []}
         levelPrices={data.levelPrices}
         staff={data.staff}
         appointmentId={appointmentId}

@@ -31,9 +31,10 @@ const count = z.string().trim().refine((s) => s === "" || /^-?\d{1,6}$/.test(s),
  */
 export async function importRows(kind: ImportKind, rows: Record<string, string>[], dryRun: boolean): Promise<ImportResult> {
   if (!(kind in PERMS)) return { error: "Pick what to import." };
-  const { user, tenant, can } = await requirePermission("customers:update", "services:manage", "inventory:manage", "staff:manage");
+  const { user, tenant, can, hasFeature } = await requirePermission("customers:update", "services:manage", "inventory:manage", "staff:manage");
   if (!PERMS[kind].every(can)) return { error: `You need ${PERMS[kind].join(" and ")} to import ${kind}.` };
-  if (!tenant.flags.includes("data_import")) return { error: "Import is switched off for this salon." };
+  const targetFeature = { clients: "customers", services: "services", products: "inventory", staff: "staff" } as const;
+  if (!hasFeature("data_import") || !hasFeature(targetFeature[kind])) return { error: "Import is switched off for this salon." };
   if (!Array.isArray(rows) || rows.length === 0) return { error: "The file has no rows." };
   if (rows.length > MAX_IMPORT_ROWS) return { error: `At most ${MAX_IMPORT_ROWS} rows at a time. Split the file.` };
   const keys = IMPORT_FIELDS[kind].map((f) => f.key);

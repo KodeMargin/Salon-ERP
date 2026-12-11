@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FeatureTogglesForm } from "@/components/feature-toggles";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { pool } from "@/lib/db";
 import { formatDate } from "@/lib/format";
 import { impersonate, inviteOwner, setSubscription, updateBilling } from "../../actions";
 import { setFlags, setPlan } from "../../plans/actions";
-import { FLAGS } from "@/lib/plans";
+import { isFeature, type Feature } from "@/lib/features";
 import { PaymentForm } from "../../billing/payment-form";
 import { STATUSES, StatusBadge } from "../../status";
 
@@ -103,23 +104,34 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
         <Panel className={card}>
           <h2 className="text-lg font-medium">Plan</h2>
           <p className="text-sm text-muted-foreground">Limits staff and bookings a month; the salon&apos;s monthly fee becomes the plan&apos;s.</p>
-          <form action={setPlan.bind(null, t.id)} className="flex items-center gap-2">
-            <SelectField label="Plan" hideLabel name="planId" defaultValue={t.plan_id ?? ""} className="w-44"
-              options={[{ value: "", label: "No plan" }, ...plans.filter((p) => p.is_active || p.id === t.plan_id).map((p) => ({ value: p.id, label: p.name }))]} />
-            <Button type="submit" variant="outline">Save</Button>
+          <form action={setPlan.bind(null, t.id)} className="grid gap-2">
+            <div className="flex items-center gap-2">
+              <SelectField label="Plan" hideLabel name="planId" defaultValue={t.plan_id ?? ""} className="w-44"
+                options={[{ value: "", label: "No plan" }, ...plans.filter((p) => p.is_active || p.id === t.plan_id).map((p) => ({ value: p.id, label: p.name }))]} />
+              <Button type="submit" variant="outline">Save</Button>
+            </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <input type="checkbox" name="syncFeatures" defaultChecked className="size-3.5 accent-primary" />
+              Also sync this salon&apos;s entitled features to the plan
+            </label>
           </form>
         </Panel>
 
-        <Panel className={card}>
+        <Panel className={`${card} md:col-span-2`}>
           <h2 className="text-lg font-medium">Features</h2>
-          <form action={setFlags.bind(null, t.id)} className="grid gap-2">
-            {Object.entries(FLAGS).map(([k, label]) => (
-              <label key={k} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" name="flag" value={k} defaultChecked={t.flags.includes(k)} className="size-4 accent-primary" /> {label}
-              </label>
-            ))}
-            <Button type="submit" variant="outline" className="w-fit">Save</Button>
-          </form>
+          <p className="text-sm text-muted-foreground">
+            Features entitled for this salon. Salons can turn off entitled features in their own Settings, but can never enable features unchecked here.
+          </p>
+          <FeatureTogglesForm
+            action={setFlags.bind(null, t.id)}
+            submit="Save features"
+            name="flag"
+            initialEnabled={(t.flags as string[]).filter(isFeature)}
+            badges={Object.fromEntries([
+              ...(t.disabled_features as string[]).filter(isFeature).map((f: Feature) => [f, { text: "Off by salon", tone: "tone-grey" as const }]),
+              ...(settings.disabled_features ?? []).filter(isFeature).map((f: Feature) => [f, { text: "Off globally", tone: "tone-sand" as const }]),
+            ])}
+          />
         </Panel>
 
         <Panel className={`${card} md:col-span-2`}>

@@ -2,6 +2,7 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FeatureTogglesForm } from "@/components/feature-toggles";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { HoursForm } from "./hours-form";
@@ -12,10 +13,11 @@ import { requirePermission } from "@/lib/auth/server";
 import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { appUrl, cancelled, confirmation, reminder, rescheduled, TEMPLATES, type BookingDetails, type Template, type TemplateEvent } from "@/lib/email";
+import { ALL_FEATURES, type Feature } from "@/lib/features";
 import { formatDate, formatDateTime, tzOptions } from "@/lib/format";
 import {
   addClosure, addTaxRate, deleteClosure, deleteTaxRate, removeLogo, resetTemplate, saveDiscountLimit, saveLogo, saveProfile, saveReceipt,
-  saveReminders, saveRules, saveSecurity, saveTaxMode, saveTemplate, setSupportAccess,
+  saveReminders, saveRules, saveSecurity, saveTaxMode, saveTemplate, saveTenantFeatures, setSupportAccess,
 } from "./actions";
 
 const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
@@ -23,8 +25,10 @@ const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: 
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
 export default async function SettingsPage() {
-  const { user, tenant, can, role } = await requirePermission("settings:view");
-  const imports = importKinds(tenant.flags, can);
+  const { user, tenant, can, role, features, entitledFeatures, hasFeature } = await requirePermission("settings:view", "features:manage");
+  const canViewSettings = can("settings:view");
+  const canManageFeatures = can("features:manage");
+  const imports = importKinds(features, can);
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
   const { t, hours, closures, rates, templates, plan } = await withUser(user.id, async (c) => {
     const [t, hours, closures, rates, templates, plan] = await Promise.all([
@@ -48,22 +52,28 @@ export default async function SettingsPage() {
     return { t: t.rows[0], hours: hours.rows, closures: closures.rows, rates: rates.rows, templates: templates.rows, plan: plan.rows[0] };
   });
 
+  const lockedFeatures: Feature[] = ALL_FEATURES.filter((f) => !entitledFeatures.includes(f));
+  const defaultTab = canViewSettings ? "profile" : "features";
+
   return (
-    <Tabs defaultValue="profile" className="gap-3">
+    <Tabs defaultValue={defaultTab} className="gap-3">
         <StickyHead>
-        <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, and your booking link." />
+        <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, features, and your booking link." />
         <TabsList>
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          <TabsTrigger value="hours">Hours</TabsTrigger>
-          <TabsTrigger value="rules">Booking rules</TabsTrigger>
-          <TabsTrigger value="closures">Closures</TabsTrigger>
-          <TabsTrigger value="tax">Tax &amp; checkout</TabsTrigger>
-          <TabsTrigger value="emails">Emails</TabsTrigger>
-          <TabsTrigger value="texts">Text messages</TabsTrigger>
-          <TabsTrigger value="online">Online booking</TabsTrigger>
-          <TabsTrigger value="security">Security</TabsTrigger>
-          <TabsTrigger value="plan">Your Plan</TabsTrigger>
-          <TabsTrigger value="data">Master Data</TabsTrigger>
+          {canViewSettings && <>
+            <TabsTrigger value="profile">Profile</TabsTrigger>
+            <TabsTrigger value="hours">Hours</TabsTrigger>
+            <TabsTrigger value="rules">Booking rules</TabsTrigger>
+            <TabsTrigger value="closures">Closures</TabsTrigger>
+            {hasFeature("pos") && <TabsTrigger value="tax">Tax &amp; checkout</TabsTrigger>}
+            {hasFeature("email_notifications") && <TabsTrigger value="emails">Emails</TabsTrigger>}
+            {hasFeature("text_messages") && <TabsTrigger value="texts">Text messages</TabsTrigger>}
+            {hasFeature("online_booking") && <TabsTrigger value="online">Online booking</TabsTrigger>}
+            <TabsTrigger value="security">Security</TabsTrigger>
+            <TabsTrigger value="plan">Your Plan</TabsTrigger>
+            {(hasFeature("data_import") || hasFeature("data_export")) && <TabsTrigger value="data">Master Data</TabsTrigger>}
+          </>}
+          {canManageFeatures && <TabsTrigger value="features">Features</TabsTrigger>}
         </TabsList>
         </StickyHead>
         <Panel>
@@ -205,11 +215,13 @@ export default async function SettingsPage() {
             </ActionForm>
           </section>
 
+          {hasFeature("discounts") && (
           <ActionForm action={saveDiscountLimit} submit="Save discount limit">
             <Field label="Discount limit (% of the bill, blank = no limit)" name="limit" type="number" inputMode="decimal" min={0} max={100} step={0.01}
               defaultValue={t.discount_limit_pct ?? ""} />
             <p className="text-xs text-muted-foreground">Bigger discounts at checkout need someone who can approve large discounts. Each one is in the audit log.</p>
           </ActionForm>
+          )}
           </div>
 
           <section className="grid gap-3">
@@ -249,20 +261,25 @@ export default async function SettingsPage() {
         </TabsContent>
 
         <TabsContent value="online" className="grid items-start gap-6 lg:grid-cols-2">
-          <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} />
+          <OnlineBooking url={`${appUrl()}/${t.slug}`} name={t.name} siteBuilder={hasFeature("site_builder")} />
         </TabsContent>
 
         <TabsContent value="security" className="grid items-start gap-8 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
+            {(hasFeature("idle_logout") || hasFeature("pin_switching")) && (
             <ActionForm action={saveSecurity} submit="Save security settings">
-              <Field label="Sign out after no activity for (minutes, blank = never)" name="idleLogout" type="number" min={5} max={720}
-                defaultValue={t.idle_logout_min ?? ""} />
-              {t.flags.includes("pin_switching") ? <label className="flex items-start gap-2 text-sm">
+              {hasFeature("idle_logout") ? (
+                <Field label="Sign out after no activity for (minutes, blank = never)" name="idleLogout" type="number" min={5} max={720}
+                  defaultValue={t.idle_logout_min ?? ""} />
+              ) : <input type="hidden" name="idleLogout" value={t.idle_logout_min ?? ""} />}
+              {hasFeature("pin_switching") ? <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" name="pinSwitching" defaultChecked={t.pin_switching} className="mt-0.5 size-4 accent-primary" />
                 <span>Shared front-desk device: people switch who&apos;s working with a PIN (Switch user in the account menu). Each person sets their PIN under Account and security.</span>
               </label> : <input type="hidden" name="pinSwitching" value={t.pin_switching ? "on" : ""} />}
             </ActionForm>
+            )}
           </fieldset>
+          {hasFeature("support_access") && (
           <section className="grid gap-3">
             <h2 className="font-medium">Support access</h2>
             <p className="text-sm text-muted-foreground">
@@ -279,6 +296,7 @@ export default async function SettingsPage() {
               </ActionForm>
             ) : <p className="text-xs text-muted-foreground">Only the owner can change this.</p>}
           </section>
+          )}
         </TabsContent>
 
         <TabsContent value="plan" className="grid max-w-xl items-start gap-8">
@@ -300,6 +318,7 @@ export default async function SettingsPage() {
               <ImportTabs kinds={imports} />
             </section>
           )}
+          {hasFeature("data_export") && (
           <section className="grid gap-3">
             <h2 className="font-medium">Download all data</h2>
             {role.isOwner ? <>
@@ -307,7 +326,26 @@ export default async function SettingsPage() {
               <Link href="/app/settings/export" prefetch={false} className={buttonVariants({ variant: "outline", className: "w-fit" })}>Download all data</Link>
             </> : <p className="text-xs text-muted-foreground">Only the owner can download all data.</p>}
           </section>
+          )}
         </TabsContent>
+
+        {canManageFeatures && (
+        <TabsContent value="features" className="grid gap-4">
+          <div className="grid gap-1">
+            <h2 className="font-medium">System features</h2>
+            <p className="text-sm text-muted-foreground">
+              Turn off modules your salon doesn&apos;t use to keep the workspace clean. Turning a feature off hides it without deleting any data; you can switch it back on at any time.
+            </p>
+          </div>
+          <FeatureTogglesForm
+            action={saveTenantFeatures}
+            submit="Save features"
+            initialEnabled={features}
+            locked={lockedFeatures}
+            badges={Object.fromEntries(lockedFeatures.map((f) => [f, { text: "Not in your plan", tone: "tone-sand" as const }]))}
+          />
+        </TabsContent>
+        )}
         </Panel>
     </Tabs>
   );
@@ -316,15 +354,17 @@ export default async function SettingsPage() {
 const snippet = "h-auto w-full rounded-lg bg-muted p-2 font-mono text-xs";
 
 /** 1.34: the booking link, the embed for the salon's own website, and where to paste the link on social profiles. */
-function OnlineBooking({ url, name }: { url: string; name: string }) {
+function OnlineBooking({ url, name, siteBuilder }: { url: string; name: string; siteBuilder: boolean }) {
   const iframe = `<iframe src="${url}/embed" title="Book at ${name.replace(/["<>&]/g, "")}" style="width:100%;min-height:900px;border:0" loading="lazy"></iframe>`;
   return (
     <>
+      {siteBuilder && (
       <section className="grid gap-2 lg:col-span-2">
         <h2 className="font-medium">Your booking page</h2>
         <p className="text-sm text-muted-foreground">Pick a theme, add a cover photo and gallery, and choose which sections show and in what order.</p>
         <Link href="/app/settings/site" className={buttonVariants({ className: "w-fit" })}>Customize your booking page</Link>
       </section>
+      )}
       <section className="grid gap-2">
         <h2 className="font-medium">Your booking link</h2>
         <textarea readOnly rows={1} className={snippet} value={url} aria-label="Booking link" />

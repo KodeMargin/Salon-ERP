@@ -2,7 +2,7 @@
 import { sha256 } from "@/lib/auth/server";
 import { transaction, withDataKey, type Db } from "@/lib/db";
 import { DETAILS_TOKEN, linkExpired } from "@/lib/customer-details";
-import { getPublicTenant } from "../../../data";
+import { getPublicTenant, hasPublicFeature } from "../../../data";
 
 export type DetailsCustomer = {
   id: string; name: string; email: string | null; phone: string | null; bday: string | null; gender: string | null;
@@ -29,7 +29,7 @@ export async function findDetailsCustomer(db: Db, tenantId: string, token: strin
 /** Everything the form needs: the salon, the customer, the stylists to pick from and the consent already given. */
 export async function loadDetailsForm(slug: string, token: string) {
   const t = await getPublicTenant(slug);
-  if (!t) return null;
+  if (!t || !hasPublicFeature(t, "customer_self_update")) return null;
   return transaction(async (db) => {
     const c = await findDetailsCustomer(db, t.id, token);
     if (!c) return { t, c: null, staff: [], consents: [] };

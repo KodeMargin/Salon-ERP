@@ -6,7 +6,7 @@ import type { FormState } from "@/components/action-form";
 import { toE164, type CountryCode } from "@/lib/country";
 import { GENDERS, MARKETING_CHANNELS, SOURCES } from "@/lib/customer-details";
 import { transaction } from "@/lib/db";
-import { getPublicTenant } from "../../../data";
+import { getPublicTenant, hasPublicFeature } from "../../../data";
 import { findDetailsCustomer } from "./find-details";
 
 const INVALID = { error: "This link is no longer valid. Ask the salon to send you a new one." };
@@ -35,7 +35,7 @@ const schema = z.object({
  */
 export async function submitDetails(slug: string, token: string, _: FormState, form: FormData): Promise<FormState> {
   const t = await getPublicTenant(slug);
-  if (!t) return INVALID;
+  if (!t || !hasPublicFeature(t, "customer_self_update")) return INVALID;
   if (form.get("website")) redirect(`/${slug}/details/${token}?done=1`); // honeypot: bots get the thank-you page
   if (form.get("dataConsent") !== "yes") return { error: "Please tick the consent box to confirm the salon can store your details." };
   const fields = Object.fromEntries(Object.keys(schema.shape).map((k) => [k, String(form.get(k) ?? "")]));

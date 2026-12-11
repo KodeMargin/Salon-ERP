@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatPrice } from "@/lib/format";
 import { firstIssue } from "@/lib/validation";
@@ -12,7 +12,7 @@ const amount = z.string().trim().regex(/^\d{1,8}(\.\d{1,2})?$/, "Enter amounts l
 
 /** 1.52: one drawer per salon is open at a time (cash_sessions_one_open). */
 export async function openDrawer(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("cash:close");
+  const { user, tenant } = await requireFeaturePermission("cash_drawer", "cash:close");
   const float = amount.safeParse(form.get("float"));
   if (!float.success) return { error: firstIssue(float.error) };
   try {
@@ -33,7 +33,7 @@ const moveSchema = z.object({
 
 /** Cash put in or taken out for something other than a sale. */
 export async function moveCash(sessionId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("cash:close");
+  const { user, tenant } = await requireFeaturePermission("cash_drawer", "cash:close");
   const input = moveSchema.safeParse(Object.fromEntries(form));
   if (!input.success || !z.uuid().safeParse(sessionId).success) return { error: input.error ? firstIssue(input.error) : "Unknown drawer." };
   const m = input.data;
@@ -49,7 +49,7 @@ export async function moveCash(sessionId: string, _: FormState, form: FormData):
 
 /** Count the drawer and close it: the DB works out what should be there (cash_close trigger); the difference is the variance. */
 export async function closeDrawer(sessionId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("cash:close");
+  const { user, tenant } = await requireFeaturePermission("cash_drawer", "cash:close");
   const counted = amount.safeParse(form.get("counted"));
   if (!counted.success) return { error: firstIssue(counted.error) };
   if (!z.uuid().safeParse(sessionId).success) return { error: "Unknown drawer." };

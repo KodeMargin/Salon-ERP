@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { getTenantContext, requirePermission } from "@/lib/auth/server";
+import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
 import { newManageToken, tokenMatches } from "@/lib/booking";
 import { DETAILS_TOKEN, linkExpired } from "@/lib/customer-details";
 import { pool, withUser } from "@/lib/db";
@@ -17,7 +17,7 @@ import { ALERTS } from "../bookings/status";
 const unknown = { error: "Unknown customer." };
 
 export async function saveCustomerNotes(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const notes = optional(2000).safeParse(form.get("notes") ?? "");
   if (!notes.success) return { error: "Notes can be at most 2000 characters." };
@@ -28,7 +28,7 @@ export async function saveCustomerNotes(id: string, _: FormState, form: FormData
 
 /** 1.27: the standard alerts ticked, plus custom ones separated by commas. */
 export async function saveAlerts(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const custom = String(form.get("custom") ?? "").split(",").map((a) => a.trim()).filter(Boolean);
   const alerts = [...new Set([...form.getAll("alert").map(String).filter((a) => ALERTS.includes(a)), ...custom])];
@@ -52,7 +52,7 @@ async function deletePhoto(key: string | null | undefined) {
  * photo and their address in the message log. Visit history stays as numbers.
  */
 export async function anonymiseCustomer(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:delete");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:delete");
   if (!z.uuid().safeParse(id).success) return unknown;
   if (form.get("confirm") !== "yes") return { error: "Tick the box to confirm. This can't be undone." };
   const old = await withUser(user.id, async (c) => {
@@ -94,7 +94,7 @@ const profileSchema = z.object({
  * when they're removed.
  */
 export async function saveProfile(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const input = profileSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -119,7 +119,7 @@ export type DetailsLinkState = { link?: string; error?: string; ok?: string };
  * With `email`, it's also sent to the customer's email address.
  */
 export async function createDetailsLink(id: string, email: boolean): Promise<DetailsLinkState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customer_self_update", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const { token, hash } = newManageToken();
   const c = await withUser(user.id, async (db) => (await db.query(
@@ -133,7 +133,7 @@ export async function createDetailsLink(id: string, email: boolean): Promise<Det
 
 /** Emails the link already on screen. The token must still be this customer's current one (constant-time check). */
 export async function emailDetailsLink(id: string, link: string): Promise<DetailsLinkState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customer_self_update", "customers:update");
   const token = link.split("/").pop() ?? "";
   if (!z.uuid().safeParse(id).success || !DETAILS_TOKEN.test(token)) return unknown;
   const c = await withUser(user.id, async (db) => (await db.query(
@@ -154,7 +154,7 @@ const CHANNELS = ["email", "sms", "whatsapp"];
 
 /** 1.41: marketing opt-ins per channel. A new tick is recorded as given at the desk now; an untick withdraws it. */
 export async function saveConsents(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;
   const on = CHANNELS.filter((c) => form.getAll("channel").includes(c));
   await withUser(user.id, async (c) => {
@@ -183,7 +183,7 @@ const formulaSchema = z.object({
  * for a customer you can see. staffId and appointmentId come from the form (profile) or are fixed by the booking drawer.
  */
 export async function addFormula(customerId: string, fixed: { staffId?: string; appointmentId?: string } | null, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, can, staffId } = await getTenantContext();
+  const { user, tenant, can, staffId } = await requireFeature("customer_formulas");
   if (!z.uuid().safeParse(customerId).success) return unknown;
   const input = formulaSchema.safeParse({ ...Object.fromEntries(form), ...fixed });
   if (!input.success) return { error: firstIssue(input.error) };
@@ -204,7 +204,7 @@ export async function addFormula(customerId: string, fixed: { staffId?: string; 
 }
 
 export async function deleteFormula(id: string) {
-  const { user, tenant } = await requirePermission("customers:update");
+  const { user, tenant } = await requireFeaturePermission("customer_formulas", "customers:update");
   if (!z.uuid().safeParse(id).success) return;
   await withUser(user.id, (c) => c.query("delete from client_formulas where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();
@@ -215,7 +215,7 @@ export async function deleteFormula(id: string) {
  * `keep` says which survives. Everything moves in one transaction (merge_customers, 012), and the merge is in the audit log.
  */
 export async function mergeCustomers(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("customers:delete");
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:delete");
   const other = String(form.get("other") || form.get("link") || "").match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i)?.[0];
   if (!z.uuid().safeParse(id).success || !other) return { error: "Pick the duplicate, or paste the link to its profile." };
   if (other === id) return { error: "That's this profile. Pick the other one." };

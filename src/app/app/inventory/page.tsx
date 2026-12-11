@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { forbidden } from "next/navigation";
 import { ActionForm, Field } from "@/components/action-form";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, SPLIT, Segmented, Tag, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatPrice } from "@/lib/format";
@@ -15,9 +16,11 @@ const LOW = "retail_stock + pro_stock <= reorder_level";
 
 /** §8: products with stock on hand (1.60-1.62), the low-stock list (1.63) and suppliers (1.64). */
 export default async function InventoryPage({ searchParams }: PageProps<"/app/inventory">) {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("inventory", "inventory:manage");
+  const suppliersOn = hasFeature("suppliers");
   const sp = await searchParams;
   const show = sp.show === "low" || sp.show === "suppliers" ? sp.show : "products";
+  if (show === "suppliers" && !suppliersOn) forbidden();
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
 
   const { products, suppliers, taxRates } = await withUser(user.id, async (c) => {
@@ -29,9 +32,9 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
           where p.tenant_id = $1 and (not $2 or (p.is_active and ${LOW}))
             and ($3 = '' or p.name ilike '%' || $3 || '%' or p.brand ilike '%' || $3 || '%' or p.sku ilike $3 || '%' or p.barcode = $3)
           order by not p.is_active, p.name`, [tenant.id, show === "low", q]),
-      c.query(
+      suppliersOn ? c.query(
         `select s.*, array(select name from products p where p.tenant_id = s.tenant_id and p.supplier_id = s.id order by name) products
-           from suppliers s where s.tenant_id = $1 order by s.name`, [tenant.id]),
+           from suppliers s where s.tenant_id = $1 order by s.name`, [tenant.id]) : { rows: [] },
       c.query("select id, name || ' (' || rate::float8 || '%)' as name from tax_rates where tenant_id = $1 order by name", [tenant.id]),
     ]);
     return { products, suppliers, taxRates };
@@ -47,14 +50,14 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
         <Segmented label="Show" options={[
           { href: "/app/inventory", label: "Products", active: show === "products" },
           { href: "/app/inventory?show=low", label: "Low stock", active: show === "low" },
-          { href: "/app/inventory?show=suppliers", label: "Suppliers", active: show === "suppliers" },
+          ...(suppliersOn ? [{ href: "/app/inventory?show=suppliers", label: "Suppliers", active: show === "suppliers" }] : []),
         ]} />
-        {show !== "suppliers" && tenant.flags.includes("data_import") &&
+        {show !== "suppliers" && hasFeature("data_import") &&
           <Link href="/app/settings/import?kind=products" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
         {show !== "suppliers" && (
           <FormDialog label="Add product" title="Add a product" description="Opening stock is what's on the shelf today.">
             <ActionForm action={addProduct} submit="Add product">
-              <ProductFields suppliers={suppliers} taxRates={taxRates} />
+              <ProductFields suppliers={suppliers} taxRates={taxRates} showSupplier={suppliersOn} />
               <Field label="Retail stock now" name="openingRetail" inputMode="numeric" placeholder="0" />
               <Field label="Professional stock now" name="openingPro" inputMode="numeric" placeholder="0" />
             </ActionForm>
@@ -82,7 +85,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
                 <TableRow>
                   <TableHead>Product</TableHead><TableHead>Use</TableHead>
                   <TableHead className="text-right">Retail stock</TableHead><TableHead className="text-right">Professional stock</TableHead>
-                  {show === "low" ? <TableHead>Supplier</TableHead> : <TableHead className="text-right">Price</TableHead>}
+                  {show === "low" && suppliersOn ? <TableHead>Supplier</TableHead> : <TableHead className="text-right">Price</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -95,7 +98,7 @@ export default async function InventoryPage({ searchParams }: PageProps<"/app/in
                     <TableCell>{USAGE[p.usage]}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.retail_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "professional" ? "" : p.retail_stock}</TableCell>
                     <TableCell className={`text-right tabular-nums ${p.pro_stock < 0 ? "text-destructive" : ""}`}>{p.usage === "retail" ? "" : p.pro_stock}</TableCell>
-                    {show === "low" ? <TableCell>{p.supplier ?? "-"}</TableCell> : (
+                    {show === "low" && suppliersOn ? <TableCell>{p.supplier ?? "-"}</TableCell> : (
                       <TableCell className="text-right tabular-nums">
                         {p.low && <Tag tone="tone-red" className="mr-2">Low</Tag>}{p.usage === "professional" ? "" : money(p.price)}
                       </TableCell>

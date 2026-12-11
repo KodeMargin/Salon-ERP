@@ -1,10 +1,12 @@
 import { tzOptions } from "@/lib/format";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FeatureTogglesForm } from "@/components/feature-toggles";
 import { PageHeader, Panel } from "@/components/page-header";
 import { getPlatformSettings } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
-import { saveSettings } from "./actions";
+import { ALL_FEATURES } from "@/lib/features";
+import { savePlatformFeatures, saveSettings } from "./actions";
 
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: c }));
 
@@ -12,8 +14,11 @@ const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: 
 export default async function SettingsPage() {
   await requireAdmin();
   const [s, { rows: plans }] = await Promise.all([getPlatformSettings(), pool.query("select id, name from plans where is_active order by monthly_fee, name")]);
+  const globalDisabled = new Set(s.disabled_features ?? []);
+  const globalEnabled = ALL_FEATURES.filter((f) => !globalDisabled.has(f));
 
   return (
+    <div className="grid gap-4">
     <Panel className="grid gap-6">
       <PageHeader title="Settings" description="Platform-wide defaults. Changing them never touches existing salons." />
       <ActionForm action={saveSettings} submit="Save settings">
@@ -49,5 +54,14 @@ export default async function SettingsPage() {
         </div>
       </ActionForm>
     </Panel>
+
+    <Panel className="grid gap-4">
+      <PageHeader
+        title="Global feature switches"
+        description="Unchecking a feature here disables it immediately across every salon on the platform, overriding plans and salon settings. Data is preserved."
+      />
+      <FeatureTogglesForm action={savePlatformFeatures} submit="Save global features" initialEnabled={globalEnabled} />
+    </Panel>
+    </div>
   );
 }

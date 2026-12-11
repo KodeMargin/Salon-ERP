@@ -3,6 +3,7 @@
 import { connection } from "next/server";
 import { cache } from "react";
 import { auth } from "@/lib/auth/server";
+import { ALL_FEATURES } from "@/lib/features";
 import { pool, type Db } from "@/lib/db";
 
 type Result = { error: { message?: string } | null };
@@ -39,9 +40,10 @@ export async function logAdmin(actor: Actor, action: string, o: { tenantId?: str
 export async function insertTenant(c: Db, t: { slug: string; name: string; timezone: string; currency: string }) {
   const s = await getPlatformSettings();
   const { rows: [{ id }] } = await c.query(
-    `insert into tenants (slug, name, timezone, currency, monthly_fee, setup_fee, trial_ends_on, plan_id)
-     values ($1, $2, $3, $4, $5, $6, current_date + $7::int, (select default_plan_id from platform_settings)) returning id`,
-    [t.slug, t.name, t.timezone, t.currency, s.default_monthly_fee, s.default_setup_fee, s.trial_days]);
+    `insert into tenants (slug, name, timezone, currency, monthly_fee, setup_fee, trial_ends_on, plan_id, flags)
+     values ($1, $2, $3, $4, $5, $6, current_date + $7::int, $8,
+             coalesce((select features from plans where id = $8), $9::text[])) returning id`,
+    [t.slug, t.name, t.timezone, t.currency, s.default_monthly_fee, s.default_setup_fee, s.trial_days, s.default_plan_id, ALL_FEATURES]);
   return id as string;
 }
 
@@ -49,6 +51,7 @@ export type PlatformSettings = {
   platform_name: string; support_email: string | null; help_url: string | null; signup_open: boolean; require_2fa: boolean; billing_currency: string;
   default_monthly_fee: string; default_setup_fee: string; trial_days: number;
   default_timezone: string; default_currency: string; default_plan_id: string | null;
+  disabled_features: string[];
 };
 
 /** Request-time data: connection() first, so a caller racing the session read doesn't query during prerender. */

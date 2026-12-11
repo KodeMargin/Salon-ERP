@@ -3,13 +3,13 @@ import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatPeriod } from "@/lib/format";
 import { addLevel, addStaff, deleteLevel, moveStaff } from "./actions";
 
 export default async function StaffPage() {
-  const { user, tenant, can } = await requirePermission("staff:view");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("staff", "staff:view");
   const { staff, levels, requests } = await withUser(user.id, async (c) => {
     const levels = (await c.query("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id])).rows;
     // 1.56: requests waiting for a decision, oldest first.
@@ -31,7 +31,7 @@ export default async function StaffPage() {
     <Panel fill className="grid gap-6">
       <fieldset disabled={!can("staff:manage")} className="contents">
       <PageHeader title="Staff" description="Who takes bookings, what they do and when they work.">
-        {tenant.flags.includes("data_import") && can("staff:manage") &&
+        {hasFeature("data_import") && can("staff:manage") &&
           <Link href="/app/settings/import?kind=staff" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
       </PageHeader>
       {requests.length > 0 && (

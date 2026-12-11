@@ -472,6 +472,29 @@ try {
   ok("allergies are stored encrypted, re-saving the same text keeps the bytes, and nothing reads them without the key");
 
   await asOwner();
+  // --- Feature toggles RLS & column guards (025_feature_flags.sql) ---
+  await as(ownerA);
+  await c.query("update tenants set disabled_features = array['inventory'] where id = $1", [A]);
+  assert.deepEqual((await one("select disabled_features from tenants where id = $1", [A])).disabled_features, ["inventory"]);
+  await fails("42501", "update tenants set flags = array['bookings'] where id = $1", [A]);
+  await c.query("update tenants set disabled_features = '{}' where id = $1", [A]);
+  await asOwner();
+  await as(deskUser);
+  assert.equal((await c.query("update tenants set disabled_features = array['pos'] where id = $1", [A])).rowCount, 0);
+  await asOwner();
+  const featRole = (await one("insert into roles (tenant_id, name) values ($1, 'Feature admin') returning id", [A])).id;
+  await c.query("insert into role_permissions (tenant_id, role_id, permission) values ($1, $2, 'features:manage')", [A, featRole]);
+  const featUser = await user("feat-a");
+  await c.query("insert into tenant_members (tenant_id, user_id, role_id) values ($1, $2, $3)", [A, featUser, featRole]);
+  await as(featUser);
+  await c.query("update tenants set disabled_features = array['reports'] where id = $1", [A]);
+  await fails("42501", "update tenants set name = 'hijacked' where id = $1", [A]);
+  await fails("42501", "update tenants set flags = '{}' where id = $1", [A]);
+  await asOwner();
+  await c.query("update tenants set disabled_features = '{}' where id = $1", [A]);
+  ok("feature toggles enforce features:manage, protect platform flags, and isolate settings:update");
+
+  await asOwner();
   await as("00000000-0000-0000-0000-000000000000");
   assert.equal((await c.query("select 1 from tenants")).rowCount, 0);
   ok("non-member sees nothing");

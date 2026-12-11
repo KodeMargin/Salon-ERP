@@ -27,6 +27,7 @@ export const PERMISSIONS = {
   "commission:manage": { group: "Staff", label: "Manage commission", description: "Commission rules per staff member, and the commission and tips report." },
   "settings:view": { group: "Settings", label: "See settings", description: "Salon profile, opening hours, booking rules, closures." },
   "settings:update": { group: "Settings", label: "Change settings", description: "Edit the salon profile, opening hours, booking rules and closures." },
+  "features:manage": { group: "Settings", label: "Manage features", description: "Enable or disable salon features included in your plan." },
   "reports:view": {
     group: "Reports",
     label: "See salon figures",

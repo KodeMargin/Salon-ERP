@@ -1,14 +1,17 @@
 import { ActionForm, Field } from "@/components/action-form";
+import { FeatureToggles } from "@/components/feature-toggles";
 import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { getPlatformSettings, money } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
+import { ALL_FEATURES, isFeature } from "@/lib/features";
 import { savePlan } from "./actions";
 
-type Plan = { id: string; name: string; monthly_fee: string; max_staff: number | null; max_bookings_month: number | null; sms_credits: number; is_active: boolean; salons: number };
+type Plan = { id: string; name: string; monthly_fee: string; max_staff: number | null; max_bookings_month: number | null; sms_credits: number; is_active: boolean; features: string[]; salons: number };
 
 function PlanFields({ p, currency }: { p?: Plan; currency: string }) {
+  const initialFeatures = p ? p.features.filter(isFeature) : ALL_FEATURES;
   return <>
     <Field label="Name" name="name" defaultValue={p?.name} required maxLength={50} />
     <Field label={`Monthly fee (${currency})`} name="monthlyFee" type="number" min={0} step={0.01} defaultValue={p?.monthly_fee ?? 0} required />
@@ -18,6 +21,10 @@ function PlanFields({ p, currency }: { p?: Plan; currency: string }) {
     <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" name="isActive" defaultChecked={p?.is_active ?? true} className="size-4 accent-primary" /> Offered (untick to retire it; salons on it keep it)
     </label>
+    <div className="grid gap-2 pt-2">
+      <h3 className="text-sm font-medium">Included features</h3>
+      <FeatureToggles initialEnabled={initialFeatures} compact />
+    </div>
   </>;
 }
 
@@ -51,6 +58,7 @@ export default async function PlansPage() {
                 <dt className="text-muted-foreground">Active staff</dt><dd>{lim(p.max_staff)}</dd>
                 <dt className="text-muted-foreground">Bookings a month</dt><dd>{lim(p.max_bookings_month)}</dd>
                 <dt className="text-muted-foreground">SMS credits</dt><dd>{p.sms_credits}</dd>
+                <dt className="text-muted-foreground">Features</dt><dd>{p.features.length} of {ALL_FEATURES.length}</dd>
                 <dt className="text-muted-foreground">Salons</dt><dd>{p.salons}</dd>
               </dl>
               <FormDialog label="Edit" title={`Edit ${p.name}`} variant="outline" size="sm">

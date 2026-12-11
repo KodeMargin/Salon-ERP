@@ -6,6 +6,7 @@ import type { FormState } from "@/components/action-form";
 import { logAdmin } from "@/lib/admin";
 import { requireAdmin } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
+import { ALL_FEATURES, isFeature, withFeatureDependencies } from "@/lib/features";
 import { checkbox, firstIssue, httpsUrl, optionalEmail } from "@/lib/validation";
 
 const fee = z.coerce.number().min(0, "Fees can't be negative.").max(1_000_000);
@@ -38,4 +39,17 @@ export async function saveSettings(_: FormState, form: FormData): Promise<FormSt
   await logAdmin(me, "settings.updated");
   refresh();
   return { ok: "Settings saved." };
+}
+
+/** Platform-wide kill-switch: any unchecked feature is disabled across every salon. */
+export async function savePlatformFeatures(_: FormState, form: FormData): Promise<FormState> {
+  const me = await requireAdmin();
+  const enabled = new Set(withFeatureDependencies(form.getAll("feature").map(String).filter(isFeature)));
+  const disabled = ALL_FEATURES.filter((f) => !enabled.has(f));
+  await pool.query("update platform_settings set disabled_features = $1, updated_at = now()", [disabled]);
+  await logAdmin(me, "platform.features_changed", {
+    detail: disabled.length ? `Disabled globally: ${disabled.join(", ")}` : "All features enabled globally",
+  });
+  refresh();
+  return { ok: disabled.length ? `Saved (${disabled.length} disabled platform-wide).` : "All features enabled platform-wide." };
 }

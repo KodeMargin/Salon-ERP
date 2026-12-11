@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { toE164 } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
@@ -41,18 +41,19 @@ function productError(e: unknown): FormState {
 
 /** A new product, with what's on the shelf today as its first stock movements. */
 export async function addProduct(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("inventory", "inventory:manage");
   const input = productSchema.safeParse({ ...Object.fromEntries(form), isActive: "on" });
   const opening = z.object({ retail: count("Enter stock as whole items."), pro: count("Enter stock as whole items.") })
     .safeParse({ retail: form.get("openingRetail") ?? "", pro: form.get("openingPro") ?? "" });
   if (!input.success) return { error: firstIssue(input.error) };
   if (!opening.success) return { error: firstIssue(opening.error) };
+  const productData = hasFeature("suppliers") ? input.data : { ...input.data, supplierId: null };
   let id: string;
   try {
     id = await withUser(user.id, async (c) => {
       const { rows: [p] } = await c.query(
         `insert into products (tenant_id, name, brand, sku, barcode, supplier_id, tax_rate_id, cost, price, usage, reorder_level)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, [tenant.id, ...fields(input.data)]);
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, [tenant.id, ...fields(productData)]);
       for (const [stock, qty] of [["retail", opening.data.retail], ["pro", opening.data.pro]] as const) {
         if (qty) await c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, 'in', $4, 'Opening stock')", [tenant.id, p.id, stock, qty]);
       }
@@ -65,15 +66,18 @@ export async function addProduct(_: FormState, form: FormData): Promise<FormStat
 }
 
 export async function saveProduct(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("inventory", "inventory:manage");
   if (!isUuid(id)) return { error: "Unknown product." };
   const input = productSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
+  const suppliersOn = hasFeature("suppliers");
   try {
     await withUser(user.id, (c) => c.query(
-      `update products set name = $3, brand = $4, sku = $5, barcode = $6, supplier_id = $7, tax_rate_id = $8, cost = $9, price = $10,
+      `update products set name = $3, brand = $4, sku = $5, barcode = $6,
+                           supplier_id = case when $14 then $7 else supplier_id end,
+                           tax_rate_id = $8, cost = $9, price = $10,
                            usage = $11, reorder_level = $12, is_active = $13
-        where tenant_id = $1 and id = $2`, [tenant.id, id, ...fields(input.data), input.data.isActive]));
+        where tenant_id = $1 and id = $2`, [tenant.id, id, ...fields(input.data), input.data.isActive, suppliersOn]));
   } catch (e) {
     return productError(e);
   }
@@ -82,7 +86,7 @@ export async function saveProduct(id: string, _: FormState, form: FormData): Pro
 }
 
 export async function deleteProduct(id: string): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant } = await requireFeaturePermission("inventory", "inventory:manage");
   if (!isUuid(id)) return { error: "Unknown product." };
   try {
     await withUser(user.id, (c) => c.query("delete from products where tenant_id = $1 and id = $2", [tenant.id, id]));
@@ -105,7 +109,7 @@ const movementSchema = z.object({
 
 /** Stock in (a delivery: adds) or an adjustment (a count, breakage, used on clients: adds or takes away, with a reason). */
 export async function recordStock(productId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant } = await requireFeaturePermission("inventory", "inventory:manage");
   if (!isUuid(productId)) return { error: "Unknown product." };
   const input = movementSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
@@ -139,7 +143,7 @@ function supplierInput(form: FormData) {
 }
 
 export async function addSupplier(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant } = await requireFeaturePermission("suppliers", "inventory:manage");
   const s = supplierInput(form);
   if ("error" in s) return s;
   await withUser(user.id, (c) => c.query(
@@ -149,7 +153,7 @@ export async function addSupplier(_: FormState, form: FormData): Promise<FormSta
 }
 
 export async function saveSupplier(id: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant } = await requireFeaturePermission("suppliers", "inventory:manage");
   if (!isUuid(id)) return { error: "Unknown supplier." };
   const s = supplierInput(form);
   if ("error" in s) return s;
@@ -161,7 +165,7 @@ export async function saveSupplier(id: string, _: FormState, form: FormData): Pr
 
 /** Its products keep going, with no supplier. */
 export async function deleteSupplier(id: string) {
-  const { user, tenant } = await requirePermission("inventory:manage");
+  const { user, tenant } = await requireFeaturePermission("suppliers", "inventory:manage");
   if (!isUuid(id)) return;
   await withUser(user.id, (c) => c.query("delete from suppliers where tenant_id = $1 and id = $2", [tenant.id, id]));
   refresh();

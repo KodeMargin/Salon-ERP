@@ -17,7 +17,7 @@ export { STATUS_LABEL } from "./status";
 
 /** Booking detail (FR-37/41, 1.26, 1.27), server-rendered: in BookingModal over a page, or on /app/bookings/[id]. */
 export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContext }) {
-  const { user, tenant, can, staffId } = ctx;
+  const { user, tenant, can, hasFeature, staffId } = ctx;
   const data = await withUser(user.id, async (c) => {
     const [{ rows: [b] }, { rows: staff }] = await Promise.all([
       c.query(
@@ -123,12 +123,12 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
             </p>
           )}
 
-          {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
-          {b.sale_id && can("sales:view") ? (
+          {/* 1.42: checking out completes the whole visit. Without sales:view or POS feature, hide the link. */}
+          {hasFeature("pos") && b.sale_id && can("sales:view") ? (
             <ActionRow title="Paid" description="This visit has been checked out.">
               <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline", className: "w-full" })}>View sale</Link>
             </ActionRow>
-          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && !expiredUpcoming && (
+          ) : hasFeature("pos") && !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && !expiredUpcoming && (
             <ActionRow title="Take payment" description="Opens the till with this visit's services. Paying marks the visit completed.">
               <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants({ className: "w-full" })}>Check out</Link>
             </ActionRow>

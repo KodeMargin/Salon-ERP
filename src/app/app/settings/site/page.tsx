@@ -2,7 +2,7 @@ import { themeFonts } from "@/app/[slug]/fonts";
 import { ActionForm } from "@/components/action-form";
 import { PageHeader, Panel } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { imageUrl, MAX_GALLERY, readSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
@@ -12,7 +12,7 @@ import { ImageUpload } from "@/components/image-upload";
 
 /** The salon's own booking page: theme, photos and sections, with the live page beside them. */
 export default async function SitePage() {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant } = await requireFeaturePermission("site_builder", "settings:update");
   const [t, categories] = await withUser(user.id, async (c) => [
     (await c.query("select slug, brand_color, site from tenants where id = $1", [tenant.id])).rows[0],
     (await c.query<{ id: string; name: string }>("select id, name from service_categories where tenant_id = $1 order by sort_order, name", [tenant.id])).rows,

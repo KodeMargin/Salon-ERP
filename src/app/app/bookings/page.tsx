@@ -4,7 +4,7 @@ import { z } from "zod";
 import { SelectField } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission } from "@/lib/auth/server";
 import { addDays, localDate } from "@/lib/availability";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
@@ -16,7 +16,7 @@ const dateInput = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_
 
 /** FR-38: list with date range, staff and status filters, all in the URL. */
 export default async function BookingsPage({ searchParams }: PageProps<"/app/bookings">) {
-  const ctx = await requirePermission("bookings:view", "my-bookings:view");
+  const ctx = await requireFeaturePermission("bookings", "bookings:view", "my-bookings:view");
   const { user, tenant, can } = ctx;
   const sp = await searchParams;
   const today = localDate(new Date(), tenant.timezone);

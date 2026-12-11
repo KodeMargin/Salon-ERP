@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ALL_PERMISSIONS } from "../../lib/auth/permissions.ts";
+import { ALL_FEATURES } from "../../lib/features.ts";
 import { ADMIN_NAV, APP_NAV, isActive, visibleHrefs } from "./nav.ts";
 
 // Built-in role grants as seeded by seed_roles() (role_templates: 005_platform.sql, 008, 010_pos.sql, 011_staff_inventory.sql, 014_reports.sql).
@@ -28,8 +29,21 @@ test("each role sees exactly its sidebar", () => {
   assert.deepEqual(seen([]), ["/app", "/app/profile"]); // everyone has a profile
 });
 
-test("every nav permission is a real permission", () => {
-  for (const i of APP_NAV) for (const p of i.any ?? []) assert.ok(ALL_PERMISSIONS.includes(p), p);
+test("every nav permission and feature is real", () => {
+  for (const i of APP_NAV) {
+    for (const p of i.any ?? []) assert.ok(ALL_PERMISSIONS.includes(p), p);
+    if (i.feature) assert.ok(ALL_FEATURES.includes(i.feature), i.feature);
+  }
+});
+
+test("disabled features hide their nav items even for Owner", () => {
+  const off = new Set(["pos", "inventory", "commission"]);
+  const hrefs = visibleHrefs(APP_NAV, () => true, (f) => !off.has(f));
+  assert.ok(!hrefs.includes("/app/pos"));
+  assert.ok(!hrefs.includes("/app/inventory"));
+  assert.ok(!hrefs.includes("/app/commission"));
+  assert.ok(hrefs.includes("/app/settings"));
+  assert.ok(hrefs.includes("/app/calendar"));
 });
 
 test("active link: exact for the dashboards, prefix elsewhere", () => {

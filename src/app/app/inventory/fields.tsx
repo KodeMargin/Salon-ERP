@@ -11,7 +11,9 @@ type Product = {
 };
 
 /** The product form's fields (1.60, 1.62, 1.63), read by productSchema in ./actions.ts. */
-export function ProductFields({ p, suppliers, taxRates }: { p?: Product; suppliers: Option[]; taxRates: Option[] }) {
+export function ProductFields({ p, suppliers, taxRates, showSupplier = true }: {
+  p?: Product; suppliers: Option[]; taxRates: Option[]; showSupplier?: boolean;
+}) {
   return (
     <>
       <Field label="Name" name="name" defaultValue={p?.name} required maxLength={100} />
@@ -19,8 +21,10 @@ export function ProductFields({ p, suppliers, taxRates }: { p?: Product; supplie
       <Field label="SKU" name="sku" defaultValue={p?.sku ?? ""} maxLength={50} />
       <Field label="Barcode" name="barcode" defaultValue={p?.barcode ?? ""} maxLength={50} />
       <SelectField label="Use" name="usage" defaultValue={p?.usage} options={usageOptions} />
-      <SelectField label="Supplier" name="supplierId" defaultValue={p?.supplier_id ?? ""}
-        options={[{ value: "", label: "No supplier" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} />
+      {showSupplier && (
+        <SelectField label="Supplier" name="supplierId" defaultValue={p?.supplier_id ?? ""}
+          options={[{ value: "", label: "No supplier" }, ...suppliers.map((s) => ({ value: s.id, label: s.name }))]} />
+      )}
       <Field label="Cost price" name="cost" inputMode="decimal" defaultValue={p?.cost ?? ""} placeholder="0.00" />
       <Field label="Retail price" name="price" inputMode="decimal" defaultValue={p?.price ?? ""} placeholder="0.00" />
       <SelectField label="Tax rate" name="taxRateId" defaultValue={p?.tax_rate_id ?? ""}

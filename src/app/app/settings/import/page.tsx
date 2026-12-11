@@ -13,8 +13,8 @@ const FROM: Record<ImportKind, { href: string; label: string }> = {
 };
 
 export default async function ImportPage({ searchParams }: PageProps<"/app/settings/import">) {
-  const { tenant, can } = await getTenantContext();
-  const kinds = importKinds(tenant.flags, can);
+  const { features, can } = await getTenantContext();
+  const kinds = importKinds(features, can);
   if (!kinds.length) notFound();
   const { kind } = await searchParams;
   const from = kinds.find((k) => k === kind);

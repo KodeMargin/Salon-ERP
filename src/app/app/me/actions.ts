@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { getTenantContext } from "@/lib/auth/server";
+import { requireFeature } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 
 /**
@@ -11,7 +11,7 @@ import { withUser } from "@/lib/db";
  * staff.services_chosen_at is set) and changeable on Profile. RLS (019) only lets a member change their own rows.
  */
 export async function saveMyServices(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant, staffId } = await getTenantContext();
+  const { user, tenant, staffId } = await requireFeature("bookings");
   if (!staffId) return { error: "Your login isn’t linked to a staff profile. Ask your manager to link it." };
   const services = z.array(z.uuid()).max(500).safeParse(form.getAll("service"));
   if (!services.success) return { error: "Unknown service." };
