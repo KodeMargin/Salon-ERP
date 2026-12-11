@@ -1,5 +1,5 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Clock, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ChevronRight, Clock, Globe, Plus, ShieldCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { book } from "./(site)/book/actions";
 import { ConfirmForm } from "./confirm-form";
 import { getPublicTenant, isOpen, policyText } from "./data";
-import { Calendar, longDay, monthEnd, monthName, TimeStep, Unavailable } from "./parts";
+import { Calendar, card, longDay, monthEnd, monthName, TimeStep, Unavailable } from "./parts";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
@@ -22,11 +22,22 @@ const many = (v: SP[string]) => (Array.isArray(v) ? v : v ? [v] : []);
 const valid = <T,>(schema: z.ZodType<T>, v: unknown) => { const r = schema.safeParse(v); return r.success ? r.data : undefined; };
 const isUuid = (v: string) => z.uuid().safeParse(v).success;
 
-const STEPS = [["service", "Service"], ["staff", "Staff"], ["date", "Date"], ["time", "Time"], ["details", "Details"]] as const;
+const STEPS = [["service", "Services"], ["staff", "Stylist"], ["date", "Date"], ["time", "Time"], ["details", "Confirm"]] as const;
 type Step = (typeof STEPS)[number][0];
-const TITLES: Record<Exclude<Step, "details">, string> = { service: "Choose your services", staff: "Who would you like?", date: "Pick a date", time: "Pick a time" };
+const TITLES: Record<Exclude<Step, "details">, string> = {
+  service: "Choose your services",
+  staff: "Choose a stylist",
+  date: "Pick a date",
+  time: "Pick a time",
+};
+const SUBTITLES: Record<Exclude<Step, "details">, string> = {
+  service: "Select up to 6 services or a package to start your booking.",
+  staff: "Select a preferred team member or choose no preference for the earliest times.",
+  date: "Highlighted dates have available appointment slots.",
+  time: "Choose a start time that works best for you.",
+};
 
-const H1 = "font-heading text-3xl font-medium tracking-tight md:text-4xl";
+const H1 = "font-heading text-2xl font-semibold tracking-tight sm:text-3xl md:text-4xl";
 
 /**
  * FR-28, one step per screen: service(s) and extras → staff (or anyone) → a date on the calendar → one of the salon's
@@ -111,52 +122,86 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
     : mains.reduce((n, m) => n + Number(m.service.price) + m.addons.reduce((a, x) => a + Number(x.price), 0), 0);
   const fromPrice = mains.some((m) => m.service.price_from || m.addons.some((a) => a.price_from));
   const when = plan && slot ? `${longDay(date!)} at ${formatTime(new Date(slot), t.timezone)}` : date ? longDay(date) : null;
+  const formattedTotal = formatPrice(total ?? estimate, t.currency, fromPrice);
   const summary = visit && (
     <div className="grid gap-4 text-sm">
       <Row label={visit.bundle ? "Package" : mains.length > 1 ? "Services" : "Service"} change={at !== 0 ? stepHref(0) : undefined}>
-        {visit.bundle && <span className="font-medium">{visit.bundle.name}</span>}
+        {visit.bundle && <span className="font-medium text-foreground">{visit.bundle.name}</span>}
         {mains.map((m, k) => (
-          <span key={k} className={cn("grid", visit.bundle && "text-muted-foreground")}>
-            <span className={cn(!visit.bundle && "font-medium")}>{m.service.name}</span>
-            {m.addons.map((a) => <span key={a.id} className="text-muted-foreground">+ {a.name}</span>)}
+          <span key={k} className={cn("grid gap-0.5", visit.bundle && "text-muted-foreground")}>
+            <span className={cn(!visit.bundle && "font-medium text-foreground")}>{m.service.name}</span>
+            {m.addons.map((a) => <span key={a.id} className="text-xs text-muted-foreground">+ {a.name}</span>)}
           </span>
         ))}
       </Row>
       {picked > 0 && (
-        <Row label="Staff" change={at !== 1 ? stepHref(1) : undefined}>
-          {mains.length === 1 ? <span>{staffName(0)}</span>
-            : staff.map((_, k) => <span key={k}>{staffName(k)} <span className="text-muted-foreground">· {mains[k].service.name}</span></span>)}
+        <Row label="Stylist" change={at !== 1 ? stepHref(1) : undefined}>
+          {mains.length === 1 ? <span className="font-medium text-foreground">{staffName(0)}</span>
+            : staff.map((_, k) => (
+              <span key={k} className="font-medium text-foreground">
+                {staffName(k)} <span className="font-normal text-muted-foreground">· {mains[k].service.name}</span>
+              </span>
+            ))}
         </Row>
       )}
-      {when && <Row label="When" change={at !== 2 && at !== 3 ? stepHref(2) : undefined}><span>{when}</span></Row>}
-      <div className="flex items-end justify-between gap-2 border-t pt-3">
-        <span className="flex items-center gap-1.5 text-muted-foreground"><Clock aria-hidden className="size-4" /> {formatDuration(duration)}</span>
+      {when && <Row label="When" change={at !== 2 && at !== 3 ? stepHref(2) : undefined}><span className="font-medium text-foreground">{when}</span></Row>}
+      <div className="flex items-end justify-between gap-2 border-t border-border/80 pt-4">
+        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+          <Clock aria-hidden className="size-4" />
+          <span>{formatDuration(duration)}</span>
+        </span>
         <span className="text-right">
-          <span className="block text-xs text-muted-foreground">{total === null ? "Estimated total" : "Total"}, paid at the salon</span>
-          <span className="text-lg font-medium tabular-nums">{formatPrice(total ?? estimate, t.currency, fromPrice)}</span>
+          <span className="block text-xs text-muted-foreground">{total === null ? "Estimated total" : "Total"}</span>
+          <span className="text-xl font-semibold tabular-nums">{formattedTotal}</span>
         </span>
       </div>
+      <p className="inline-flex items-center gap-1.5 rounded-xl bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+        <ShieldCheck aria-hidden className="size-3.5 shrink-0 text-primary" />
+        <span>Pay at the salon · No prepayment required</span>
+      </p>
     </div>
   );
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 md:py-10">
-      <nav aria-label="Booking steps" className="grid gap-3">
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <Link href={back} className="flex items-center gap-1 text-muted-foreground hover:text-foreground">
-            <ArrowLeft aria-hidden className="size-4" /> {at === 0 ? t.name : "Back"}
+    <div className="mx-auto grid w-full max-w-6xl gap-6 px-4 py-6 sm:px-6 md:py-10">
+      <nav aria-label="Booking steps" className="grid gap-4">
+        <div className="flex items-center justify-between gap-3 text-sm">
+          <Link href={back} className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 -ml-2.5 font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+            <ArrowLeft aria-hidden className="size-4" />
+            <span>{at === 0 ? `Back to ${t.name}` : "Back"}</span>
           </Link>
-          <span className="text-muted-foreground">Step {at + 1} of {STEPS.length}</span>
+          <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground sm:hidden">
+            Step {at + 1} of {STEPS.length} · {STEPS[at][1]}
+          </span>
         </div>
-        <ol className="grid grid-cols-5 gap-1.5">
+
+        <ol className="grid grid-cols-5 gap-2">
           {STEPS.map(([k, label], i) => {
-            const body = <>
-              <span className={cn("h-1 rounded-full bg-foreground/10", i <= at && "bg-primary")} />
-              <span className={cn("hidden text-xs sm:block", i === at ? "font-medium text-foreground" : "text-muted-foreground")}>{label}</span>
-            </>;
+            const done = i < at;
+            const current = i === at;
+            const inner = (
+              <>
+                <span className={cn("h-1.5 rounded-full transition-colors", i <= at ? "bg-primary" : "bg-foreground/10")} />
+                <span className="hidden items-center gap-1.5 pt-1 text-xs sm:flex">
+                  <span className={cn(
+                    "grid size-5 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums",
+                    done ? "bg-primary text-primary-foreground" : current ? "bg-primary/15 text-primary ring-1 ring-primary/40" : "bg-muted text-muted-foreground",
+                  )}>
+                    {done ? <Check aria-hidden className="size-3" strokeWidth={3} /> : i + 1}
+                  </span>
+                  <span className={cn("truncate", current ? "font-semibold text-foreground" : done ? "font-medium text-foreground/80" : "text-muted-foreground")}>
+                    {label}
+                  </span>
+                </span>
+              </>
+            );
             return (
-              <li key={k} aria-current={i === at ? "step" : undefined}>
-                {i < at ? <Link href={stepHref(i)} className="grid gap-1.5 hover:opacity-80">{body}</Link> : <span className="grid gap-1.5">{body}</span>}
+              <li key={k} aria-current={current ? "step" : undefined}>
+                {done ? (
+                  <Link href={stepHref(i)} className="grid gap-1 transition-opacity hover:opacity-80">{inner}</Link>
+                ) : (
+                  <span className="grid gap-1">{inner}</span>
+                )}
               </li>
             );
           })}
@@ -164,41 +209,65 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
       </nav>
 
       <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <main className="grid min-w-0 gap-6">
+        <div className="grid min-w-0 gap-6">
           {/* Details: the form names its own two phases. */}
-          {step !== "details" && <h1 className={H1}>
-            {step === "staff" && mains.length > 1 ? `Who would you like for ${mains[picked].service.name}?` : TITLES[step]}
-          </h1>}
+          {step !== "details" && (
+            <div className="grid gap-1.5">
+              <h1 className={H1}>
+                {step === "staff" && mains.length > 1 ? `Who would you like for ${mains[picked].service.name}?` : TITLES[step]}
+              </h1>
+              <p className="text-sm text-muted-foreground sm:text-base">{SUBTITLES[step]}</p>
+            </div>
+          )}
+
           {summary && step !== "service" && (
-            <details className="group rounded-2xl bg-muted/50 p-4 lg:hidden">
+            <details className={cn(card, "group p-4 lg:hidden")}>
               <summary className="flex cursor-pointer list-none items-center gap-2 text-sm [&::-webkit-details-marker]:hidden">
                 <span className="mr-auto truncate font-medium">{visit.bundle?.name ?? mains.map((m) => m.service.name).join(", ")}</span>
-                <span className="shrink-0 tabular-nums">{formatPrice(total ?? estimate, t.currency, fromPrice)}</span>
+                <span className="shrink-0 font-semibold tabular-nums">{formattedTotal}</span>
                 <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
               </summary>
-              <div className="pt-4">{summary}</div>
+              <div className="mt-4 border-t border-border/70 pt-4">{summary}</div>
             </details>
           )}
 
-          {step === "service" && <ServiceStep t={t} state={state} visit={visit} href={href} summary={summary} next={href({ step: "staff" })} />}
+          {step === "service" && (
+            <ServiceStep
+              t={t} state={state} visit={visit} href={href} summary={summary}
+              totalLabel={formattedTotal} durationLabel={formatDuration(duration)}
+              next={href({ step: "staff" })}
+            />
+          )}
 
           {step === "staff" && (
-            <ul className="divide-y overflow-hidden rounded-2xl border bg-card">
-              {[{ id: "any", name: "No preference", bio: "Whoever is free. Shows the most times.", photo_url: null, experience_years: null }, ...staffFor(mains[picked].service.id)].map((s) => (
-                <li key={s.id}>
+            <ul className="grid gap-3 sm:grid-cols-2">
+              {[{ id: "any", name: "No preference", bio: "Whoever is free first - shows the widest choice of times.", photo_url: null, experience_years: null }, ...staffFor(mains[picked].service.id)].map((s) => (
+                <li key={s.id} className={cn(s.id === "any" && "sm:col-span-2")}>
                   <Link href={href({ staff: [...staff, s.id], step: picked === mains.length - 1 ? "date" : "staff", slot: undefined })}
-                    className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-primary/5">
-                    {s.id === "any" ? <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary"><Users aria-hidden className="size-5" /></span>
+                    className={cn(
+                      card,
+                      "group flex items-center gap-3.5 p-4 transition-all hover:border-primary/50 hover:shadow-raised focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                      s.id === "any" && "bg-primary/[0.04] border-primary/25",
+                    )}>
+                    {s.id === "any" ? (
+                      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-primary/12 text-primary">
+                        <Users aria-hidden className="size-5" />
+                      </span>
+                    ) : s.photo_url ? (
                       // eslint-disable-next-line @next/next/no-img-element -- any https host
-                      : s.photo_url ? <img src={s.photo_url} alt="" width={40} height={40} className="size-10 shrink-0 rounded-full object-cover" />
-                      : <span className="grid size-10 shrink-0 place-items-center rounded-full bg-muted font-heading text-lg">{s.name[0]}</span>}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{s.name}</span>
+                      <img src={s.photo_url} alt="" width={48} height={48} className="size-12 shrink-0 rounded-full object-cover ring-1 ring-border" />
+                    ) : (
+                      <span className="grid size-12 shrink-0 place-items-center rounded-full bg-muted font-heading text-lg font-medium text-muted-foreground">{s.name[0]}</span>
+                    )}
+                    <span className="grid min-w-0 flex-1 gap-0.5">
+                      <span className="truncate font-semibold text-foreground transition-colors group-hover:text-primary">{s.name}</span>
                       {(s.bio || s.experience_years != null) && (
-                        <span className="block truncate text-xs text-muted-foreground">{[formatExperience(s.experience_years), s.bio].filter(Boolean).join(" · ")}</span>
+                        <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                          {[formatExperience(s.experience_years), s.bio].filter(Boolean).join(" · ")}
+                        </span>
                       )}
                     </span>
-                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                   </Link>
                 </li>
               ))}
@@ -209,9 +278,12 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
             <div className="grid gap-4">
               <Calendar month={month} today={today} last={last} free={free} selected={date}
                 monthHref={(m) => href({ month: m, slot: undefined })} dayHref={(d) => href({ date: d, step: "time", slot: undefined, month: undefined })} />
-              <p className="text-sm text-muted-foreground">
-                {free.size ? <>Days in bold have free times. The first is {longDay([...free][0])}. </> : <>No free times in {monthName(month).split(" ")[0]}. Try the next month. </>}
-                Times are in {t.timezone.replaceAll("_", " ")}.
+              <p className="inline-flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+                <Globe aria-hidden className="size-4 shrink-0" />
+                <span>
+                  {free.size ? <>Earliest available: <span className="font-medium text-foreground">{longDay([...free][0])}</span>. </> : <>No free times in {monthName(month).split(" ")[0]}. Try the next month. </>}
+                  Times shown in {t.timezone.replaceAll("_", " ")}.
+                </span>
               </p>
             </div>
           )}
@@ -221,14 +293,18 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
               prev={[...free].filter((d) => d < date).at(-1)} next={[...free].find((d) => d > date)}
               dayHref={(d) => href({ date: d, slot: undefined })} slotHref={(s) => href({ slot: s, step: "details" })} calendar={stepHref(2)} />
           )}
-          {step === "time" && slot && !plan && <p role="alert" className="text-sm text-destructive">That time was just taken. Pick another.</p>}
+          {step === "time" && slot && !plan && (
+            <p role="alert" className="rounded-xl border border-destructive/20 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+              That time was just taken. Please pick another available slot.
+            </p>
+          )}
 
           {step === "details" && plan && slot && (
             <ConfirmForm
               action={book.bind(null, t.slug, base, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff, slot })}
               countries={countryOptions} defaultCountry={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""}
               heading={H1} salon={t.name} terms={t.booking_terms} retime={href({ step: "time", slot: undefined })}
-              summary={<div className="rounded-2xl border p-4 lg:hidden">{summary}</div>}
+              summary={<div className={cn(card, "p-4 lg:hidden")}>{summary}</div>}
               footnote={<>
                 Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policyText(t)}{" "}
                 {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
@@ -236,14 +312,22 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
               </>}
             />
           )}
-        </main>
+        </div>
 
         {/* The summary: always beside the steps on wide screens. */}
-        <aside className="sticky top-24 hidden gap-4 rounded-2xl border bg-card p-5 lg:grid">
-          <h2 className="font-heading text-xl">Your booking</h2>
-          {summary ?? <p className="text-sm text-muted-foreground">Pick one or more services to start.</p>}
-          {step === "service" && <Link href={href({ step: "staff" })} aria-disabled={!visit}
-            className={buttonVariants({ size: "lg", className: cn("h-11", !visit && "pointer-events-none opacity-50") })}>Continue</Link>}
+        <aside className={cn(card, "sticky top-24 hidden gap-5 p-6 lg:grid")}>
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 pb-3.5">
+            <h2 className="font-heading text-xl font-medium">Your booking</h2>
+            {visit && <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">Step {at + 1}/5</span>}
+          </div>
+          {summary ?? <p className="text-sm leading-relaxed text-muted-foreground">Pick one or more services to see your estimated time and total here.</p>}
+          {step === "service" && (
+            <Link href={href({ step: "staff" })} aria-disabled={!visit}
+              className={buttonVariants({ size: "lg", className: cn("h-11 gap-2", !visit && "pointer-events-none opacity-50") })}>
+              <span>Continue</span>
+              <ArrowRight aria-hidden className="size-4" />
+            </Link>
+          )}
         </aside>
       </div>
     </div>
@@ -254,8 +338,8 @@ function Row({ label, change, children }: { label: string; change?: string; chil
   return (
     <div className="grid gap-1">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs text-muted-foreground">{label}</span>
-        {change && <Link href={change} className="text-xs text-muted-foreground underline hover:text-foreground">Change</Link>}
+        <span className="text-xs font-medium text-muted-foreground">{label}</span>
+        {change && <Link href={change} className="text-xs font-medium text-primary underline-offset-4 hover:underline">Change</Link>}
       </div>
       {children}
     </div>
@@ -266,9 +350,10 @@ type Visit = NonNullable<Awaited<ReturnType<typeof resolveVisit>>>;
 type State = { service: string[]; addon: string[]; bundle?: string };
 
 /** Step 1: tap services to add or remove them (up to 6) or pick one package; extras open under a picked service. */
-async function ServiceStep({ t, state, visit, href, summary, next }: {
+async function ServiceStep({ t, state, visit, href, summary, totalLabel, durationLabel, next }: {
   t: { id: string; currency: string }; state: State; visit: Visit | null;
-  href: (over: Partial<State & { step: Step; staff: string[]; slot: undefined }>) => string; summary: ReactNode; next: string;
+  href: (over: Partial<State & { step: Step; staff: string[]; slot: undefined }>) => string;
+  summary: ReactNode; totalLabel: string; durationLabel: string; next: string;
 }) {
   const [{ rows: services }, { rows: bundles }] = await Promise.all([
     pool.query<{ id: string; name: string; description: string | null; duration_min: number; price: string; price_from: boolean; category: string | null }>(
@@ -289,10 +374,10 @@ async function ServiceStep({ t, state, visit, href, summary, next }: {
   const options = (id: string) => visit?.mains.find((m) => m.service.id === id);
   // Long menus fold: a category opens by itself when it holds a pick, or when the whole menu is short.
   const open = (picks: number, i: number) => picks > 0 || services.length <= 8 || (i === 0 && !visit);
-  const row = "flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50";
+  const row = "flex items-start gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/50 sm:px-5 sm:py-4";
 
   return (
-    <div className="grid gap-3">
+    <div className="grid gap-4">
       {[...groups].map(([category, list], i) => {
         const picks = list.filter((s) => state.service.includes(s.id)).length;
         return (
@@ -301,28 +386,32 @@ async function ServiceStep({ t, state, visit, href, summary, next }: {
               const on = state.service.includes(s.id);
               const m = on ? options(s.id) : undefined;
               return (
-                <li key={s.id} className={cn(on && "bg-primary/5", !on && full && "opacity-50")}>
+                <li key={s.id} className={cn("transition-colors", on && "bg-primary/[0.05]", !on && full && "opacity-50")}>
                   <Link scroll={false} aria-pressed={on} aria-disabled={!on && full}
                     href={href({ ...reset, bundle: undefined, service: on ? state.service.filter((x) => x !== s.id) : [...state.service, s.id], addon: on ? state.addon.filter((a) => !m?.options.some((o) => o.id === a)) : state.addon })}
                     className={cn(row, !on && full && "pointer-events-none")}>
                     <Tick on={on} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium">{s.name}</span>
-                      {s.description && <span className="block truncate text-xs text-muted-foreground">{s.description}</span>}
+                    <span className="grid min-w-0 flex-1 gap-1">
+                      <span className="font-medium text-foreground">{s.name}</span>
+                      {s.description && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">{s.description}</span>}
                     </span>
                     <Price price={formatPrice(s.price, t.currency, s.price_from)} duration={formatDuration(s.duration_min)} />
                   </Link>
                   {m && m.options.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pr-4 pb-2.5 pl-12 text-xs">
-                      <span className="text-muted-foreground">Extras:</span>
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border/50 bg-muted/30 px-4 py-3 sm:pl-14">
+                      <span className="text-xs font-medium text-muted-foreground">Optional extras:</span>
                       {m.options.map((o) => {
                         const added = state.addon.includes(o.id);
                         return (
                           <Link key={o.id} scroll={false} aria-pressed={added}
                             href={href({ ...reset, addon: added ? state.addon.filter((a) => a !== o.id) : [...state.addon, o.id] })}
-                            className={cn("inline-flex items-center gap-1 rounded-full border bg-card px-2.5 py-1", added && "border-primary bg-primary text-primary-foreground")}>
-                            {added ? <Check aria-hidden className="size-3" /> : "+"} {o.name}
-                            <span className={cn("tabular-nums", added ? "opacity-80" : "text-muted-foreground")}>{formatPrice(o.price, t.currency, o.price_from)}</span>
+                            className={cn(
+                              "inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                              added ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-foreground hover:border-primary/50",
+                            )}>
+                            {added ? <Check aria-hidden className="size-3" strokeWidth={2.5} /> : <Plus aria-hidden className="size-3" />}
+                            <span>{o.name}</span>
+                            <span className={cn("tabular-nums", added ? "opacity-85" : "text-muted-foreground")}>{formatPrice(o.price, t.currency, o.price_from)}</span>
                           </Link>
                         );
                       })}
@@ -339,12 +428,12 @@ async function ServiceStep({ t, state, visit, href, summary, next }: {
           {packages.map((b) => {
             const on = state.bundle === b.id;
             return (
-              <li key={b.id} className={cn(on && "bg-primary/5")}>
+              <li key={b.id} className={cn("transition-colors", on && "bg-primary/[0.05]")}>
                 <Link scroll={false} aria-pressed={on} href={href({ ...reset, bundle: on ? undefined : b.id, service: [], addon: [] })} className={row}>
                   <Tick on={on} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{b.name}</span>
-                    <span className="block truncate text-xs text-muted-foreground">{b.services.map((id) => byId.get(id)!.name).join(" + ")}</span>
+                  <span className="grid min-w-0 flex-1 gap-1">
+                    <span className="font-medium text-foreground">{b.name}</span>
+                    <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:text-sm">{b.services.map((id) => byId.get(id)!.name).join(" + ")}</span>
                   </span>
                   <Price price={formatPrice(b.price, t.currency)} duration={formatDuration(b.services.reduce((n, id) => n + byId.get(id)!.duration_min, 0))} />
                 </Link>
@@ -353,19 +442,29 @@ async function ServiceStep({ t, state, visit, href, summary, next }: {
           })}
         </Fold>
       )}
-      {services.length === 0 && <p className="rounded-2xl bg-muted p-6 text-center text-muted-foreground">Nothing can be booked online right now. Please call the salon.</p>}
+      {services.length === 0 && (
+        <p className={cn(card, "p-8 text-center text-muted-foreground")}>Nothing can be booked online right now. Please call the salon.</p>
+      )}
 
-      {/* Phones: what's picked and Continue stay at the bottom of the screen while scrolling the menu. */}
+      {/* Phones & tablets: total, duration and Continue stay pinned at the bottom while scrolling the menu. */}
       {visit && (
-        <div className="sticky bottom-3 z-10 flex items-center gap-3 rounded-2xl border bg-card p-3 pl-4 shadow-lg lg:hidden">
+        <div className="sticky bottom-3 z-10 flex items-center gap-3 rounded-2xl border border-border bg-card/95 p-3 pl-4 shadow-raised backdrop-blur-md lg:hidden">
           <details className="min-w-0 flex-1">
-            <summary className="cursor-pointer list-none text-sm">
-              <span className="block truncate font-medium">{visit.bundle?.name ?? `${state.service.length} service${state.service.length > 1 ? "s" : ""}`}</span>
-              <span className="text-xs text-muted-foreground">Tap to see your booking</span>
+            <summary className="cursor-pointer list-none text-sm [&::-webkit-details-marker]:hidden">
+              <span className="flex items-baseline gap-2">
+                <span className="font-semibold tabular-nums">{totalLabel}</span>
+                <span className="text-xs text-muted-foreground">· {durationLabel}</span>
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {visit.bundle?.name ?? `${state.service.length} service${state.service.length > 1 ? "s" : ""}`} · Tap for details
+              </span>
             </summary>
-            <div className="pt-3">{summary}</div>
+            <div className="mt-3 border-t border-border/70 pt-3">{summary}</div>
           </details>
-          <Link href={next} className={buttonVariants({ size: "lg", className: "h-11 shrink-0 self-start px-6" })}>Continue</Link>
+          <Link href={next} className={buttonVariants({ size: "lg", className: "h-11 shrink-0 gap-1.5 self-start px-5" })}>
+            <span>Continue</span>
+            <ArrowRight aria-hidden className="size-4" />
+          </Link>
         </div>
       )}
     </div>
@@ -375,14 +474,14 @@ async function ServiceStep({ t, state, visit, href, summary, next }: {
 /** A category that folds away: its name, how many services, how many are picked. */
 function Fold({ title, count, picks, open, children }: { title: string; count: number; picks: number; open: boolean; children: ReactNode }) {
   return (
-    <details open={open} className="group overflow-hidden rounded-2xl border bg-card">
-      <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3 transition-colors hover:bg-muted/50 [&::-webkit-details-marker]:hidden">
-        <span className="font-heading text-lg">{title}</span>
-        <span className="text-sm text-muted-foreground tabular-nums">{count}</span>
-        {picks > 0 && <span className="rounded-full bg-primary px-2 py-0.5 text-xs text-primary-foreground">{picks} picked</span>}
+    <details open={open} className={cn(card, "group overflow-hidden")}>
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 px-4 py-4 transition-colors hover:bg-muted/40 sm:px-5 [&::-webkit-details-marker]:hidden">
+        <span className="font-heading text-lg font-medium">{title}</span>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums">{count}</span>
+        {picks > 0 && <span className="rounded-full bg-primary px-2.5 py-0.5 text-xs font-medium text-primary-foreground">{picks} selected</span>}
         <ChevronDown aria-hidden className="ml-auto size-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
-      <ul className="divide-y border-t">{children}</ul>
+      <ul className="divide-y divide-border/70 border-t border-border/70">{children}</ul>
     </details>
   );
 }
@@ -390,15 +489,21 @@ function Fold({ title, count, picks, open, children }: { title: string; count: n
 function Price({ price, duration }: { price: string; duration: string }) {
   return (
     <span className="shrink-0 text-right">
-      <span className="block font-medium tabular-nums">{price}</span>
-      <span className="block text-xs text-muted-foreground">{duration}</span>
+      <span className="block font-semibold tabular-nums">{price}</span>
+      <span className="inline-flex items-center justify-end gap-1 text-xs text-muted-foreground">
+        <Clock aria-hidden className="size-3" />
+        <span>{duration}</span>
+      </span>
     </span>
   );
 }
 
 function Tick({ on }: { on: boolean }) {
   return (
-    <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-full border-2", on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40")}>
+    <span aria-hidden className={cn(
+      "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2 transition-colors",
+      on ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/35 bg-background",
+    )}>
       {on && <Check className="size-3" strokeWidth={3} />}
     </span>
   );

@@ -35,7 +35,7 @@ const STORED_DATA = [
   {
     what: "Sales, stock and cash drawer",
     details:
-      "Invoices, service and retail line items, amounts, payment methods (cash, card, bank transfer, gift card or other — recorded as totals only, never card numbers), refunds, retail and professional stock levels, commissions, tips and cash drawer totals.",
+      "Invoices, service and retail line items, amounts, payment methods (cash, card, bank transfer, gift card or other - recorded as totals only, never card numbers), refunds, retail and professional stock levels, commissions, tips and cash drawer totals.",
   },
   {
     what: "Messages and audit log",

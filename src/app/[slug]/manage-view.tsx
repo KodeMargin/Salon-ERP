@@ -1,3 +1,4 @@
+import { Calendar, CalendarPlus, CheckCircle2, Clock, MapPin, Phone, ShieldCheck, User } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
@@ -9,9 +10,10 @@ import { bookingDetails, loadAvailability, pinnedLines, tokenMatches } from "@/l
 import { formatPhone } from "@/lib/country";
 import { pool } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { cancelBooking, confirmBooking, rescheduleBooking } from "./(site)/booking/[id]/actions";
 import { changeCutoffMin, getPublicTenant, policyText } from "./data";
-import { Calendar, longDay, monthEnd, TimeStep } from "./parts";
+import { Calendar as MonthCalendar, card, longDay, monthEnd, TimeStep } from "./parts";
 
 type SP = Record<string, string | string[] | undefined>;
 const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
@@ -26,7 +28,12 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
   const token = one(sp.t) ?? "";
   const b = z.uuid().safeParse(id).success ? await bookingDetails(pool, t.id, id) : undefined;
   if (!b || !tokenMatches(token, b.manage_token_hash)) {
-    return <p className="py-8 text-center">This link is no longer valid. Use the link in your most recent email from {t.name}.</p>;
+    return (
+      <div className={cn(card, "grid gap-2 p-8 text-center")}>
+        <h1 className="font-heading text-xl font-medium">This link is no longer valid</h1>
+        <p className="text-sm text-muted-foreground">Use the link in your most recent email from {t.name}.</p>
+      </div>
+    );
   }
 
   const upcoming = b.status === "booked" || b.status === "confirmed";
@@ -54,32 +61,62 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
   return (
     <div className="grid gap-6">
       {sp.new === "1" && (
-        <div role="status" className="rounded-lg bg-primary p-4 text-primary-foreground">
-          <p className="font-heading text-2xl font-medium">You&apos;re booked</p>
-          <p className="text-sm">
-            We&apos;ve emailed a confirmation to <span className="font-medium">{b.customer_email}</span>. It has a{" "}
-            <span className="font-medium">Cancel or reschedule</span> link: keep that email, it&apos;s how you change this booking later. No account needed.
+        <div role="status" className="grid gap-2 rounded-2xl bg-primary p-5 text-primary-foreground shadow-panel sm:p-6">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 aria-hidden className="size-6 shrink-0" />
+            <p className="font-heading text-2xl font-medium">You&apos;re booked</p>
+          </div>
+          <p className="text-sm leading-relaxed text-primary-foreground/90">
+            We&apos;ve emailed a confirmation to <span className="font-semibold text-primary-foreground">{b.customer_email}</span>. It includes a{" "}
+            <span className="font-semibold text-primary-foreground">Cancel or reschedule</span> link - keep that email if you need to change this booking later.
           </p>
         </div>
       )}
-      {sp.moved === "1" && <p role="status" className="rounded-lg bg-muted p-3">Your booking has a new time. We&apos;ve emailed you a new Cancel or reschedule link; the old one no longer works.</p>}
+      {sp.moved === "1" && (
+        <p role="status" className="flex items-start gap-2.5 rounded-2xl border border-primary/20 bg-primary/[0.06] p-4 text-sm text-foreground">
+          <CheckCircle2 aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+          <span>Your booking has a new time. We&apos;ve emailed you an updated Cancel or reschedule link; the old one no longer works.</span>
+        </p>
+      )}
 
-      <section className="grid gap-2 rounded-xl bg-card p-4 shadow-panel">
-        <div className="flex items-center gap-2">
-          <h1 className="font-heading text-2xl font-medium">{b.service_name}</h1>
+      <section className={cn(card, "grid gap-4 p-5 sm:p-6")}>
+        <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/70 pb-4">
+          <h1 className="font-heading text-2xl font-semibold tracking-tight">{b.service_name}</h1>
           <Badge variant={upcoming ? "default" : "secondary"}>{STATUS[b.status]}</Badge>
         </div>
-        <p>{formatDateTime(b.start_at, t.timezone)} · {formatDuration(b.duration_min)}</p>
-        <p className="text-muted-foreground">With {b.staff_name} · {formatPrice(b.price, t.currency, b.price_from)}, pay at the salon</p>
-        {t.address && <p className="text-muted-foreground">{t.address}</p>}
+        <dl className="grid gap-2.5 text-sm">
+          <div className="flex items-start gap-2.5">
+            <Calendar aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+            <dd className="font-medium text-foreground">{formatDateTime(b.start_at, t.timezone)}</dd>
+          </div>
+          <div className="flex items-start gap-2.5 text-muted-foreground">
+            <Clock aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <dd>{formatDuration(b.duration_min)} · {formatPrice(b.price, t.currency, b.price_from)}, pay at the salon</dd>
+          </div>
+          <div className="flex items-start gap-2.5 text-muted-foreground">
+            <User aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <dd>With {b.staff_name}</dd>
+          </div>
+          {t.address && (
+            <div className="flex items-start gap-2.5 text-muted-foreground">
+              <MapPin aria-hidden className="mt-0.5 size-4 shrink-0" />
+              <dd className="whitespace-pre-line">{t.address}</dd>
+            </div>
+          )}
+        </dl>
         {upcoming && (
-          <a href={`${base}/booking/${id}/ics?t=${encodeURIComponent(token)}`} className={buttonVariants({ variant: "outline", className: "justify-self-start" })}>Add to calendar</a>
+          <div className="pt-1">
+            <a href={`${base}/booking/${id}/ics?t=${encodeURIComponent(token)}`} className={cn(buttonVariants({ variant: "outline" }), "gap-2")}>
+              <CalendarPlus aria-hidden className="size-4" />
+              <span>Add to calendar</span>
+            </a>
+          </div>
         )}
       </section>
 
       {b.status === "booked" && +b.start_at > new Date().getTime() && (
-        <section className="grid gap-2 rounded-xl bg-primary/5 p-4 ring-1 ring-primary/15">
-          <p className="text-sm">Please let {t.name} know you&apos;re coming.</p>
+        <section className="grid gap-3 rounded-2xl border border-primary/20 bg-primary/[0.05] p-5">
+          <p className="text-sm font-medium text-foreground">Please let {t.name} know you&apos;re coming.</p>
           <ActionForm action={confirmBooking.bind(null, slug, base, id, token)} submit="Confirm I'm coming"><></></ActionForm>
         </section>
       )}
@@ -87,19 +124,29 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
       {b.status === "cancelled" && <Link href={base} className={buttonVariants({ className: "justify-self-start" })}>Book again</Link>}
 
       {upcoming && !changeable && (
-        <p className="text-sm text-muted-foreground">
-          It&apos;s too close to your appointment to change it online.{t.phone && <> Call <a className="underline" href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>.</>}
+        <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-muted/40 p-4 text-sm text-muted-foreground">
+          <Phone aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>
+            It&apos;s too close to your appointment to change it online.{t.phone && <> Call <a className="font-medium text-foreground underline underline-offset-4" href={`tel:${t.phone}`}>{formatPhone(t.phone)}</a>.</>}
+          </span>
         </p>
       )}
-      {upcoming && policy && <p className="text-sm text-muted-foreground">{policy}</p>}
+      {upcoming && policy && (
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+          <span>{policy}</span>
+        </p>
+      )}
 
       {changeable && !rescheduling && (
-        <div className="flex flex-wrap gap-2">
-          <Link href={`${self}&reschedule=1`} className={buttonVariants()}>Reschedule</Link>
-          <ActionForm action={cancelBooking.bind(null, slug, base, id, token)} submit="Cancel booking"><></></ActionForm>
+        <div className="grid gap-3 border-t border-border/70 pt-4">
+          <div className="flex flex-wrap gap-2.5">
+            <Link href={`${self}&reschedule=1`} className={buttonVariants()}>Reschedule</Link>
+            <ActionForm action={cancelBooking.bind(null, slug, base, id, token)} submit="Cancel booking"><></></ActionForm>
+          </div>
           {b.customer_email && sp.new !== "1" && (
-            <p className="basis-full text-sm text-muted-foreground">
-              To get back here later, use the <span className="font-medium text-foreground">Cancel or reschedule</span> link in
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              To return here later, use the <span className="font-medium text-foreground">Cancel or reschedule</span> link in
               the email we sent to {b.customer_email}. No account needed.
             </p>
           )}
@@ -107,13 +154,13 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
       )}
 
       {rescheduling && (
-        <section className="grid gap-3">
-          <h2 className="font-heading text-lg font-medium">Pick a new time with {b.staff_name}</h2>
+        <section className="grid gap-4">
+          <h2 className="font-heading text-xl font-medium">Pick a new time with {b.staff_name}</h2>
           {!date ? <>
-            <Calendar month={month} today={today} last={last} free={free} selected={date}
+            <MonthCalendar month={month} today={today} last={last} free={free} selected={date}
               monthHref={(m) => at({ month: m })} dayHref={(d) => at({ date: d })} />
             <p className="text-sm text-muted-foreground">
-              {free.size ? <>Days in bold have free times. The first is {longDay([...free][0])}. </> : <>No free times this month. Try the next one. </>}
+              {free.size ? <>Earliest available: <span className="font-medium text-foreground">{longDay([...free][0])}</span>. </> : <>No free times this month. Try the next one. </>}
               Times are in {t.timezone.replaceAll("_", " ")}.
             </p>
           </> : (
@@ -124,7 +171,7 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
           {slotOk && (
             <ActionForm action={rescheduleBooking.bind(null, slug, base, id, token, slot)} submit={`Move to ${formatDateTime(new Date(slot), t.timezone)}`}><></></ActionForm>
           )}
-          <Link href={self} className="text-sm text-muted-foreground underline">Keep my current time</Link>
+          <Link href={self} className="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Keep my current time</Link>
         </section>
       )}
     </div>

@@ -1,9 +1,9 @@
 // The system feature catalog: every toggleable module and capability in SalonERP.
 //
 // 3-layer governance:
-//   1. Platform global kill-switch (`platform_settings.disabled_features`) — disables a feature everywhere.
-//   2. Salon entitlements (`tenants.flags`, seeded from `plans.features`) — what the platform allows for a salon.
-//   3. Salon self-service opt-outs (`tenants.disabled_features`) — what the salon Owner / `features:manage` disables.
+//   1. Platform global kill-switch (`platform_settings.disabled_features`) - disables a feature everywhere.
+//   2. Salon entitlements (`tenants.flags`, seeded from `plans.features`) - what the platform allows for a salon.
+//   3. Salon self-service opt-outs (`tenants.disabled_features`) - what the salon Owner / `features:manage` disables.
 //
 // Disabling a parent feature cascades to its dependents at resolution time. Data is never deleted.
 // No imports: tests and db/check-rls.mjs load this file directly.
