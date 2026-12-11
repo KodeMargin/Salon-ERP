@@ -174,3 +174,21 @@ export function splitPrice(total: number, prices: number[]): number[] {
   out[out.length - 1] += cents - out.reduce((a, b) => a + b, 0);
   return out.map((c) => c / 100);
 }
+
+const UPCOMING_STATUSES = new Set(["booked", "confirmed"]);
+
+/** True once midnight after the booking's salon-local date has passed. */
+export function isPastBookingDay(startAt: Date | string, timezone: string, now = new Date()): boolean {
+  return localDate(new Date(startAt), timezone) < localDate(now, timezone);
+}
+
+/**
+ * Past-day bookings can't be proceeded from booked/confirmed or reopened (from cancelled/completed/no_show back to confirmed).
+ * Visits that already started (arrived/in_service) can still be finished.
+ */
+export function isStatusBlockedByExpiry(currentStatus: string, nextStatus: string, expired: boolean): boolean {
+  if (!expired) return false;
+  return currentStatus === "cancelled"
+    || (UPCOMING_STATUSES.has(currentStatus) && nextStatus !== "cancelled" && nextStatus !== "no_show")
+    || UPCOMING_STATUSES.has(nextStatus);
+}

@@ -39,8 +39,13 @@ export async function cancelBooking(slug: string, base: string, id: string, toke
 export async function confirmBooking(slug: string, base: string, id: string, token: string): Promise<FormState> {
   const x = await load(slug, base, id, token);
   if (!x) return INVALID;
-  await pool.query("update bookings set status = 'confirmed' where tenant_id = $1 and appointment_id = $2 and status = 'booked'",
-    [x.t.id, x.b.appointment_id]);
+  const { rowCount } = await pool.query(
+    `update bookings set status = 'confirmed'
+      where tenant_id = $1 and appointment_id = $2 and status = 'booked'
+        and (start_at at time zone $3)::date >= (now() at time zone $3)::date`,
+    [x.t.id, x.b.appointment_id, x.t.timezone],
+  );
+  if (!rowCount) return TOO_LATE;
   redirect(`${base}/booking/${id}?t=${token}`);
 }
 

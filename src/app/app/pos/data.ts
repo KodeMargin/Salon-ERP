@@ -23,6 +23,7 @@ export async function waitingToPay(c: Db, tenantId: string, timezone: string): P
             (min(b.start_at) at time zone $2)::date < (now() at time zone $2)::date earlier
        from appointments a
        join bookings b on b.tenant_id = a.tenant_id and b.appointment_id = a.id and b.status not in ('cancelled','no_show')
+        and not (b.status in ('booked','confirmed') and (b.start_at at time zone $2)::date < (now() at time zone $2)::date)
        join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
        left join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
        left join customers c on c.tenant_id = a.tenant_id and c.id = a.customer_id
