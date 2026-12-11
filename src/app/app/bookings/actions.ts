@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { addDays, localToUtc, plansAt, splitPrice } from "@/lib/availability";
+import { addDays, isStatusBlockedByExpiry, localToUtc, plansAt, splitPrice } from "@/lib/availability";
 import {
   deskRules, findOrCreateCustomer, forcedPlan, insertAppointment, loadAvailability, moveLines, newManageToken, notify,
   type LineRequest, type Rules,
@@ -47,17 +47,30 @@ export async function setStatus(id: string, status: string): Promise<FormState> 
   let notifyCustomer = false;
   try {
     // $6 is null without my-bookings:update, and staff_id = null is never true. RLS limits what's visible on top.
-    const { rows } = await withUser(user.id, (c) => c.query(
-      `with old as (select status, appointment_id from bookings where tenant_id = $1 and id = $2)
-       update bookings set status = $3, cancelled_at = case when $3 = 'cancelled' then now() end
-        where tenant_id = $1
-          and (id = $2 or ($3 in ('arrived','confirmed') and appointment_id = (select appointment_id from old) and status = any($7)))
-          and case when $3 = 'cancelled' or status = 'cancelled' then $4 else $5 or staff_id = $6::uuid end
-        returning id = $2 self, start_at > now() future, (select status from old) was`,
-      [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null, UPCOMING],
-    ));
-    if (!rows.length) return { error: "You can’t change this booking’s status." };
-    const self = rows.find((r) => r.self) ?? rows[0];
+    const result = await withUser(user.id, async (c) => {
+      const { rows: [cur] } = await c.query<{ status: string; expired: boolean }>(
+        `select status, (start_at at time zone $3)::date < (now() at time zone $3)::date expired
+           from bookings where tenant_id = $1 and id = $2`,
+        [tenant.id, id, tenant.timezone],
+      );
+      if (!cur) return { error: "You can’t change this booking’s status." };
+      if (isStatusBlockedByExpiry(cur.status, status, cur.expired)) {
+        return { error: "This booking is past its date and can’t be proceeded or reopened." };
+      }
+      const { rows } = await c.query(
+        `with old as (select status, appointment_id from bookings where tenant_id = $1 and id = $2)
+         update bookings set status = $3, cancelled_at = case when $3 = 'cancelled' then now() end
+          where tenant_id = $1
+            and (id = $2 or ($3 in ('arrived','confirmed') and appointment_id = (select appointment_id from old) and status = any($7)))
+            and case when $3 = 'cancelled' or status = 'cancelled' then $4 else $5 or staff_id = $6::uuid end
+          returning id = $2 self, start_at > now() future, (select status from old) was`,
+        [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null, UPCOMING],
+      );
+      if (!rows.length) return { error: "You can’t change this booking’s status." };
+      return { rows };
+    });
+    if ("error" in result) return result;
+    const self = result.rows.find((r) => r.self) ?? result.rows[0];
     notifyCustomer = status === "cancelled" && UPCOMING.includes(self.was) && self.future;
   } catch (e) {
     if (conflict(e)) return { error: "That time has been booked since. Move this booking instead." };
@@ -123,11 +136,13 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
     const result = await withUser(user.id, async (c) => {
       const { rows: [b] } = await c.query(
         `select b.service_id, b.staff_id, b.start_at, b.end_at, b.appointment_id, a.series_id, c.email,
-                to_char(b.start_at at time zone $4, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $4, 'HH24:MI') local_time
+                to_char(b.start_at at time zone $4, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $4, 'HH24:MI') local_time,
+                (b.start_at at time zone $4)::date < (now() at time zone $4)::date expired
            from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
            join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
           where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, UPCOMING, tenant.timezone]);
       if (!b) return { error: "Only bookings that haven't started can be moved." };
+      if (b.expired) return { error: "This booking is past its date and can’t be rescheduled." };
       const a = await loadAvailability(c, await rules(c, tenant.id), [{ serviceId: b.service_id, staffId: w.staffId }], w.date, [id]);
       if (!a) return { error: "Unknown service." };
       const len = (+b.end_at - +b.start_at) / 60_000; // keeps a resized line's length
@@ -181,9 +196,12 @@ export async function dragBooking(id: string, date: string, time: string, length
   try {
     const r = await withUser(user.id, async (c) => {
       const { rows: [b] } = await c.query(
-        `select b.start_at, b.staff_id, b.status, b.appointment_id, c.email from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
-          where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, OPEN]);
-      if (!b) return null;
+        `select b.start_at, b.staff_id, b.status, b.appointment_id, c.email,
+                (b.start_at at time zone $4)::date < (now() at time zone $4)::date expired
+           from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
+          where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, OPEN, tenant.timezone]);
+      if (!b) return { error: "Only bookings that haven't finished can be moved." };
+      if (b.expired && UPCOMING.includes(b.status)) return { error: "This booking is past its date and can’t be moved." };
       await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: staffId ?? b.staff_id, start, end: new Date(+start + lengthMin * 60_000) }]);
       const moved = +b.start_at !== +start || (staffId !== null && staffId !== b.staff_id);
       const tell = moved && UPCOMING.includes(b.status) && Boolean(b.email);
@@ -191,7 +209,7 @@ export async function dragBooking(id: string, date: string, time: string, length
         [tenant.id, b.appointment_id, token.hash]);
       return { tell };
     });
-    if (!r) return { error: "Only bookings that haven't finished can be moved." };
+    if ("error" in r) return r;
     if (r.tell) after(() => notify(pool, tenant.id, id, "rescheduled_by_salon", token.token));
   } catch (e) {
     if (conflict(e)) return { error: "That time clashes with another booking (or a room or piece of equipment in use). The booking stayed where it was." };

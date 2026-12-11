@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { bookingDetails, loadTemplates, newManageToken } from "@/lib/booking";
+import { bookingDetails, loadTemplates, newManageToken, notify } from "@/lib/booking";
 import { pool } from "@/lib/db";
 import { reminder, send } from "@/lib/email";
 
@@ -42,8 +42,27 @@ export async function GET(req: Request) {
     await pool.query("update appointments set manage_token_hash = $2 where id = $1", [r.appointment_id, token.hash]);
     sent++;
   }
-  console.log(`[cron] reminders claimed: ${rows.length}, sent: ${sent}`);
+  // Auto-cancel booked/confirmed visits once next-day midnight passes in the salon's timezone, and email each customer once per visit.
+  const { rows: expired } = await pool.query<{ id: string; appointment_id: string; tenant_id: string }>(
+    `with expired as (
+       update bookings b
+          set status = 'cancelled', cancelled_at = now()
+         from tenants t
+        where t.id = b.tenant_id
+          and b.status in ('booked', 'confirmed')
+          and (b.start_at at time zone t.timezone)::date < (now() at time zone t.timezone)::date
+       returning b.id, b.appointment_id, b.tenant_id, b.start_at
+     )
+     select distinct on (appointment_id) id, appointment_id, tenant_id
+       from expired
+      order by appointment_id, start_at`,
+  );
+  for (const r of expired) {
+    await notify(pool, r.tenant_id, r.id, "cancelled_by_salon");
+  }
+
+  console.log(`[cron] reminders claimed: ${rows.length}, sent: ${sent}, auto-cancelled: ${expired.length}`);
   // 1.83: notifications are kept 90 days.
   await pool.query("delete from notifications where created_at < now() - interval '90 days'");
-  return Response.json({ claimed: rows.length, sent });
+  return Response.json({ claimed: rows.length, sent, expired: expired.length });
 }

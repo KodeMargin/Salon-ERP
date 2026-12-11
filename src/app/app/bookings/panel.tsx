@@ -23,6 +23,7 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
       c.query(
         `select b.*, a.source, a.customer_note, a.internal_note, a.arrived_at, a.series_id,
                 to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
+                (b.start_at at time zone $3)::date < (now() at time zone $3)::date expired,
                 extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
                 v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
                 unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
@@ -52,6 +53,8 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
 
   const step = b ? (b.status === "booked" ? 0 : STEPS.indexOf(b.status)) : -1;
   const canCancel = can("bookings:cancel");
+  const expired = Boolean(b?.expired);
+  const expiredUpcoming = Boolean(b && expired && UPCOMING.includes(b.status));
 
   return (
     <>
@@ -102,12 +105,22 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                   </li>
                 ))}
               </ol>
-              {canStatus && next && STEP_COPY[b.status] && (
+              {canStatus && next && STEP_COPY[b.status] && !expiredUpcoming && (
                 <ActionRow title={STEP_COPY[b.status].title} description={STEP_COPY[b.status].description}>
                   <ActionForm action={setStatus.bind(null, b.id, next.status)} submit={STEP_COPY[b.status].button}><></></ActionForm>
                 </ActionRow>
               )}
+              {expiredUpcoming && (
+                <p role="note" className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+                  This booking is past its date and will be automatically cancelled. It can&apos;t be proceeded.
+                </p>
+              )}
             </section>
+          )}
+          {expired && b.status === "cancelled" && (
+            <p role="note" className="rounded-lg bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
+              This booking is past its date and can&apos;t be reopened.
+            </p>
           )}
 
           {/* 1.42: checking out completes the whole visit. Without sales:view the sale is invisible (RLS), so no link to it. */}
@@ -115,18 +128,18 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
             <ActionRow title="Paid" description="This visit has been checked out.">
               <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline", className: "w-full" })}>View sale</Link>
             </ActionRow>
-          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && (
+          ) : !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && !expiredUpcoming && (
             <ActionRow title="Take payment" description="Opens the till with this visit's services. Paying marks the visit completed.">
               <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants({ className: "w-full" })}>Check out</Link>
             </ActionRow>
           )}
 
           {/* Everything else that changes the status, each saying what it does. */}
-          {(OPEN.includes(b.status) ? (canStatus && UPCOMING.includes(b.status)) || canCancel : b.status === "cancelled" ? canCancel : canStatus) && (
+          {(OPEN.includes(b.status) ? (canStatus && UPCOMING.includes(b.status)) || canCancel : !expired && (b.status === "cancelled" ? canCancel : canStatus)) && (
             <section className="grid gap-2">
               <h3 className="text-sm font-medium">Other actions</h3>
               {OPEN.includes(b.status) ? <>
-                {canStatus && b.status === "booked" && (
+                {canStatus && b.status === "booked" && !expired && (
                   <ActionRow title="Customer confirmed?" description="They said they're coming, for example by phone.">
                     <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Mark confirmed" variant="outline"><></></ActionForm>
                   </ActionRow>
@@ -170,7 +183,7 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
 
           {/* Less frequent tools, folded away with a line on what each is for. */}
           <div className="grid gap-2">
-            {can("bookings:update") && UPCOMING.includes(b.status) && (
+            {can("bookings:update") && UPCOMING.includes(b.status) && !expired && (
               <Fold title="Reschedule" hint="Change the date, time or staff member.">
                 <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">
                   <div className="grid grid-cols-2 gap-2">

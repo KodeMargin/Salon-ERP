@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getSlots, plansAt, rankStaff, splitPrice } from "./availability.ts";
+import { getSlots, isPastBookingDay, isStatusBlockedByExpiry, plansAt, rankStaff, splitPrice } from "./availability.ts";
 
 const all = (start, end) => [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, start, end }));
 const at = (iso) => new Date(iso);
@@ -172,4 +172,28 @@ test("1.17: bundle price splits in proportion, cents add up", () => {
   assert.deepEqual(splitPrice(100, [1, 1, 1]), [33.33, 33.33, 33.34]);
   assert.deepEqual(splitPrice(50, [0, 0]), [25, 25]);
   assert.equal(splitPrice(99.99, [30, 45, 25]).reduce((a, b) => a + b, 0).toFixed(2), "99.99");
+});
+
+test("isPastBookingDay flips at next-day midnight in the salon timezone", () => {
+  const tz = "Asia/Colombo"; // UTC+05:30
+  const start = at("2026-12-10T18:00:00+05:30");
+  assert.equal(isPastBookingDay(start, tz, at("2026-12-10T23:59:59+05:30")), false);
+  assert.equal(isPastBookingDay(start, tz, at("2026-12-11T00:00:00+05:30")), true);
+  // Same UTC instant is still Dec 10 in UTC, so Asia/Colombo flips 5.5 hours earlier.
+  assert.equal(isPastBookingDay(start, "UTC", at("2026-12-10T18:30:00Z")), false);
+  assert.equal(isPastBookingDay(start, tz, at("2026-12-10T18:30:00Z")), true);
+});
+
+test("isStatusBlockedByExpiry blocks proceeding or reopening past-day bookings", () => {
+  assert.equal(isStatusBlockedByExpiry("booked", "arrived", false), false);
+  assert.equal(isStatusBlockedByExpiry("booked", "arrived", true), true);
+  assert.equal(isStatusBlockedByExpiry("booked", "confirmed", true), true);
+  assert.equal(isStatusBlockedByExpiry("confirmed", "arrived", true), true);
+  assert.equal(isStatusBlockedByExpiry("booked", "cancelled", true), false);
+  assert.equal(isStatusBlockedByExpiry("confirmed", "no_show", true), false);
+  assert.equal(isStatusBlockedByExpiry("cancelled", "confirmed", true), true);
+  assert.equal(isStatusBlockedByExpiry("completed", "confirmed", true), true);
+  assert.equal(isStatusBlockedByExpiry("no_show", "confirmed", true), true);
+  assert.equal(isStatusBlockedByExpiry("arrived", "in_service", true), false);
+  assert.equal(isStatusBlockedByExpiry("in_service", "completed", true), false);
 });

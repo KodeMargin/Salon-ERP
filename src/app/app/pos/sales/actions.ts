@@ -111,13 +111,17 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
       let customerId = cart.customerId;
       const booked = new Map<string, { service_id: string; price: string }>();
       if (cart.appointmentId) {
-        const { rows } = await c.query(
-          `select a.customer_id, b.id, b.service_id, b.price from appointments a
+        const { rows } = await c.query<{ customer_id: string; id: string; service_id: string; price: string; status: string; expired: boolean }>(
+          `select a.customer_id, b.id, b.service_id, b.price, b.status,
+                  (b.start_at at time zone $3)::date < (now() at time zone $3)::date expired
+             from appointments a
              join bookings b on b.tenant_id = a.tenant_id and b.appointment_id = a.id where a.tenant_id = $1 and a.id = $2`,
-          [tenant.id, cart.appointmentId]);
+          [tenant.id, cart.appointmentId, tenant.timezone]);
         if (!rows.length) refuse("Unknown visit.");
+        const active = rows.filter((r) => r.status !== "cancelled" && r.status !== "no_show" && !(r.expired && (r.status === "booked" || r.status === "confirmed")));
+        if (!active.length) refuse("This visit has been cancelled or expired and can’t be checked out.");
         customerId = rows[0].customer_id;
-        for (const r of rows) booked.set(r.id, r);
+        for (const r of active) booked.set(r.id, r);
       } else if (customerId) {
         const { rowCount } = await c.query("select 1 from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId]);
         if (!rowCount) refuse("Unknown customer.");

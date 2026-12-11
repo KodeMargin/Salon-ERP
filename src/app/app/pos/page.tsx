@@ -34,8 +34,10 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
       c.query(
         `select b.id, b.service_id, b.staff_id, b.price, a.customer_id from bookings b
            join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
-          where b.tenant_id = $1 and b.appointment_id = $2 and b.status not in ('cancelled','no_show') order by b.start_at`,
-        [tenant.id, appointmentId]),
+          where b.tenant_id = $1 and b.appointment_id = $2 and b.status not in ('cancelled','no_show')
+            and not (b.status in ('booked','confirmed') and (b.start_at at time zone $3)::date < (now() at time zone $3)::date)
+          order by b.start_at`,
+        [tenant.id, appointmentId, tenant.timezone]),
       c.query("select id from sales where tenant_id = $1 and appointment_id = $2 and status <> 'void'", [tenant.id, appointmentId]),
       // 1.43, 1.62: retail products only; professional stock isn't sold.
       c.query(
