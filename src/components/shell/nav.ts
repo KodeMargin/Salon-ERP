@@ -23,7 +23,7 @@ export const APP_NAV: NavItem[] = [
   { href: "/app/services", label: "Services", icon: Scissors, group: "Catalogue", any: ["services:view"], feature: "services" },
   { href: "/app/inventory", label: "Inventory", icon: Package, group: "Catalogue", any: ["inventory:manage"], feature: "inventory" },
   { href: "/app/staff", label: "Staff", icon: UserRound, group: "Catalogue", any: ["staff:view"], feature: "staff" },
-  { href: "/app/reports", label: "Reports", icon: BarChart3, group: "Salon", any: ["reports:view"], feature: "reports" },
+  { href: "/app/reports", label: "Reports", icon: BarChart3, group: "Salon", any: ["reports:view", "reports:sales"], feature: "reports" },
   { href: "/app/commission", label: "Commission & tips", icon: HandCoins, group: "Salon", any: ["commission:manage"], feature: "commission" },
   { href: "/app/team", label: "Team", icon: ShieldCheck, group: "Salon", any: ["members:view", "roles:view"] },
   { href: "/app/settings", label: "Settings", icon: Settings, group: "Salon", any: ["settings:view", "features:manage"] },

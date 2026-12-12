@@ -15,10 +15,16 @@ const STEPS = [["details", "Your salon"], ["hours", "Opening hours"], ["services
 
 /** 1.02: the guided setup after signing up. Each step saves on its own; every step can be skipped and done later in Settings. */
 export default async function SetupPage({ searchParams }: PageProps<"/app/setup">) {
-  const { user, tenant } = await requirePermission("settings:update");
+  const { user, tenant, can, hasFeature } = await requirePermission("settings:update");
   const sp = await searchParams;
-  const i = Math.max(0, STEPS.findIndex(([k]) => k === sp.step));
-  const step = STEPS[i][0], next = STEPS[i + 1];
+  const visibleSteps = STEPS.filter(([k]) =>
+    k === "services" ? hasFeature("services") && can("services:manage") && can("prices:update")
+      : k === "staff" ? hasFeature("staff") && can("staff:manage")
+      : k === "tax" ? hasFeature("pos")
+      : true,
+  );
+  const i = Math.max(0, visibleSteps.findIndex(([k]) => k === sp.step));
+  const step = visibleSteps[i][0], next = visibleSteps[i + 1];
   const { t, hours, services, staff, rates } = await withUser(user.id, async (c) => {
     const [t, hours, services, staff, rates] = await Promise.all([
       c.query("select name, email, phone, address, timezone, currency, prices_include_tax from tenants where id = $1", [tenant.id]),
@@ -32,8 +38,8 @@ export default async function SetupPage({ searchParams }: PageProps<"/app/setup"
 
   return (
     <Panel className="grid gap-6">
-      <PageHeader title="Set up your salon" description={`Step ${i + 1} of ${STEPS.length}. Skip anything and come back to it in Settings.`}>
-        <Segmented label="Setup steps" options={STEPS.map(([k, label]) => ({ href: `/app/setup?step=${k}`, label, active: k === step }))} />
+      <PageHeader title="Set up your salon" description={`Step ${i + 1} of ${visibleSteps.length}. Skip anything and come back to it in Settings.`}>
+        <Segmented label="Setup steps" options={visibleSteps.map(([k, label]) => ({ href: `/app/setup?step=${k}`, label, active: k === step }))} />
       </PageHeader>
 
       <div className="grid max-w-3xl gap-6">

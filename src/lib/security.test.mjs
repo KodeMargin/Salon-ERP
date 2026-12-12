@@ -35,3 +35,13 @@ test("secrets, signatures and PINs round-trip and reject tampering", () => {
   assert.ok(!s.checkPin("1235", h));
   assert.ok(s.PIN.test("123456") && !s.PIN.test("123") && !s.PIN.test("12a4"));
 });
+
+test("2FA recovery codes generate unique formatted codes and normalize consistently", () => {
+  const codes = s.generateRecoveryCodes(8);
+  assert.equal(codes.length, 8);
+  assert.equal(new Set(codes).size, 8);
+  for (const c of codes) {
+    assert.match(c, /^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    assert.equal(s.hashRecoveryCode(c), s.hashRecoveryCode(c.toLowerCase().replace("-", " ")));
+  }
+});

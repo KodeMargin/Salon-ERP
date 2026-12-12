@@ -1,9 +1,10 @@
 "use server";
 
 import { refresh } from "next/cache";
+import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { checkCode, mustUseTwoFactor } from "@/lib/auth/totp";
-import { auth, currentUser, getTenantContext } from "@/lib/auth/server";
+import { checkCode, mustUseTwoFactor, regenerateRecoveryCodes } from "@/lib/auth/totp";
+import { auth, currentUser, getTenantContext, isPinSwitched } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 import { hashPin, PIN } from "@/lib/security";
 
@@ -11,6 +12,7 @@ import { hashPin, PIN } from "@/lib/security";
 
 /** By session id: tokens are credentials and never go to the browser. */
 export async function revokeSession(id: string): Promise<FormState> {
+  if (await isPinSwitched()) return { error: "Switch back to your own login to manage sessions." };
   if (!(await currentUser())) return { error: "Sign in again." };
   const { data } = await auth.listSessions();
   const token = (data as { id: string; token: string }[] | null)?.find((s) => s.id === id)?.token;
@@ -22,6 +24,7 @@ export async function revokeSession(id: string): Promise<FormState> {
 }
 
 export async function revokeOtherSessions(): Promise<FormState> {
+  if (await isPinSwitched()) return { error: "Switch back to your own login to manage sessions." };
   if (!(await currentUser())) return { error: "Sign in again." };
   const { error } = await auth.revokeOtherSessions();
   if (error) return { error: error.message ?? "Couldn't sign the other devices out." };
@@ -29,8 +32,33 @@ export async function revokeOtherSessions(): Promise<FormState> {
   return { ok: "Every other device is signed out." };
 }
 
+export async function changePassword(_: FormState, form: FormData): Promise<FormState> {
+  if (await isPinSwitched()) return { error: "Switch back to your own login to change your password." };
+  if (!(await currentUser())) return { error: "Sign in again." };
+  const currentPassword = String(form.get("currentPassword") ?? "");
+  const newPassword = String(form.get("newPassword") ?? "");
+  const confirmPassword = String(form.get("confirmPassword") ?? "");
+  if (!currentPassword) return { error: "Enter your current password." };
+  const parsed = z.string().min(8, "New password must be at least 8 characters.").max(128).safeParse(newPassword);
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+  if (newPassword !== confirmPassword) return { error: "The new passwords don't match." };
+  const { error } = await auth.changePassword({ currentPassword, newPassword, revokeOtherSessions: false });
+  if (error) return { error: error.code === "invalid_credentials" || error.code === "INVALID_PASSWORD" ? "Current password is incorrect." : error.message ?? "Couldn't update your password." };
+  return { ok: "Password updated." };
+}
+
+
+export async function generateBackupCodes(): Promise<FormState> {
+  if (await isPinSwitched()) return { error: "Switch back to your own login to manage backup codes." };
+  const user = await currentUser();
+  if (!user) return { error: "Sign in again." };
+  const codes = await regenerateRecoveryCodes(user.id);
+  refresh();
+  return { ok: `Save these one-time backup codes now (previous codes are replaced): ${codes.join(" · ")}` };
+}
 
 export async function turnOffTwoFactor(_: FormState, form: FormData): Promise<FormState> {
+  if (await isPinSwitched()) return { error: "Switch back to your own login to change two-factor authentication." };
   const user = await currentUser();
   if (!user) return { error: "Sign in again." };
   if (await mustUseTwoFactor(user as { id: string; role?: string })) return { error: "Owners and platform admins must keep two-factor on." };

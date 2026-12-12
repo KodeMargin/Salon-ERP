@@ -50,18 +50,29 @@ export async function saveService(_: FormState, form: FormData): Promise<FormSta
   const addons = form.getAll("addon").map(String).filter(isUuid);
   const resources = form.getAll("resource").map(String).filter(isUuid);
   const levelPrices: [string, string, number | null][] = [];
-  for (const [k, v] of form) {
-    if (!k.startsWith("lp_price_") || !pricing || !String(v).trim()) continue;
-    const level = k.slice(9), price = money.safeParse(v), dur = String(form.get(`lp_dur_${level}`) ?? "").trim();
-    if (!isUuid(level) || !price.success) return { error: "Enter level prices like 25 or 12.50." };
-    const d = dur ? minutes("A level's duration").safeParse(dur) : null;
-    if (d && !d.success) return { error: firstIssue(d.error) };
-    levelPrices.push([level, price.data, d ? d.data : null]);
+  if (pricing) {
+    const levelIds = new Set<string>();
+    for (const [k] of form) {
+      if (k.startsWith("lp_price_")) levelIds.add(k.slice(9));
+      else if (k.startsWith("lp_dur_")) levelIds.add(k.slice(7));
+    }
+    for (const level of levelIds) {
+      const rawPrice = String(form.get(`lp_price_${level}`) ?? "").trim();
+      const dur = String(form.get(`lp_dur_${level}`) ?? "").trim();
+      if (!rawPrice && !dur) continue;
+      if (!isUuid(level)) return { error: "Unknown staff level." };
+      const price = rawPrice ? money.safeParse(rawPrice) : { success: true as const, data: s.price ?? "0" };
+      if (!price.success) return { error: "Enter level prices like 25 or 12.50." };
+      const d = dur ? minutes("A level's duration").safeParse(dur) : null;
+      if (d && !d.success) return { error: firstIssue(d.error) };
+      levelPrices.push([level, price.data, d ? d.data : null]);
+    }
   }
 
   await withUser(user.id, async (c) => {
     const cat = await categoryId(c, tenant.id, s.category);
-    const values = [tenant.id, s.name, cat, s.description, s.duration, s.buffer, s.isActive, s.isAddon, s.taxRateId];
+    const active = !s.id && !pricing ? false : s.isActive;
+    const values = [tenant.id, s.name, cat, s.description, s.duration, s.buffer, active, s.isAddon, s.taxRateId];
     const id: string = s.id
       ? (await c.query(
           `update services set name = $2, category_id = $3, description = $4, duration_min = $5, buffer_min = $6, is_active = $7, is_addon = $8,
@@ -139,7 +150,7 @@ export async function deleteService(id: string): Promise<FormState> {
     await withUser(user.id, (c) => c.query("delete from services where id = $1 and tenant_id = $2", [id, tenant.id]));
   } catch (e) {
     // bookings keep their service: hide it instead of deleting history
-    if ((e as { code?: string }).code === "23503") return { error: "This service has bookings. Untick “Bookable” to hide it instead." };
+    if ((e as { code?: string }).code === "23503") return { error: "This service has bookings. Turn off “Show on the booking page” to hide it instead." };
     throw e;
   }
   refresh();
@@ -161,17 +172,18 @@ export async function saveBundle(_: FormState, form: FormData): Promise<FormStat
   const input = bundleSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const b = input.data;
-  const services = [0, 1, 2, 3, 4, 5].map((i) => String(form.get(`svc_${i}`) ?? "")).filter(isUuid);
-  if (services.length < 2) return { error: "A package needs at least two services." };
+  const services = [...new Set([0, 1, 2, 3, 4, 5].map((i) => String(form.get(`svc_${i}`) ?? "")).filter(isUuid))];
+  if (services.length < 2) return { error: "A package needs at least two different services." };
+  const active = !b.id && !can("prices:update") ? false : b.isActive;
   await withUser(user.id, async (c) => {
     const id: string = b.id
       ? (await c.query("update bundles set name = $2, description = $3, is_active = $4 where tenant_id = $1 and id = $5 returning id",
-          [tenant.id, b.name, b.description, b.isActive, b.id])).rows[0]?.id
+          [tenant.id, b.name, b.description, active, b.id])).rows[0]?.id
       : (await c.query(
           // price is not null; 0 passes price_guard, and the real price is set below when allowed
           `insert into bundles (tenant_id, name, description, is_active, sort_order, price)
            select $1, $2, $3, $4, coalesce(max(sort_order) + 1, 0), 0 from bundles where tenant_id = $1 returning id`,
-          [tenant.id, b.name, b.description, b.isActive])).rows[0].id;
+          [tenant.id, b.name, b.description, active])).rows[0].id;
     if (!id) return;
     if (can("prices:update")) await c.query("update bundles set price = $3 where tenant_id = $1 and id = $2", [tenant.id, id, b.price ?? "0"]);
     await c.query("delete from bundle_services where tenant_id = $1 and bundle_id = $2", [tenant.id, id]);
@@ -181,6 +193,16 @@ export async function saveBundle(_: FormState, form: FormData): Promise<FormStat
   });
   refresh();
   return { ok: b.id ? "Package saved." : "Package added." };
+}
+
+export async function moveBundle(id: string, dir: "up" | "down") {
+  const { user, tenant } = await requireFeaturePermission("services", "services:manage");
+  if (!isUuid(id)) return;
+  await withUser(user.id, async (c) => {
+    const { rows } = await c.query("select id from bundles where tenant_id = $1 order by sort_order, name, id", [tenant.id]);
+    await reorder(c, "bundles", tenant.id, rows.map((r) => r.id), id, dir);
+  });
+  refresh();
 }
 
 export async function deleteBundle(id: string): Promise<FormState> {

@@ -17,8 +17,15 @@ export async function saveMyServices(_: FormState, form: FormData): Promise<Form
   if (!services.success) return { error: "Unknown service." };
   // The composite FK rejects a service from another salon.
   await withUser(user.id, async (c) => {
-    await c.query("delete from staff_services where tenant_id = $1 and staff_id = $2", [tenant.id, staffId]);
-    await c.query("insert into staff_services (tenant_id, staff_id, service_id) select $1, $2, unnest($3::uuid[])", [tenant.id, staffId, services.data]);
+    await c.query(
+      `delete from staff_services ss using services v
+        where ss.tenant_id = $1 and ss.staff_id = $2
+          and v.tenant_id = ss.tenant_id and v.id = ss.service_id
+          and v.is_active and not v.is_addon`, [tenant.id, staffId]);
+    await c.query(
+      `insert into staff_services (tenant_id, staff_id, service_id)
+       select $1, $2, unnest($3::uuid[])
+       on conflict do nothing`, [tenant.id, staffId, services.data]);
     await c.query("select mark_services_chosen($1)", [tenant.id]);
   });
   refresh();

@@ -1,5 +1,6 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
-import { ActionForm, Field } from "@/components/action-form";
+import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Avatar } from "@/components/avatar";
 import { ImageUpload } from "@/components/image-upload";
 import { PageHeader, Panel } from "@/components/page-header";
@@ -7,7 +8,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getTenantContext } from "@/lib/auth/server";
-import { formatPhone } from "@/lib/country";
+import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { MyServicesForm } from "../me/my-services";
 import { removeMyPhoto, saveMyPhoto, saveMyProfile } from "./actions";
@@ -16,11 +17,15 @@ import { removeMyPhoto, saveMyPhoto, saveMyProfile } from "./actions";
 export default async function ProfilePage() {
   const { user, tenant, staffId, role } = await getTenantContext();
   const p = await withUser(user.id, async (c) => (await c.query(
-    `select coalesce(s.photo_url, m.photo_url) photo, s.name, s.bio, s.phone, s.experience_years, l.name level
-       from tenant_members m left join staff s on s.tenant_id = m.tenant_id and s.id = m.staff_id
+    `select coalesce(s.photo_url, m.photo_url) photo, s.name, s.bio, s.phone, s.experience_years, l.name level, t.phone salon_phone
+       from tenant_members m join tenants t on t.id = m.tenant_id
+       left join staff s on s.tenant_id = m.tenant_id and s.id = m.staff_id
        left join staff_levels l on l.tenant_id = s.tenant_id and l.id = s.level_id
       where m.tenant_id = $1 and m.user_id = $2`, [tenant.id, user.id])).rows[0]);
   const name = p?.name ?? (user.name || user.email);
+  const phoneCountry = (p?.phone && parsePhoneNumberFromString(p.phone)?.country)
+    || (p?.salon_phone && parsePhoneNumberFromString(p.salon_phone)?.country)
+    || "";
 
   return (
     <div className="grid gap-4">
@@ -61,13 +66,16 @@ export default async function ProfilePage() {
               </div>
               <Field label="Years of experience (optional)" name="experience" type="number" inputMode="numeric" min={0} max={70} step={1}
                 defaultValue={p?.experience_years ?? ""} placeholder="e.g. 8" />
-              <Field label="Phone (with country code)" name="phone" type="tel" autoComplete="tel" placeholder="+94 77 123 4567" defaultValue={p?.phone ? formatPhone(p.phone) : ""} />
+              <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={phoneCountry} />
+                <Field label="Phone" name="phone" type="tel" autoComplete="tel" placeholder="77 123 4567" defaultValue={p?.phone ? formatPhone(p.phone) : ""} />
+              </div>
             </ActionForm>
           </Panel>
         ) : (
           <Panel className="grid gap-2">
             <PageHeader title="About you" description={`${user.name ? `${user.name} · ` : ""}${user.email}`} />
-            <p className="text-sm text-muted-foreground">Your login isn&apos;t linked to a staff profile, so there&apos;s no bio or services to show customers. Link it on the Staff page if you take bookings.</p>
+            <p className="text-sm text-muted-foreground">Your login isn&apos;t linked to a staff profile, so there&apos;s no bio or services to show customers. Link it on the <Link href="/app/team" className="underline">Team page</Link> if you take bookings.</p>
           </Panel>
         )}
 

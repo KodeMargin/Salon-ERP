@@ -78,7 +78,7 @@ test("withFeatureDependencies adds transitive parents and drops unknown keys", (
 });
 
 test("dependentsOf finds transitive children", () => {
-  assert.deepEqual(dependentsOf("bookings"), ["online_booking", "site_builder"]);
+  assert.deepEqual(dependentsOf("bookings"), ["online_booking", "site_builder", "cancellation_policy"]);
   assert.deepEqual(dependentsOf("pos"), ["cash_drawer", "gift_cards", "discounts", "commission"]);
   assert.deepEqual(dependentsOf("inventory"), ["suppliers"]);
 });

@@ -49,8 +49,8 @@ export async function confirmBooking(slug: string, base: string, id: string, tok
   redirect(`${base}/booking/${id}?t=${token}`);
 }
 
-/** FR-33: same services and staff, new time. The token rotates, so older links stop working. */
-export async function rescheduleBooking(slug: string, base: string, id: string, token: string, slot: string): Promise<FormState> {
+/** FR-33: same services (same stylist or any free stylist), new time. The token rotates, so older links stop working. */
+export async function rescheduleBooking(slug: string, base: string, id: string, token: string, slot: string, anyStaff = false): Promise<FormState> {
   const x = await load(slug, base, id, token);
   if (!x) return INVALID;
   if (!z.iso.datetime().safeParse(slot).success) return { error: "Pick a time again." };
@@ -60,7 +60,8 @@ export async function rescheduleBooking(slug: string, base: string, id: string, 
   const next = newManageToken();
   try {
     const ok = await transaction(async (db) => {
-      const a = await loadAvailability(db, t, pinnedLines(b.lines), localDate(start, t.timezone), b.lines.map((l) => l.id));
+      const reqLines = anyStaff ? b.lines.map((l) => ({ serviceId: l.service_id, staffId: null })) : pinnedLines(b.lines);
+      const a = await loadAvailability(db, t, reqLines, localDate(start, t.timezone), b.lines.map((l) => l.id));
       const [plan] = a ? plansAt(a.input, start, 1) : [];
       if (!plan) return false;
       await moveLines(db, t.id, b.lines, plan);

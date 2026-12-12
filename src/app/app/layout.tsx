@@ -19,7 +19,6 @@ import { stopImpersonating } from "@/app/admin/actions";
 import { markAllRead, openNotification } from "./notifications/actions";
 import { StylistSetup } from "./me/my-services";
 import { Onboarding } from "./onboarding";
-import { switchBack } from "./switch/actions";
 
 // The session read sits inside the boundary, per the Cache Components auth guide.
 async function Shell({ children, modal }: { children: React.ReactNode; modal: React.ReactNode }) {
@@ -64,7 +63,7 @@ async function Shell({ children, modal }: { children: React.ReactNode; modal: Re
         {device && (
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-950">
             {user.name || user.email} is working on {device.name || device.email}&apos;s login.
-            <form action={switchBack}><Button type="submit" size="xs" variant="outline">Switch back</Button></form>
+            <Link href="/app/switch" className={buttonVariants({ size: "xs", variant: "outline" })}>Switch user</Link>
           </div>
         )}
         {admin && (

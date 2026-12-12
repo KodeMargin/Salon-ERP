@@ -2,7 +2,9 @@ import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { CopyButton } from "@/components/copy-button";
 import { FeatureTogglesForm } from "@/components/feature-toggles";
+import { FormDialog } from "@/components/form-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { HoursForm } from "./hours-form";
@@ -10,6 +12,7 @@ import { importKinds, ImportTabs } from "./import/import-tabs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requirePermission } from "@/lib/auth/server";
+import { localDate } from "@/lib/availability";
 import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { appUrl, cancelled, confirmation, reminder, rescheduled, TEMPLATES, type BookingDetails, type Template, type TemplateEvent } from "@/lib/email";
@@ -24,10 +27,12 @@ const currencyNames = new Intl.DisplayNames(["en"], { type: "currency" });
 const currencyOptions = Intl.supportedValuesOf("currency").map((c) => ({ value: c, label: `${c} - ${currencyNames.of(c)}` }));
 const SLOT_INTERVALS = [5, 10, 15, 20, 30, 60].map((m) => ({ value: String(m), label: `${m} minutes` }));
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/app/settings">) {
   const { user, tenant, can, role, features, entitledFeatures, hasFeature } = await requirePermission("settings:view", "features:manage");
+  const sp = await searchParams;
   const canViewSettings = can("settings:view");
   const canManageFeatures = can("features:manage");
+  const hasSecurity = hasFeature("idle_logout") || hasFeature("pin_switching") || hasFeature("support_access");
   const imports = importKinds(features, can);
   const readOnly = !can("settings:update"); // a disabled <fieldset> disables every control in it
   const { t, hours, closures, rates, templates, plan } = await withUser(user.id, async (c) => {
@@ -53,7 +58,23 @@ export default async function SettingsPage() {
   });
 
   const lockedFeatures: Feature[] = ALL_FEATURES.filter((f) => !entitledFeatures.includes(f));
-  const defaultTab = canViewSettings ? "profile" : "features";
+  const validTabs = new Set<string>([
+    ...(canViewSettings ? [
+      "profile", "hours", "rules", "closures", "plan",
+      ...(hasFeature("pos") ? ["tax"] : []),
+      ...(hasFeature("email_notifications") ? ["emails"] : []),
+      ...(hasFeature("text_messages") ? ["texts"] : []),
+      ...(hasFeature("online_booking") ? ["online"] : []),
+      ...(hasSecurity ? ["security"] : []),
+      ...(hasFeature("data_import") || hasFeature("data_export") ? ["data"] : []),
+    ] : []),
+    ...(canManageFeatures ? ["features"] : []),
+  ]);
+  const asked = typeof sp.tab === "string" ? sp.tab : "";
+  const defaultTab = validTabs.has(asked) ? asked : canViewSettings ? "profile" : "features";
+  const today = localDate(new Date(), tenant.timezone);
+  const upcomingClosures = closures.filter((c) => c.date >= today);
+  const pastClosures = closures.filter((c) => c.date < today);
 
   return (
     <Tabs defaultValue={defaultTab} className="gap-3">
@@ -69,7 +90,7 @@ export default async function SettingsPage() {
             {hasFeature("email_notifications") && <TabsTrigger value="emails">Emails</TabsTrigger>}
             {hasFeature("text_messages") && <TabsTrigger value="texts">Text messages</TabsTrigger>}
             {hasFeature("online_booking") && <TabsTrigger value="online">Online booking</TabsTrigger>}
-            <TabsTrigger value="security">Security</TabsTrigger>
+            {hasSecurity && <TabsTrigger value="security">Security</TabsTrigger>}
             <TabsTrigger value="plan">Your Plan</TabsTrigger>
             {(hasFeature("data_import") || hasFeature("data_export")) && <TabsTrigger value="data">Master Data</TabsTrigger>}
           </>}
@@ -138,10 +159,29 @@ export default async function SettingsPage() {
             <Field label="Bookable up to (days ahead)" name="maxAdvance" type="number" min={1} max={365} defaultValue={t.max_advance_days} required />
             <Field label="Buffer between bookings (minutes)" name="buffer" type="number" min={0} max={240} step={5} defaultValue={t.buffer_min} required />
             <h2 className="pt-2 font-medium">Cancellation policy</h2>
-            <Field label="Online changes stop (hours before)" name="cancelWindow" type="number" min={0} max={336}
-              defaultValue={t.cancel_window_hours ?? ""} />
-            <Field label="Late cancellation fee" name="lateCancelFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.late_cancel_fee ?? ""} />
-            <Field label="No-show fee" name="noShowFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.no_show_fee ?? ""} />
+            {hasFeature("cancellation_policy") ? (
+              <>
+                <p className="text-xs text-muted-foreground">
+                  Shown clearly to customers before they confirm a booking. Fees charged at the desk are added to the client&apos;s outstanding balance to collect at their next visit.
+                </p>
+                <Field label="Free cancellation stops (hours before appointment)" name="cancelWindow" type="number" min={0} max={336}
+                  placeholder="e.g. 24" defaultValue={t.cancel_window_hours ?? ""} />
+                <Field label={`Late cancellation fee (${t.currency.trim()})`} name="lateCancelFee" type="number" inputMode="decimal" min={0} step={0.01}
+                  placeholder="0.00" defaultValue={t.late_cancel_fee ?? ""} />
+                <Field label={`No-show fee (${t.currency.trim()})`} name="noShowFee" type="number" inputMode="decimal" min={0} step={0.01}
+                  placeholder="0.00" defaultValue={t.no_show_fee ?? ""} />
+              </>
+            ) : (
+              <>
+                <input type="hidden" name="cancelWindow" value={t.cancel_window_hours ?? ""} />
+                <input type="hidden" name="lateCancelFee" value={t.late_cancel_fee ?? ""} />
+                <input type="hidden" name="noShowFee" value={t.no_show_fee ?? ""} />
+                <p className="rounded-xl bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">
+                  Late cancellation &amp; no-show fees are turned off for this salon.{" "}
+                  {canManageFeatures && <Link href="/app/settings?tab=features" className="font-medium text-foreground underline">Turn on under Features</Link>}
+                </p>
+              </>
+            )}
             <div className="grid gap-2">
               <Label htmlFor="bookingTerms">Booking terms</Label>
               <Textarea id="bookingTerms" name="bookingTerms" rows={5} maxLength={3000} defaultValue={t.booking_terms ?? ""}
@@ -153,9 +193,9 @@ export default async function SettingsPage() {
 
         <TabsContent value="closures" className="grid items-start gap-6 lg:grid-cols-2">
           <fieldset disabled={readOnly} className="contents">
-          {closures.length ? (
+          {upcomingClosures.length ? (
             <ul className="grid gap-2">
-              {closures.map((c) => (
+              {upcomingClosures.map((c) => (
                 <li key={c.id} className="flex items-center gap-3">
                   <span className="font-medium">{formatDate(c.date)}</span>
                   <span className="text-muted-foreground">{c.reason}</span>
@@ -166,7 +206,23 @@ export default async function SettingsPage() {
               ))}
             </ul>
           ) : (
-            <p className="text-muted-foreground">No closures. Add holidays and days off so nobody can book them.</p>
+            <p className="text-muted-foreground">No upcoming closures. Add holidays and days off so nobody can book them.</p>
+          )}
+          {pastClosures.length > 0 && (
+            <details className="rounded-xl bg-muted/40 p-3 text-sm">
+              <summary className="cursor-pointer text-muted-foreground">Past closures ({pastClosures.length})</summary>
+              <ul className="mt-2 grid gap-1.5">
+                {pastClosures.toReversed().map((c) => (
+                  <li key={c.id} className="flex items-center gap-3 text-muted-foreground">
+                    <span>{formatDate(c.date)}</span>
+                    <span>{c.reason}</span>
+                    <form action={deleteClosure.bind(null, c.id)} className="ml-auto">
+                      <Button type="submit" variant="ghost" size="xs" aria-label={`Remove closure on ${formatDate(c.date)}`}>Remove</Button>
+                    </form>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
           {/* key: remount (clear the fields) once the new closure is in the list */}
           <ActionForm key={closures.length} action={addClosure} submit="Add closure">
@@ -194,9 +250,14 @@ export default async function SettingsPage() {
                   <li key={r.id} className="flex items-center gap-3">
                     <span className="font-medium">{r.name}</span>
                     <span className="text-muted-foreground">{r.rate}%</span>
-                    <form action={deleteTaxRate.bind(null, r.id)} className="ml-auto">
-                      <Button type="submit" variant="ghost" size="sm" aria-label={`Remove tax rate ${r.name}`}>Remove</Button>
-                    </form>
+                    <span className="ml-auto">
+                      <FormDialog label="Remove" title={`Remove ${r.name}?`} variant="ghost" size="sm"
+                        description="Services using this tax rate will no longer have a tax rate assigned.">
+                        <form action={deleteTaxRate.bind(null, r.id)}>
+                          <Button type="submit" variant="destructive">Remove tax rate</Button>
+                        </form>
+                      </FormDialog>
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -364,12 +425,16 @@ function OnlineBooking({ url, name, siteBuilder }: { url: string; name: string; 
       <section className="grid gap-2">
         <h2 className="font-medium">Your booking link</h2>
         <textarea readOnly rows={1} className={snippet} value={url} aria-label="Booking link" />
-        <a href={url} target="_blank" className="text-sm underline">Open the booking page</a>
+        <div className="flex flex-wrap items-center gap-3">
+          <CopyButton text={url} label="Copy link" />
+          <a href={url} target="_blank" className="text-sm underline">Open the booking page</a>
+        </div>
       </section>
       <section className="grid gap-2">
         <h2 className="font-medium">Add booking to your website</h2>
         <p className="text-sm text-muted-foreground">Paste this where the booking page should appear. It has no salon header, so it sits inside your own page.</p>
         <textarea readOnly rows={4} className={snippet} value={iframe} aria-label="Embed code" />
+        <CopyButton text={iframe} label="Copy embed code" />
       </section>
       <section className="grid gap-2 lg:col-span-2">
         <h2 className="font-medium">Social profiles</h2>

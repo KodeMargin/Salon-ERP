@@ -39,13 +39,15 @@ export const isOpen = (t: PublicTenant) =>
   (t.subscription_status === "trial" || t.subscription_status === "active") && hasPublicFeature(t, "online_booking");
 
 /** 1.28: how long before the visit the manage link stops cancelling and rescheduling, in minutes. */
-export const changeCutoffMin = (t: PublicTenant) => Math.max(t.min_notice_min, (t.cancel_window_hours ?? 0) * 60);
+export const changeCutoffMin = (t: PublicTenant) =>
+  Math.max(t.min_notice_min, hasPublicFeature(t, "cancellation_policy") ? (t.cancel_window_hours ?? 0) * 60 : 0);
 
-/** The cancellation policy in one sentence, or null when the salon has none beyond the minimum notice. */
+/** The cancellation policy in plain words, or null when the feature is off or no window/fees are set. */
 export function policyText(t: PublicTenant) {
+  if (!hasPublicFeature(t, "cancellation_policy")) return null;
   const parts = [];
-  if (t.cancel_window_hours) parts.push(`Cancel or reschedule online up to ${t.cancel_window_hours} hour${t.cancel_window_hours === 1 ? "" : "s"} before your appointment.`);
-  if (Number(t.late_cancel_fee)) parts.push(`Later cancellations are charged ${formatPrice(t.late_cancel_fee!, t.currency)}.`);
-  if (Number(t.no_show_fee)) parts.push(`Missed appointments are charged ${formatPrice(t.no_show_fee!, t.currency)}.`);
+  if (t.cancel_window_hours) parts.push(`Free cancellation or rescheduling up to ${t.cancel_window_hours} hour${t.cancel_window_hours === 1 ? "" : "s"} before your appointment.`);
+  if (Number(t.late_cancel_fee)) parts.push(`Late cancellations are charged ${formatPrice(t.late_cancel_fee!, t.currency)}, payable at your next visit.`);
+  if (Number(t.no_show_fee)) parts.push(`Missed appointments (no-shows) are charged ${formatPrice(t.no_show_fee!, t.currency)}, payable at your next visit.`);
   return parts.length ? parts.join(" ") : null;
 }

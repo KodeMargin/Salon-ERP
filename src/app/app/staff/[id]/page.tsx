@@ -1,16 +1,18 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { FILL_TAB, FILL_TABS, PageHeader, Panel, SPLIT, Tag } from "@/components/page-header";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { Avatar } from "@/components/avatar";
+import { FormDialog } from "@/components/form-dialog";
 import { ImageUpload } from "@/components/image-upload";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { requireFeaturePermission } from "@/lib/auth/server";
-import { formatPhone } from "@/lib/country";
+import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatHours, formatPeriod, formatPrice, WEEK } from "@/lib/format";
 import { inviteMember } from "../../team/actions";
@@ -49,9 +51,10 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
            from attendance where tenant_id = $1 and staff_id = $2 and clock_in > now() - interval '31 days' order by clock_in desc`,
         [tenant.id, id, tenant.timezone]),
     ]);
-    const [[s], services, hours, businessHours, timeOff, [invite], roles, levels] = await Promise.all([
+    const [[s], [salonRow], services, hours, businessHours, timeOff, [invite], roles, levels] = await Promise.all([
       q(`select s.*, exists (select 1 from tenant_members m where m.tenant_id = s.tenant_id and m.staff_id = s.id) has_login
            from staff s where s.tenant_id = $1 and s.id = $2`),
+      q("select phone from tenants where id = $1", [tenant.id]),
       q(`select v.id, v.name, k.name category, v.is_active, v.is_addon, ss.staff_id is not null assigned
            from services v left join staff_services ss on ss.service_id = v.id and ss.staff_id = $2
            left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
@@ -68,7 +71,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
       q("select id, name, is_owner from roles where tenant_id = $1 order by is_owner desc, name", [tenant.id]),
       q("select id, name from staff_levels where tenant_id = $1 order by sort_order, name", [tenant.id]),
     ]);
-    return { s, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles, levels, rules, categories, products, shifts };
+    return { s, salonPhone: salonRow?.phone as string | null | undefined, services, hours: hours as Range[], businessHours: businessHours as Range[], timeOff, invite, roles, levels, rules, categories, products, shifts };
   });
   const commission = can("commission:manage") && hasFeature("commission");
   const rate = (r: { pct: string | null; fixed: string | null }) => (r.pct !== null ? `${Number(r.pct)}%` : `${formatPrice(r.fixed!, tenant.currency)} per item`);
@@ -82,6 +85,9 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
   const { s, services, timeOff, invite } = data;
   const roleOptions = data.roles.filter((r) => me.isOwner || !r.is_owner).map((r) => ({ value: r.id, label: r.name }));
   if (!s) notFound();
+  const phoneCountry = (s.phone && parsePhoneNumberFromString(s.phone)?.country)
+    || (data.salonPhone && parsePhoneNumberFromString(data.salonPhone)?.country)
+    || "";
   // A new staff member starts from the salon's opening hours.
   const byDay = Map.groupBy(data.hours.length ? data.hours : data.businessHours, (r) => r.weekday);
 
@@ -103,7 +109,10 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           <ActionForm action={saveStaff.bind(null, s.id)} submit="Save profile">
             <Field label="Name" name="name" defaultValue={s.name} required maxLength={100} />
             <Field label="Email" name="email" type="email" defaultValue={s.email ?? ""} />
-            <Field label="Phone (with country code)" name="phone" type="tel" autoComplete="tel" placeholder="+94 77 123 4567" defaultValue={s.phone ? formatPhone(s.phone) : ""} />
+            <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+              <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={phoneCountry} />
+              <Field label="Phone" name="phone" type="tel" autoComplete="tel" placeholder="77 123 4567" defaultValue={s.phone ? formatPhone(s.phone) : ""} />
+            </div>
             <Field label="Years of experience (optional)" name="experience" type="number" inputMode="numeric" min={0} max={70} step={1} defaultValue={s.experience_years ?? ""} />
             {data.levels.length > 0 && (
               <SelectField label="Level (sets their prices)" name="levelId" defaultValue={s.level_id ?? ""}
@@ -142,7 +151,7 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
                 {can("members:update") && <Link href="/app/team" className="underline">Change their role on the Team page.</Link>}
               </p>
             ) : can("members:invite") ? (
-              <ActionForm action={inviteMember} submit={invite ? "Create a new invite link" : "Invite to log in"}>
+              <ActionForm action={inviteMember} submit={invite ? "Create a new invite link" : "Invite to log in"} allowUnchanged>
                 <p className="text-sm text-muted-foreground">
                   {invite
                     ? `An invite is open until ${formatDate(invite.expires)}. A new link replaces it.`
@@ -159,9 +168,11 @@ export default async function StaffMemberPage({ params, searchParams }: PageProp
           <fieldset disabled={readOnly} className="contents">
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Delete</h2>
-            <ActionForm action={deleteStaff.bind(null, s.id)} submit="Delete staff member">
-              <p className="text-sm text-muted-foreground">Removes {s.name} with their hours and time off. Staff with bookings can only be made inactive.</p>
-            </ActionForm>
+            <p className="text-sm text-muted-foreground">Removes {s.name} with their hours and time off. Staff with bookings can only be made inactive.</p>
+            <FormDialog label="Delete staff member" title={`Delete ${s.name}?`} variant="outline"
+              description={`This permanently removes ${s.name}'s profile, hours, and time off.`}>
+              <ActionForm action={deleteStaff.bind(null, s.id)} submit="Confirm delete" variant="destructive" allowUnchanged><></></ActionForm>
+            </FormDialog>
           </section>
           </fieldset>
           </div>

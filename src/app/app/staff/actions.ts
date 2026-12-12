@@ -6,9 +6,9 @@ import { z } from "zod";
 import { after } from "next/server";
 import type { FormState } from "@/components/action-form";
 import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
-import { toE164 } from "@/lib/country";
+import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
-import { send, timeOffRequest } from "@/lib/email";
+import { send, timeOffDecision, timeOffRequest } from "@/lib/email";
 import { formatPeriod, WEEK } from "@/lib/format";
 import { fromCents, parseDiscount } from "@/lib/money";
 import { planLimit } from "@/lib/plans";
@@ -66,6 +66,7 @@ const staffSchema = z.object({
   name,
   email: optionalEmail,
   phone: z.string().trim().max(30).default(""),
+  phoneCountry: z.string().max(2).default(""),
   bio: optional(1000),
   experience: experienceYears,
   isActive: checkbox,
@@ -78,8 +79,8 @@ export async function saveStaff(id: string, _: FormState, form: FormData): Promi
   const input = staffSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const s = input.data;
-  const phone = s.phone ? toE164(s.phone) : null;
-  if (s.phone && !phone) return { error: "Enter the phone number with + and the country code, e.g. +94 77 123 4567." };
+  const phone = s.phone ? toE164(s.phone, (s.phoneCountry || undefined) as CountryCode | undefined) : null;
+  if (s.phone && !phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
   try {
     await withUser(user.id, (c) =>
       c.query(
@@ -243,7 +244,22 @@ export async function deleteTimeOff(id: string) {
 export async function decideTimeOff(id: string, status: "approved" | "rejected") {
   const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   if (!isUuid(id) || !["approved", "rejected"].includes(status)) return;
-  await withUser(user.id, (c) => c.query("update staff_time_off set status = $3 where tenant_id = $1 and id = $2", [tenant.id, id, status]));
+  const info = await withUser(user.id, async (c) => {
+    const { rows: [r] } = await c.query<{ email: string | null; salon_email: string | null; reason: string | null; s: string; e: string }>(
+      `update staff_time_off o set status = $3
+         from staff s, tenants t
+        where o.tenant_id = $1 and o.id = $2 and s.tenant_id = o.tenant_id and s.id = o.staff_id and t.id = o.tenant_id
+        returning s.email, t.email salon_email, o.reason,
+                  to_char(o.start_at at time zone $4, 'YYYY-MM-DD HH24:MI') s,
+                  to_char(o.end_at at time zone $4, 'YYYY-MM-DD HH24:MI') e`,
+      [tenant.id, id, status, tenant.timezone],
+    );
+    return r;
+  });
+  if (info?.email) {
+    const period = formatPeriod(info.s, info.e);
+    after(() => send(pool, "email", { id: tenant.id, name: tenant.name, email: info.salon_email }, timeOffDecision(info.email!, tenant.name, period, status, info.reason)));
+  }
   refresh();
 }
 

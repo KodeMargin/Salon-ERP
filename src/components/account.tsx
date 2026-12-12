@@ -2,8 +2,8 @@ import Link from "next/link";
 import { ActionForm, Field } from "@/components/action-form";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
-import { removePin, revokeOtherSessions, revokeSession, savePin, turnOffTwoFactor } from "@/lib/auth/account-actions";
-import { mustUseTwoFactor } from "@/lib/auth/totp";
+import { changePassword, generateBackupCodes, removePin, revokeOtherSessions, revokeSession, savePin, turnOffTwoFactor } from "@/lib/auth/account-actions";
+import { mustUseTwoFactor, recoveryCodeCount } from "@/lib/auth/totp";
 import { auth, currentUser, mfaStatus, sessionId } from "@/lib/auth/server";
 import { pool } from "@/lib/db";
 import { formatDate } from "@/lib/format";
@@ -21,11 +21,12 @@ type Session = { id: string; token: string; userAgent?: string | null; ipAddress
 /** 1.79 active sessions, 1.03 two-factor and, in a salon with PIN switching on, 1.80 the login's PIN. */
 export async function AccountPage({ pin }: { pin?: { tenantId: string; userId: string } }) {
   const user = (await currentUser())!;
-  const [{ data }, current, { enrolled }, must, pinRow] = await Promise.all([
+  const [{ data }, current, { enrolled }, must, backupLeft, pinRow] = await Promise.all([
     auth.listSessions(),
     sessionId(),
     mfaStatus(user.id),
     mustUseTwoFactor(user as { id: string; role?: string }),
+    recoveryCodeCount(user.id),
     pin ? pool.query("select locked_until > now() locked from member_pins where tenant_id = $1 and user_id = $2", [pin.tenantId, pin.userId]) : null,
   ]);
   const sessions = ((data ?? []) as Session[]).toSorted((a, b) => +(b.id === current) - +(a.id === current) || +new Date(b.updatedAt) - +new Date(a.updatedAt));
@@ -41,7 +42,15 @@ export async function AccountPage({ pin }: { pin?: { tenantId: string; userId: s
             A code from an authenticator app on your phone, asked for once per device as well as your password.
             {must && " Owners and platform admins must keep it on."}
           </p>
-          {!enrolled && <Link href="/login/2fa" className={buttonVariants({ className: "w-fit" })}>Set up two-factor</Link>}
+          {!enrolled && <Link href="/login/2fa?next=/app/account" className={buttonVariants({ className: "w-fit" })}>Set up two-factor</Link>}
+          {enrolled && (
+            <div className="grid gap-2 border-t pt-3">
+              <p className="text-sm text-muted-foreground">
+                Backup codes: <strong className="text-foreground">{backupLeft}</strong> left. Generating new ones replaces any unused codes.
+              </p>
+              <ActionForm action={generateBackupCodes} submit={backupLeft ? "Regenerate backup codes" : "Generate backup codes"} variant="outline" allowUnchanged><></></ActionForm>
+            </div>
+          )}
           {enrolled && !must && (
             <ActionForm action={turnOffTwoFactor} submit="Turn off two-factor" variant="outline">
               <Field label="Current code from your app" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={7} required />
@@ -63,6 +72,16 @@ export async function AccountPage({ pin }: { pin?: { tenantId: string; userId: s
             {hasPin && <ActionForm action={removePin} submit="Remove PIN" variant="outline"><></></ActionForm>}
           </Panel>
         )}
+
+        <Panel className="grid gap-3">
+          <h2 className="text-lg font-medium">Password</h2>
+          <p className="text-sm text-muted-foreground">Use at least 8 characters. Other signed-in devices stay signed in unless you sign them out below.</p>
+          <ActionForm action={changePassword} submit="Update password">
+            <Field label="Current password" name="currentPassword" type="password" autoComplete="current-password" required />
+            <Field label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={8} required />
+            <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} required />
+          </ActionForm>
+        </Panel>
 
         <Panel className="grid gap-3 lg:col-span-2">
           <div className="flex flex-wrap items-center gap-2">

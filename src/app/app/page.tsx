@@ -95,7 +95,14 @@ export default async function Dashboard() {
               <Link href="/app/calendar" className={buttonVariants({ variant: "outline" })}>Open calendar</Link>
             )}
           </PageHeader>
-          {todays.length === 0 ? <p className="rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">No bookings today</p> : (
+          {todays.length === 0 ? (
+            <div className="grid justify-items-center gap-3 rounded-xl bg-muted p-6 text-center text-sm text-muted-foreground">
+              <p>No bookings today</p>
+              {can("bookings:create") && (
+                <Link href="/app/bookings/new" className={buttonVariants({ size: "sm" })}>New booking</Link>
+              )}
+            </div>
+          ) : (
             <ul className="grid gap-2">
               {todays.map((b) => (
                 <li key={b.id} className="grid grid-cols-[4.5rem_1fr] items-stretch gap-3">

@@ -48,7 +48,9 @@ export async function loadAvailability(db: Db, t: Rules, req: LineRequest[], dat
 
   const lineStaff = req.map((l) => {
     // An add-on goes to whoever does its main line, whether or not they're assigned to the add-on itself.
-    const pool = l.sameAs !== undefined ? active.map((s) => s.id) : assigned.filter((a) => a.service_id === l.serviceId).map((a) => a.id);
+    const pool = l.sameAs !== undefined && byId.get(l.serviceId)!.is_addon
+      ? active.map((s) => s.id)
+      : assigned.filter((a) => a.service_id === l.serviceId).map((a) => a.id);
     return pool.filter((id) => !l.staffId || id === l.staffId);
   });
   const staffIds = [...new Set(lineStaff.flat())];

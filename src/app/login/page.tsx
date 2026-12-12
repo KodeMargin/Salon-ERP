@@ -25,6 +25,11 @@ async function Notice({ searchParams }: { searchParams: PageProps<"/login">["sea
   return null;
 }
 
+async function NextField({ searchParams }: { searchParams: PageProps<"/login">["searchParams"] }) {
+  const { next } = await searchParams;
+  return typeof next === "string" && next.startsWith("/") && !next.startsWith("//") ? <input type="hidden" name="next" value={next} /> : null;
+}
+
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
     <AuthCard title="Sign in">
@@ -32,6 +37,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
         <Notice searchParams={searchParams} />
       </Suspense>
       <ActionForm action={signIn} submit="Sign in" allowUnchanged>
+        <Suspense><NextField searchParams={searchParams} /></Suspense>
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
       </ActionForm>

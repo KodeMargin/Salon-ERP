@@ -4,7 +4,6 @@ import { randomInt } from "node:crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
-import { after } from "next/server";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requireFeaturePermission } from "@/lib/auth/server";
@@ -241,10 +240,11 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
 
 /** 1.53: pays off what's still owed on a sale, in one go or bit by bit. */
 export async function takePayment(saleId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireFeaturePermission("pos", "sales:create");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("pos", "sales:create");
   if (!z.uuid().safeParse(saleId).success) return { error: "Unknown sale." };
   const input = payment.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
+  if (input.data.method === "gift_card" && !hasFeature("gift_cards")) return { error: "Gift cards are disabled for this salon." };
   const money = (c: number) => formatPrice(fromCents(c), tenant.currency);
   try {
     const change = await withUser(user.id, async (c) => {
@@ -312,6 +312,12 @@ export async function refundSale(saleId: string, _: FormState, form: FormData): 
            select tenant_id, sale_id, method, -sum(amount), gift_card_id from payments where sale_id = $1
             group by tenant_id, sale_id, method, gift_card_id having sum(amount) <> 0`, [saleId]);
         await c.query("update sales set status = 'void' where id = $1", [saleId]);
+        await c.query(
+          `update bookings set status = 'arrived'
+            where tenant_id = $1 and appointment_id = (select appointment_id from sales where tenant_id = $1 and id = $2)
+              and status = 'completed'`,
+          [tenant.id, saleId],
+        );
       } else {
         await c.query("update sale_lines set refund_id = $2 where sale_id = $1 and id = any($3)", [saleId, r.id, chosen.map((l) => l.id)]);
         if (payout) await c.query("insert into payments (tenant_id, sale_id, method, amount) values ($1, $2, $3, $4)", [tenant.id, saleId, method, fromCents(-payout)]);
@@ -331,12 +337,14 @@ export async function refundSale(saleId: string, _: FormState, form: FormData): 
 
 /** 1.49: emails the receipt to the customer, or to any address typed at the desk. */
 export async function emailReceipt(saleId: string, _: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requireFeaturePermission("pos", "sales:view");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("pos", "sales:view");
+  if (!hasFeature("email_notifications")) return { error: "Email notifications are disabled for this salon." };
   const to = z.email("Enter a valid email.").safeParse(String(form.get("email") ?? "").trim().toLowerCase());
   if (!to.success) return { error: firstIssue(to.error) };
   if (!z.uuid().safeParse(saleId).success) return { error: "Unknown sale." };
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, saleId));
   if (!s) return { error: "Unknown sale." };
-  after(() => send(pool, "email", toReceipt(s).salon, receipt(toReceipt(s), to.data)));
+  const ok = await send(pool, "email", toReceipt(s).salon, receipt(toReceipt(s), to.data));
+  if (!ok) return { error: "Couldn't send the receipt email. Check email settings and try again." };
   return { ok: `Receipt sent to ${to.data}.` };
 }

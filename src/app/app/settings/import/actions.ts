@@ -12,7 +12,7 @@ export type ImportResult = { error?: string; created?: number; skipped?: { row: 
 
 const DRY_RUN = Symbol("dry run");
 const PERMS = {
-  clients: ["customers:update", "bookings:create"], // creating a customer is a booking permission (RLS customers_insert)
+  clients: ["customers:update"],
   services: ["services:manage", "prices:update"],
   products: ["inventory:manage"],
   staff: ["staff:manage"],

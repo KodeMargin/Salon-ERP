@@ -1,12 +1,16 @@
+import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
+import { buttonVariants } from "@/components/ui/button";
 import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { PAYMENT_METHOD, receiptHtml } from "@/lib/email";
 import { formatDateTime, formatPrice } from "@/lib/format";
+import { whatsAppUrl } from "@/lib/whatsapp";
 import { emailReceipt, refundSale, takePayment } from "../actions";
 import { loadSale, SALE_STATUS, SALE_TONE, toReceipt } from "../data";
 import { PrintButton } from "./print-button";
@@ -16,7 +20,9 @@ const refundMethods = payMethods.filter((m) => m.value !== "gift_card");
 
 /** One sale: the invoice (1.51) as the customer sees it, and what can still happen to it (1.48, 1.49, 1.53). */
 export default async function SalePage({ params, searchParams }: PageProps<"/app/pos/sales/[id]">) {
-  const { user, tenant, can } = await requireFeaturePermission("pos", "sales:view");
+  const { user, tenant, can, hasFeature } = await requireFeaturePermission("pos", "sales:view");
+  const allowGiftCards = hasFeature("gift_cards");
+  const allowedPayMethods = allowGiftCards ? payMethods : payMethods.filter((m) => m.value !== "gift_card");
   const { id } = await params;
   if (!z.uuid().safeParse(id).success) notFound();
   const s = await withUser(user.id, (c) => loadSale(c, tenant.id, id));
@@ -39,6 +45,19 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
       }>
         {/* 1.49: prints ./receipt, the receipt alone at 80 mm wide and exactly its own length */}
         <PrintButton href={`/app/pos/sales/${s.id}/receipt`} auto={sp.print === "1"} />
+        {(() => {
+          const wa = s.customer_phone
+            ? whatsAppUrl(
+                s.customer_phone,
+                `Hi${s.customer ? ` ${s.customer.split(" ")[0]}` : ""}, here is your receipt from ${s.salon_name}:\nInvoice #${s.number}\nTotal: ${money(s.total)}${owed > 0 ? `\nBalance owed: ${money(owed)}` : "\nStatus: Paid"}\nThank you for visiting!`,
+              )
+            : null;
+          return wa ? (
+            <a href={wa} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", className: "gap-1.5" })}>
+              <MessageCircle className="size-4" /> WhatsApp receipt
+            </a>
+          ) : null;
+        })()}
       </PageHeader>
       {change && <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-amber-950">Give {money(change)} change.</p>}
 
@@ -52,10 +71,10 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
               <h2 className="font-medium">Take a payment · {money(owed)} owed</h2>
               <ActionForm action={takePayment.bind(null, s.id)} submit="Take payment">
                 <div className="grid grid-cols-2 gap-2">
-                  <SelectField label="Method" name="method" options={payMethods} />
+                  <SelectField label="Method" name="method" options={allowedPayMethods} />
                   <Field label="Amount (cash: what they hand over)" name="amount" inputMode="decimal" defaultValue={Number(s.owed).toFixed(2)} required />
                 </div>
-                <Field label="Gift card code (gift card only)" name="code" className="font-mono uppercase" maxLength={20} />
+                {allowGiftCards && <Field label="Gift card code (gift card only)" name="code" className="font-mono uppercase" maxLength={20} />}
               </ActionForm>
             </section>
           )}
@@ -84,11 +103,13 @@ export default async function SalePage({ params, searchParams }: PageProps<"/app
             <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
               <h2 className="font-medium">Refund or void</h2>
               {s.day_open && open.length === s.lines.length && (
-                <ActionForm action={refundSale.bind(null, s.id)} submit="Void sale" variant="destructive">
-                  <input type="hidden" name="kind" value="void" />
-                  <p className="text-sm text-muted-foreground">For a mistake, on the day: the whole sale is cancelled and every payment goes back the way it came.</p>
-                  <Field label="Reason" name="reason" required maxLength={300} />
-                </ActionForm>
+                <FormDialog label="Void sale" title={`Void invoice ${s.number}?`} variant="destructive"
+                  description="For a mistake, on the day: the whole sale is cancelled, every payment goes back, and any linked visit is reopened for checkout.">
+                  <ActionForm action={refundSale.bind(null, s.id)} submit="Confirm void" variant="destructive">
+                    <input type="hidden" name="kind" value="void" />
+                    <Field label="Reason" name="reason" required maxLength={300} />
+                  </ActionForm>
+                </FormDialog>
               )}
               <ActionForm action={refundSale.bind(null, s.id)} submit="Refund">
                 <input type="hidden" name="kind" value="refund" />

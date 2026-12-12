@@ -84,3 +84,22 @@ export function checkPin(pin: string, stored: string) {
   const a = scryptSync(pin, Buffer.from(salt, "base64url"), 32), b = Buffer.from(hash, "base64url");
   return a.length === b.length && timingSafeEqual(a, b);
 }
+
+// ============ 2FA Recovery Codes ============
+const RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // unambiguous chars (no 0/O/1/I)
+
+export function generateRecoveryCodes(count = 8) {
+  const codes: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const bytes = randomBytes(8);
+    let raw = "";
+    for (let j = 0; j < 8; j++) raw += RECOVERY_ALPHABET[bytes[j] % RECOVERY_ALPHABET.length];
+    codes.push(`${raw.slice(0, 4)}-${raw.slice(4)}`);
+  }
+  return codes;
+}
+
+export const normalizeRecoveryCode = (code: string) => code.replace(/[\s-]/g, "").toUpperCase();
+
+export const hashRecoveryCode = (code: string) =>
+  createHash("sha256").update(normalizeRecoveryCode(code)).digest("hex");

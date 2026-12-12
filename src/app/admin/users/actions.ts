@@ -101,9 +101,10 @@ export async function inviteAdmin(_: FormState, form: FormData): Promise<FormSta
 
   const { data, error } = await authAdmin.createUser({ email, name, password: randomBytes(24).toString("base64url"), role: "admin" });
   if (error || !data?.user) return fail(error, "Couldn't create the account.");
-  await auth.requestPasswordReset({ email, redirectTo: `${appUrl()}/reset-password` });
+  const { error: resetErr } = await auth.requestPasswordReset({ email, redirectTo: `${appUrl()}/reset-password` });
   await logAdmin(me, "admin.invited", { targetUserId: data.user.id });
   refresh();
+  if (resetErr) return { ok: `Created admin account for ${email}, but the password-reset email failed (${resetErr.message}). Use "Send password reset" on their user page.` };
   return { ok: `Created an admin account for ${email} and emailed them a link to set their password.` };
 }
 

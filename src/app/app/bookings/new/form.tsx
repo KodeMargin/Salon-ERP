@@ -1,5 +1,4 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import Link from "next/link";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
 import { requireFeaturePermission } from "@/lib/auth/server";
@@ -8,7 +7,7 @@ import { countryOptions } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { createManualBooking } from "../actions";
-import { Alerts } from "../status";
+import { CustomerPicker, type PickerCustomer } from "./customer-picker";
 
 const REPEAT = [{ value: "0", label: "Doesn’t repeat" }, ...[1, 2, 3, 4, 6, 8].map((n) => ({ value: String(n), label: n === 1 ? "Every week" : `Every ${n} weeks` }))];
 
@@ -20,15 +19,17 @@ const one = (v: SP[string]) => (typeof v === "string" ? v : undefined);
  * the modal. Prefilled from the URL: ?date&time&staff (calendar click), ?walkin=1 (now, next free stylist), ?customer=id.
  */
 export async function NewBookingForm({ sp }: { sp: SP }) {
-  const { user, tenant } = await requireFeaturePermission("bookings", "bookings:create");
+  const { user, tenant, hasFeature } = await requireFeaturePermission("bookings", "bookings:create");
+  const posOn = hasFeature("pos");
   const customerId = z.uuid().safeParse(one(sp.customer)).data;
-  const { services, bundles, staff, country, customer } = await withUser(user.id, async (c) => {
+  const { services, bundles, staff, country, customer, customers } = await withUser(user.id, async (c) => {
     const { rows: [row] } = await c.query<{
       services: { id: string; name: string; duration_min: number; is_active: boolean; is_addon: boolean }[];
       bundles: { id: string; name: string; price: string }[];
       staff: { id: string; name: string }[];
       tenant_phone: string | null;
-      customer: { id: string; name: string; email: string | null; phone: string | null; alerts: string[]; allergies: string | null; preferred_staff_id: string | null } | null;
+      customer: PickerCustomer | null;
+      customers: PickerCustomer[];
     }>(
       `select
          coalesce((
@@ -55,10 +56,19 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
          (select phone from tenants where id = $1) tenant_phone,
          case when $2::uuid is null then null else (
            select row_to_json(x) from (
-             select id, name, email, phone, alerts, unseal(allergies) allergies, preferred_staff_id
-               from customers where tenant_id = $1 and id = $2 and anonymised_at is null
+             select c.id, c.name, c.email, c.phone, c.alerts, unseal(c.allergies) allergies, c.preferred_staff_id,
+                    ${posOn ? "coalesce((select sum(sale_owed(s)) from sales s where s.tenant_id = c.tenant_id and s.customer_id = c.id and s.status in ('paid','part_paid')), 0)::float8" : "0::float8"} owed
+               from customers c where c.tenant_id = $1 and c.id = $2 and c.anonymised_at is null
            ) x
-         ) end customer`,
+         ) end customer,
+         coalesce((
+           select json_agg(row_to_json(x)) from (
+             select c.id, c.name, c.email, c.phone, c.alerts, unseal(c.allergies) allergies, c.preferred_staff_id,
+                    ${posOn ? "coalesce((select sum(sale_owed(s)) from sales s where s.tenant_id = c.tenant_id and s.customer_id = c.id and s.status in ('paid','part_paid')), 0)::float8" : "0::float8"} owed
+               from customers c where c.tenant_id = $1 and c.anonymised_at is null
+              order by c.name limit 500
+           ) x
+         ), '[]'::json) customers`,
       [tenant.id, customerId ?? null],
     );
     return {
@@ -66,6 +76,7 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
       bundles: row.bundles,
       staff: row.staff,
       customer: row.customer,
+      customers: row.customers,
       country: row.tenant_phone ? parsePhoneNumberFromString(row.tenant_phone)?.country ?? "" : "",
     };
   });
@@ -91,8 +102,8 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
   ];
 
   return (
-    <ActionForm action={createManualBooking} submit="Add booking">
-      {customer && <Alerts alerts={customer.alerts} allergies={customer.allergies} />}
+    <ActionForm action={createManualBooking} submit={walkIn ? "Check in walk-in" : "Add booking"}>
+      {walkIn && <input type="hidden" name="walkIn" value="1" />}
       <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
         <SelectField
           label="Service"
@@ -135,24 +146,14 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
         <Field label="Date" name="date" type="date" defaultValue={date} required />
         <Field label="Time" name="time" type="time" defaultValue={time} required />
       </div>
-      {customer ? (
-        <p className="text-sm">
-          For <span className="font-medium">{customer.name}</span>{customer.email && ` · ${customer.email}`}
-          <input type="hidden" name="customerId" value={customer.id} />
-          {" · "}<Link href="/app/bookings/new" className="underline">Someone else</Link>
-        </p>
-      ) : (
-        <>
-          <Field label="Customer name" name="name" placeholder="e.g. Nethmi Perera" required maxLength={100} />
-          <Field label="Email" name="email" type="email" placeholder="name@example.com" maxLength={200} />
-          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
-            <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={country} />
-            <Field label="Phone" name="phone" type="tel" placeholder="77 123 4567" maxLength={30} />
-          </div>
-        </>
-      )}
-      {/* The schema expects every contact field; with a known customer they're blank and unused. */}
-      {customer && ["name", "email", "phone", "phoneCountry"].map((n) => <input key={n} type="hidden" name={n} value="" />)}
+      <CustomerPicker
+        customers={customers}
+        initial={customer}
+        country={country}
+        countryOptions={countryOptions}
+        currency={tenant.currency}
+        walkIn={walkIn}
+      />
       <Field label="Note" name="note" placeholder="Allergies, preferred style, or special requests" maxLength={500} />
       <details className="rounded-xl bg-muted/50 p-3">
         <summary className="cursor-pointer text-sm font-medium">Repeat</summary>

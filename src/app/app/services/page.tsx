@@ -5,13 +5,13 @@ import { ActionForm, Field, SelectField, SuggestField } from "@/components/actio
 import { Chip } from "@/components/chip";
 import { PageHeader, Panel, Segmented, Tag } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDuration, formatPrice } from "@/lib/format";
 import { MENU_CATEGORIES } from "@/lib/service-menu";
-import { deleteBundle, deleteResource, deleteService, saveBundle, saveResource, saveService } from "./actions";
+import { deleteBundle, deleteResource, deleteService, moveBundle, saveBundle, saveResource, saveService } from "./actions";
 import { ConfirmDelete, EditSheet } from "@/components/edit-sheet";
 import { ServiceList, type Group } from "./editor";
 import { MenuPicker } from "./menu-picker";
@@ -83,7 +83,7 @@ function ServiceFields({ s, p, x }: { s?: Service; p: string; x: Ctx }) {
         <legend className={legend}>Booking</legend>
         <Toggle name="isActive" label="Show on the booking page" hint="Off: hidden from customers, but you can still book it here." defaultChecked={s?.is_active ?? true} />
         <Toggle name="isAddon" label="Add-on only" hint="Not booked on its own: offered as an extra with other services." defaultChecked={s?.is_addon} />
-        {x.staff && !s?.is_addon && (
+        {x.staff && (
           <div className="grid gap-2 pt-1">
             <input type="hidden" name="staffField" value="1" />
             <span className="text-sm font-medium">Who does it</span>
@@ -332,21 +332,33 @@ export default async function ServicesPage({ searchParams }: PageProps<"/app/ser
         </Empty>
       ) : (
         <ul className="divide-y overflow-hidden rounded-xl border">
-          {bundles.map((b) => (
-            <li key={b.id}>
-              <EditSheet className={row} title={b.name} description="Package" label={<>
-                <span className="grid min-w-0 gap-0.5">
-                  <span className="font-medium">{b.name}</span>
-                  <span className="truncate text-sm text-muted-foreground">
-                    {!b.is_active ? <Tag tone="tone-grey">Hidden from the booking page</Tag> : b.services.map(name).join(" + ")}
+          {bundles.map((b, i) => (
+            <li key={b.id} className="flex items-center">
+              <div className="min-w-0 flex-1">
+                <EditSheet className={row} title={b.name} description="Package" label={<>
+                  <span className="grid min-w-0 gap-0.5">
+                    <span className="font-medium">{b.name}</span>
+                    <span className="truncate text-sm text-muted-foreground">
+                      {!b.is_active ? <Tag tone="tone-grey">Hidden from the booking page</Tag> : b.services.map(name).join(" + ")}
+                    </span>
                   </span>
-                </span>
-                <span className="font-medium tabular-nums">{money(b.price)}</span>
-                <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
-              </>}>
-                {lock(<ActionForm action={saveBundle} submit="Save changes"><BundleFields b={b} services={serviceOptions} pricing={x.pricing} /></ActionForm>)}
-                {manage && <ConfirmDelete action={deleteBundle.bind(null, b.id)} what="this package" />}
-              </EditSheet>
+                  <span className="font-medium tabular-nums">{money(b.price)}</span>
+                  <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+                </>}>
+                  {lock(<ActionForm action={saveBundle} submit="Save changes"><BundleFields b={b} services={serviceOptions} pricing={x.pricing} /></ActionForm>)}
+                  {manage && <ConfirmDelete action={deleteBundle.bind(null, b.id)} what="this package" />}
+                </EditSheet>
+              </div>
+              {manage && bundles.length > 1 && (
+                <div className="flex shrink-0 items-center gap-0.5 pr-2">
+                  <form action={moveBundle.bind(null, b.id, "up")}>
+                    <Button type="submit" variant="ghost" size="icon-sm" disabled={i === 0} aria-label={`Move ${b.name} up`}>↑</Button>
+                  </form>
+                  <form action={moveBundle.bind(null, b.id, "down")}>
+                    <Button type="submit" variant="ghost" size="icon-sm" disabled={i === bundles.length - 1} aria-label={`Move ${b.name} down`}>↓</Button>
+                  </form>
+                </div>
+              )}
             </li>
           ))}
         </ul>

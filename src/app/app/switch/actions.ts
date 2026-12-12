@@ -28,8 +28,14 @@ export async function switchUser(userId: string, _: FormState, form: FormData): 
   redirect("/app");
 }
 
-/** Back to the login the device is signed in with. */
+/** Back to the login the device is signed in with (only allowed directly if that login has no PIN set). */
 export async function switchBack() {
+  const { tenant, device } = await getTenantContext();
+  if (device) {
+    const { rows: [p] } = await pool.query(
+      "select 1 from member_pins where tenant_id = $1 and user_id = $2", [tenant.id, device.id]);
+    if (p) redirect("/app/switch");
+  }
   await setActing(null);
   redirect("/app");
 }

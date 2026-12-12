@@ -17,6 +17,38 @@ import { ALERTS } from "../bookings/status";
 
 const unknown = { error: "Unknown customer." };
 
+const createSchema = z.object({
+  name: z.string().trim().min(1, "Enter the customer's name.").max(100),
+  email: optionalEmail,
+  phone: z.string().trim().max(30).default(""),
+  phoneCountry: z.string().max(2).default(""),
+  notes: optional(2000),
+});
+
+export async function createCustomer(_: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
+  const input = createSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const d = input.data;
+  const phone = d.phone ? toE164(d.phone, (d.phoneCountry || undefined) as CountryCode | undefined) : null;
+  if (d.phone && !phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
+  let id: string;
+  try {
+    id = await withUser(user.id, async (c) => {
+      const { rows: [row] } = await c.query<{ id: string }>(
+        `insert into customers (tenant_id, name, email, phone, notes)
+         values ($1, $2, $3, $4, seal($5)) returning id`,
+        [tenant.id, d.name, d.email, phone, d.notes],
+      );
+      return row.id;
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "A customer with that email already exists." };
+    throw e;
+  }
+  redirect(`/app/customers/${id}`);
+}
+
 export async function saveCustomerNotes(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
   if (!z.uuid().safeParse(id).success) return unknown;

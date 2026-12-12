@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Check, Loader2, Mail, MessageSquarePlus, Pencil, Phone, User } from "lucide-react";
+import { ArrowRight, Check, Loader2, Mail, MessageSquarePlus, Pencil, Phone, ShieldAlert, User } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useState, type ReactNode } from "react";
 import { Field, SelectField, type FormState } from "@/components/action-form";
@@ -13,13 +13,14 @@ import { Textarea } from "@/components/ui/textarea";
  * The details never go in the URL, so both phases are client state; the fields stay mounted (hidden) while reviewing,
  * so the confirm submit sends them. Field names are what book() reads.
  */
-export function ConfirmForm({ action, countries, defaultCountry, heading, salon, summary, terms, footnote, retime }: {
+export function ConfirmForm({ action, countries, defaultCountry, heading, salon, summary, policy, terms, footnote, retime }: {
   action: (state: FormState, form: FormData) => Promise<FormState>;
   countries: { value: string; label: string }[];
   defaultCountry: string;
   heading: string; // the h1 classes
   salon: string;
   summary: ReactNode; // the booking, server-rendered
+  policy: string | null;
   terms: string | null;
   footnote: ReactNode;
   retime: string; // back to the times, when the slot was taken meanwhile
@@ -119,6 +120,15 @@ export function ConfirmForm({ action, countries, defaultCountry, heading, salon,
               )}
             </div>
           </div>
+          {policy && (
+            <div role="note" className="flex items-start gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-100">
+              <ShieldAlert aria-hidden className="mt-0.5 size-5 shrink-0 text-amber-700 dark:text-amber-400" />
+              <div className="grid gap-1">
+                <p className="font-semibold">Cancellation policy</p>
+                <p className="leading-relaxed opacity-90">{policy}</p>
+              </div>
+            </div>
+          )}
           {/* 1.84: the salon's own terms, agreed to by booking */}
           {terms && (
             <details className="rounded-2xl border border-border/70 bg-muted/40 p-4 text-xs text-muted-foreground">

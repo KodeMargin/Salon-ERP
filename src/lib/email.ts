@@ -195,6 +195,16 @@ export const invite = (to: string, salon: string, role: string, link: string): M
     + button(link, "Accept invite"),
 });
 
+export const timeOffDecision = (to: string, salon: string, period: string, status: "approved" | "rejected", reason: string | null): Mail => ({
+  template: "time_off_decision",
+  to,
+  subject: `${salon}: time-off request ${status}`,
+  html: layout(
+    `Time off ${status}`,
+    `<p>Your time-off request at ${esc(salon)} (${esc(period)}${reason ? ` · ${esc(reason)}` : ""}) was <strong>${status}</strong>.</p>`,
+  ) + button(`${appUrl()}/app/me`, "View My time"),
+});
+
 // ---- the customer's details form (023) ----
 
 export const detailsRequest = (to: string, name: string, salon: string, link: string): Mail => {

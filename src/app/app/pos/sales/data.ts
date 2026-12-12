@@ -9,7 +9,7 @@ export const SALE_TONE: Record<string, string> = { open: "tone-slate", paid: "to
 export async function loadSale(db: Db, tenantId: string, id: string) {
   const { rows: [s] } = await db.query(
     `select s.id, s.tenant_id, s.number, s.status, s.created_at, s.customer_id, s.appointment_id, s.tax_inclusive, s.subtotal, s.discount, s.tax, s.total,
-            sale_owed(s) owed, sale_day_open(s) day_open, c.name customer, c.email customer_email,
+            sale_owed(s) owed, sale_day_open(s) day_open, c.name customer, c.email customer_email, c.phone customer_phone,
             t.name salon_name, t.email salon_email, t.address, t.phone, t.tax_id, t.receipt_header, t.receipt_footer, t.receipt_paper,
             t.receipt_show_logo, t.logo_url, t.currency, t.timezone
        from sales s join tenants t on t.id = s.tenant_id

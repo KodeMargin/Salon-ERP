@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
@@ -177,7 +178,7 @@ export default async function TenantPage({ params, searchParams }: PageProps<"/a
             <ul className="grid gap-1 text-sm">
               {members.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{m.name || m.email}</span>
+                  <Link href={`/admin/users/${m.id}`} className="font-medium hover:underline">{m.name || m.email}</Link>
                   {m.name && <span className="text-muted-foreground">{m.email}</span>}
                   <Badge variant={m.is_owner ? "default" : "secondary"} className="ml-auto">{m.role}</Badge>
                 </li>

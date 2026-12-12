@@ -3,7 +3,7 @@
 import { refresh } from "next/cache";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
-import { requirePermission } from "@/lib/auth/server";
+import { requireFeaturePermission, requirePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { planLimit } from "@/lib/plans";
@@ -43,7 +43,8 @@ const service = z.object({
 });
 
 export async function addQuickService(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("services:manage");
+  const { user, tenant, can } = await requireFeaturePermission("services", "services:manage");
+  if (!can("prices:update")) return { error: "You need price-editing permission to add priced services." };
   const input = service.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const s = input.data;
@@ -52,10 +53,15 @@ export async function addQuickService(_: FormState, form: FormData): Promise<For
       `insert into service_categories (tenant_id, name, sort_order)
        select $1, $2, coalesce(max(sort_order) + 1, 0) from service_categories where tenant_id = $1 on conflict (tenant_id, name) do nothing`,
       [tenant.id, s.category]);
-    await c.query(
+    const { rows: [created] } = await c.query<{ id: string }>(
       `insert into services (tenant_id, name, category_id, duration_min, price, sort_order)
        select $1, $2, (select id from service_categories where tenant_id = $1 and name = $3), $4, $5, coalesce(max(sort_order) + 1, 0)
-         from services where tenant_id = $1`, [tenant.id, s.name, s.category, s.duration, s.price]);
+         from services where tenant_id = $1 returning id`, [tenant.id, s.name, s.category, s.duration, s.price]);
+    if (created && can("staff:manage")) {
+      await c.query(
+        "insert into staff_services (tenant_id, staff_id, service_id) select $1, id, $2 from staff where tenant_id = $1 and is_active on conflict do nothing",
+        [tenant.id, created.id]);
+    }
   });
   refresh();
   return { ok: `Added ${s.name}.` };
@@ -63,7 +69,7 @@ export async function addQuickService(_: FormState, form: FormData): Promise<For
 
 /** A stylist who does every service so far, on the salon's opening hours until their own are set. */
 export async function addQuickStaff(_: FormState, form: FormData): Promise<FormState> {
-  const { user, tenant } = await requirePermission("staff:manage");
+  const { user, tenant } = await requireFeaturePermission("staff", "staff:manage");
   const input = z.object({ name: z.string().trim().min(1, "Enter their name.").max(100), email: optionalEmail }).safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   try {

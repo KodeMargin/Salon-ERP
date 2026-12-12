@@ -35,6 +35,12 @@ export const FEATURES = {
     description: "Theme, cover photo, gallery and section layout editor for the public booking page.",
     dependsOn: ["online_booking"],
   },
+  cancellation_policy: {
+    group: "Scheduling",
+    label: "Late cancellation & no-show fees",
+    description: "Set a cancellation notice window, display fees clearly on the booking page, and add late-cancel or no-show fees to a client's outstanding balance.",
+    dependsOn: ["bookings"],
+  },
 
   // Clients
   customers: {

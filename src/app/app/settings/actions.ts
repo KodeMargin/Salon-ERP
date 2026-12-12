@@ -160,9 +160,14 @@ export async function addClosure(_: FormState, form: FormData): Promise<FormStat
   const { user, tenant } = await requirePermission("settings:update");
   const input = closureSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
-  await withUser(user.id, (c) =>
-    c.query("insert into closures (tenant_id, date, reason) values ($1, $2, $3)", [tenant.id, input.data.date, input.data.reason]),
-  );
+  try {
+    await withUser(user.id, (c) =>
+      c.query("insert into closures (tenant_id, date, reason) values ($1, $2, $3)", [tenant.id, input.data.date, input.data.reason]),
+    );
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "A closure already exists for that date." };
+    throw e;
+  }
   refresh();
   return { ok: "Closure added." };
 }

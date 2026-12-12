@@ -1,14 +1,16 @@
 import { z } from "zod";
-import { localDate } from "@/lib/availability";
+import { addDays, localDate } from "@/lib/availability";
 import type { Db } from "@/lib/db";
 
-/** ?from=&to=&staff= → the period (salon dates, both included; this month so far by default) and an optional staff member. */
+/** ?from=&to=&staff= → the period (salon dates, both included; max 366 days, this month so far by default) and an optional staff member. */
 export function reportFilter(sp: Record<string, string | string[] | undefined>, timezone: string) {
   const today = localDate(new Date(), timezone);
   const date = (v: unknown) => z.iso.date().safeParse(v).data;
   const from = date(sp.from) ?? `${today.slice(0, 8)}01`;
-  const to = date(sp.to) ?? today;
-  return { from, to: to < from ? from : to, staff: z.uuid().safeParse(sp.staff).data ?? null };
+  const rawTo = date(sp.to) ?? today;
+  const maxTo = addDays(from, 365);
+  const to = rawTo < from ? from : rawTo > maxTo ? maxTo : rawTo;
+  return { from, to, staff: z.uuid().safeParse(sp.staff).data ?? null };
 }
 export type ReportFilter = ReturnType<typeof reportFilter>;
 
@@ -19,10 +21,10 @@ const SALES = `select id, number, created_at from sales where tenant_id = $1 and
 /** 1.58: per staff member, takings (after discounts, before tax), services done, commission kept on the lines, and tips. */
 export async function commissionReport(db: Db, tenantId: string, timezone: string, f: ReportFilter) {
   const args = [tenantId, f.from, f.to, timezone, f.staff];
-  const [{ rows: staff }, { rows: lines }] = await Promise.all([
+  const [{ rows: staff }, { rows: lines }, { rows: tipLines }] = await Promise.all([
     db.query(
       `with s as (${SALES}),
-            l as (select l.staff_id, count(*) filter (where l.kind = 'service')::int services,
+            l as (select l.staff_id, coalesce(sum(l.quantity) filter (where l.kind = 'service'), 0)::int services,
                          coalesce(sum(l.total - l.tax) filter (where l.kind = 'service'), 0) service_sales,
                          coalesce(sum(l.total - l.tax) filter (where l.kind = 'product'), 0) retail_sales,
                          coalesce(sum(l.commission), 0) commission
@@ -39,6 +41,11 @@ export async function commissionReport(db: Db, tenantId: string, timezone: strin
        select s.id sale_id, s.number, s.created_at, l.kind, l.name, l.quantity, l.total - l.tax net, l.commission
          from sale_lines l join s on s.id = l.sale_id where l.refund_id is null and l.staff_id = $5
         order by s.created_at, l.position`, args) : { rows: [] },
+    f.staff ? db.query(
+      `with s as (${SALES})
+       select s.id sale_id, s.number, s.created_at, t.amount
+         from tips t join s on s.id = t.sale_id where t.staff_id = $5
+        order by s.created_at`, args) : { rows: [] },
   ]);
-  return { staff, lines };
+  return { staff, lines, tipLines };
 }

@@ -14,7 +14,7 @@ import {
 import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
 import { toE164, type CountryCode } from "@/lib/country";
 import { pool, withUser, type Db } from "@/lib/db";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatPrice } from "@/lib/format";
 import { planLimit } from "@/lib/plans";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
 import { OPEN, STATUSES, UPCOMING } from "./status";
@@ -39,17 +39,20 @@ const NOT_FREE =
  * or my-bookings:update for a booking on your own staff profile. "Arrived" checks in, and "Confirmed" (1.66) confirms, the whole
  * visit (every line you may change).
  */
-export async function setStatus(id: string, status: string): Promise<FormState> {
-  const { user, tenant, can, staffId } = await requireFeature("bookings");
+export async function setStatus(id: string, status: string, _?: FormState, form?: FormData): Promise<FormState> {
+  const { user, tenant, can, hasFeature, staffId } = await requireFeature("bookings");
   // Bound args come from the client: check them like form fields.
   if (!isUuid(id) || !STATUSES.includes(status)) return { error: "Unknown booking." };
   if (status === "cancelled" && !can("bookings:cancel")) return { error: "You don’t have permission to cancel bookings." };
+  const wantFee = (status === "cancelled" || status === "no_show") && form?.get("chargeFee") === "on"
+    && hasFeature("cancellation_policy") && hasFeature("pos") && can("sales:create");
   let notifyCustomer = false;
+  let chargedFee = 0;
   try {
     // $6 is null without my-bookings:update, and staff_id = null is never true. RLS limits what's visible on top.
     const result = await withUser(user.id, async (c) => {
-      const { rows: [cur] } = await c.query<{ status: string; expired: boolean }>(
-        `select status, (start_at at time zone $3)::date < (now() at time zone $3)::date expired
+      const { rows: [cur] } = await c.query<{ status: string; expired: boolean; appointment_id: string; customer_id: string }>(
+        `select status, appointment_id, customer_id, (start_at at time zone $3)::date < (now() at time zone $3)::date expired
            from bookings where tenant_id = $1 and id = $2`,
         [tenant.id, id, tenant.timezone],
       );
@@ -61,23 +64,52 @@ export async function setStatus(id: string, status: string): Promise<FormState> 
         `with old as (select status, appointment_id from bookings where tenant_id = $1 and id = $2)
          update bookings set status = $3, cancelled_at = case when $3 = 'cancelled' then now() end
           where tenant_id = $1
-            and (id = $2 or ($3 in ('arrived','confirmed') and appointment_id = (select appointment_id from old) and status = any($7)))
+            and (id = $2 or ($3 in ('arrived','confirmed','cancelled') and appointment_id = (select appointment_id from old) and status = any($7)))
             and case when $3 = 'cancelled' or status = 'cancelled' then $4 else $5 or staff_id = $6::uuid end
           returning id = $2 self, start_at > now() future, (select status from old) was`,
         [tenant.id, id, status, can("bookings:cancel"), can("bookings:update"), can("my-bookings:update") ? staffId : null, UPCOMING],
       );
       if (!rows.length) return { error: "You can’t change this booking’s status." };
-      return { rows };
+      let fee = 0;
+      if (wantFee) {
+        const [{ rows: [t] }, { rows: [existingSale] }] = await Promise.all([
+          c.query<{ late_cancel_fee: string | null; no_show_fee: string | null; prices_include_tax: boolean }>(
+            "select late_cancel_fee, no_show_fee, prices_include_tax from tenants where id = $1", [tenant.id]),
+          c.query("select 1 from sales where tenant_id = $1 and appointment_id = $2 and status <> 'void'", [tenant.id, cur.appointment_id]),
+        ]);
+        const amount = Number(status === "cancelled" ? t?.late_cancel_fee : t?.no_show_fee);
+        if (amount > 0 && !existingSale) {
+          const amt = amount.toFixed(2);
+          const label = status === "cancelled" ? "Late cancellation fee" : "No-show fee";
+          const { rows: [sale] } = await c.query<{ id: string }>(
+            `insert into sales (tenant_id, appointment_id, customer_id, status, tax_inclusive, subtotal, discount, tax, total)
+             values ($1, $2, $3, 'part_paid', $4, $5, 0, 0, $5) returning id`,
+            [tenant.id, cur.appointment_id, cur.customer_id, Boolean(t?.prices_include_tax ?? true), amt],
+          );
+          await c.query(
+            `insert into sale_lines (tenant_id, sale_id, position, kind, name, quantity, unit_price, discount, tax_rate, tax, total)
+             values ($1, $2, 0, 'fee', $3, 1, $4, 0, 0, 0, $4)`,
+            [tenant.id, sale.id, label, amt],
+          );
+          fee = amount;
+        }
+      }
+      return { rows, fee };
     });
     if ("error" in result) return result;
     const self = result.rows.find((r) => r.self) ?? result.rows[0];
     notifyCustomer = status === "cancelled" && UPCOMING.includes(self.was) && self.future;
+    chargedFee = result.fee;
   } catch (e) {
     if (conflict(e)) return { error: "That time has been booked since. Move this booking instead." };
     throw e;
   }
   if (notifyCustomer) after(() => notify(pool, tenant.id, id, "cancelled_by_salon"));
   refresh();
+  if (chargedFee > 0) {
+    const kind = status === "cancelled" ? "Late cancellation fee" : "No-show fee";
+    return { ok: `Saved. ${kind} (${formatPrice(chargedFee, tenant.currency)}) added to customer's outstanding balance.` };
+  }
   return { ok: "Saved." };
 }
 
@@ -143,12 +175,31 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
           where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, UPCOMING, tenant.timezone]);
       if (!b) return { error: "Only bookings that haven't started can be moved." };
       if (b.expired) return { error: "This booking is past its date and can’t be rescheduled." };
-      const a = await loadAvailability(c, await rules(c, tenant.id), [{ serviceId: b.service_id, staffId: w.staffId }], w.date, [id]);
+      const { rows: siblings } = await c.query<{ id: string; service_id: string; staff_id: string; start_at: Date; end_at: Date }>(
+        `select id, service_id, staff_id, start_at, end_at from bookings
+          where tenant_id = $1 and appointment_id = $2 and status = any($3) order by start_at`,
+        [tenant.id, b.appointment_id, UPCOMING],
+      );
+      const deltaMs = +start - +b.start_at;
+      const movedLines = siblings.length ? siblings : [{ id, service_id: b.service_id, staff_id: b.staff_id, start_at: b.start_at, end_at: b.end_at }];
+      const reqLines = movedLines.map((l) => ({
+        serviceId: l.service_id,
+        staffId: l.id === id || l.staff_id === b.staff_id ? w.staffId : l.staff_id,
+      }));
+      const a = await loadAvailability(c, await rules(c, tenant.id), reqLines, w.date, movedLines.map((l) => l.id));
       if (!a) return { error: "Unknown service." };
-      const len = (+b.end_at - +b.start_at) / 60_000; // keeps a resized line's length
-      a.input.lines[0] = { ...a.input.lines[0], durationMin: len, durations: {} };
-      if (!plansAt(deskRules(a.input), start, 1).length && !w.override) return { error: NOT_FREE };
-      await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: w.staffId, start, end: new Date(+start + len * 60_000) }]);
+      movedLines.forEach((l, idx) => {
+        const len = (+l.end_at - +l.start_at) / 60_000;
+        a.input.lines[idx] = { ...a.input.lines[idx], durationMin: len, durations: {} };
+      });
+      const visitStart = new Date(+movedLines[0].start_at + deltaMs);
+      if (!plansAt(deskRules(a.input), visitStart, 1).length && !w.override) return { error: NOT_FREE };
+      const nextPlan = movedLines.map((l, idx) => ({
+        staffId: reqLines[idx].staffId!,
+        start: new Date(+l.start_at + deltaMs),
+        end: new Date(+l.end_at + deltaMs),
+      }));
+      await moveLines(c, tenant.id, movedLines, nextPlan);
       await c.query("update appointments set manage_token_hash = $3, reminded_hours = '{}' where tenant_id = $1 and id = $2",
         [tenant.id, b.appointment_id, token.hash]);
       let more = 0;
@@ -160,12 +211,13 @@ export async function moveBooking(id: string, _: FormState, form: FormData): Pro
              from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
             where b.tenant_id = $1 and a.series_id = $2 and b.start_at > $3 and b.status = any($5) order by b.start_at`,
           [tenant.id, b.series_id, b.start_at, tenant.timezone, UPCOMING]);
-        for (const [, lines] of Map.groupBy(rows, (r) => r.appointment_id)) {
+        for (const [apptId, lines] of Map.groupBy(rows, (r) => r.appointment_id)) {
           const plan = lines.map((l) => {
             const s = localToUtc(addDays(l.d, dayShift), toMin(l.t) + minShift, tenant.timezone);
             return { staffId: l.staff_id === b.staff_id ? w.staffId : l.staff_id, start: s, end: new Date(+s + l.len * 60_000) };
           });
           await moveLines(c, tenant.id, lines, plan);
+          await c.query("update appointments set reminded_hours = '{}' where tenant_id = $1 and id = $2", [tenant.id, apptId]);
           more += lines.length;
         }
       }
@@ -196,14 +248,31 @@ export async function dragBooking(id: string, date: string, time: string, length
   try {
     const r = await withUser(user.id, async (c) => {
       const { rows: [b] } = await c.query(
-        `select b.start_at, b.staff_id, b.status, b.appointment_id, c.email,
+        `select b.start_at, b.end_at, b.staff_id, b.status, b.appointment_id, c.email,
                 (b.start_at at time zone $4)::date < (now() at time zone $4)::date expired
            from bookings b join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
           where b.tenant_id = $1 and b.id = $2 and b.status = any($3)`, [tenant.id, id, OPEN, tenant.timezone]);
       if (!b) return { error: "Only bookings that haven't finished can be moved." };
       if (b.expired && UPCOMING.includes(b.status)) return { error: "This booking is past its date and can’t be moved." };
-      await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: staffId ?? b.staff_id, start, end: new Date(+start + lengthMin * 60_000) }]);
       const moved = +b.start_at !== +start || (staffId !== null && staffId !== b.staff_id);
+      if (moved) {
+        const { rows: siblings } = await c.query<{ id: string; staff_id: string; start_at: Date; end_at: Date }>(
+          `select id, staff_id, start_at, end_at from bookings
+            where tenant_id = $1 and appointment_id = $2 and status = any($3) order by start_at`,
+          [tenant.id, b.appointment_id, OPEN],
+        );
+        const deltaMs = +start - +b.start_at;
+        const lines = siblings.length ? siblings : [{ id, staff_id: b.staff_id, start_at: b.start_at, end_at: b.end_at }];
+        const nextStaff = staffId ?? b.staff_id;
+        const plan = lines.map((l) => ({
+          staffId: l.id === id || l.staff_id === b.staff_id ? nextStaff : l.staff_id,
+          start: new Date(+l.start_at + deltaMs),
+          end: l.id === id ? new Date(+start + lengthMin * 60_000) : new Date(+l.end_at + deltaMs),
+        }));
+        await moveLines(c, tenant.id, lines, plan);
+      } else {
+        await moveLines(c, tenant.id, [{ id, start_at: b.start_at }], [{ staffId: staffId ?? b.staff_id, start, end: new Date(+start + lengthMin * 60_000) }]);
+      }
       const tell = moved && UPCOMING.includes(b.status) && Boolean(b.email);
       if (tell) await c.query("update appointments set manage_token_hash = $3, reminded_hours = '{}' where tenant_id = $1 and id = $2",
         [tenant.id, b.appointment_id, token.hash]);
@@ -232,6 +301,7 @@ const manual = z.object({
   repeatWeeks: z.coerce.number().int().min(0).max(12).default(0),
   repeatCount: z.union([z.literal(""), z.coerce.number().int().min(2, "Repeat at least twice.").max(52, "At most 52 visits.")]).default(""),
   repeatUntil: z.union([z.literal(""), z.iso.date("Pick an end date.")]).default(""),
+  walkIn: checkbox,
 });
 
 /** Desk rows → lines. item: a service id or "b:<bundle id>"; staff: "any", "same" (as the row above) or an id. */
@@ -311,7 +381,16 @@ export async function createManualBooking(_: FormState, form: FormData): Promise
         if (!plans.length) { clashes.push(date); continue; }
         await c.query("savepoint visit");
         const b = await insertAppointment(c, { tenantId: tenant.id, customerId, source: "manual", note: m.note, tokenHash: tokens[k].hash, seriesId }, lines, plans, a.priceOf);
-        if (b) { await c.query("release savepoint visit"); made.push({ id: b.id, date }); }
+        if (b) {
+          if (m.walkIn && k === 0) {
+            await c.query(
+              "update bookings set status = 'arrived' where tenant_id = $1 and appointment_id = (select appointment_id from bookings where tenant_id = $1 and id = $2)",
+              [tenant.id, b.id],
+            );
+          }
+          await c.query("release savepoint visit");
+          made.push({ id: b.id, date });
+        }
         else { await c.query("rollback to savepoint visit"); clashes.push(date); }
       }
       if (!made.length) return { error: dates.length > 1 ? `None of the ${dates.length} dates are free. ${NOT_FREE}` : NOT_FREE };

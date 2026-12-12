@@ -46,7 +46,7 @@ export function CalendarDnd({ top, ppm, snap, canCreate, children }: { top: numb
         const el = e.target as HTMLElement;
         const card = el.closest<HTMLElement>("[data-booking]");
         const col = el.closest<HTMLElement>("[data-col]");
-        if (!col || !card?.dataset.editable) return;
+        if (!col || card?.dataset.editable === undefined) return;
         const { pointerId, clientX: x0, clientY: y0 } = e;
         const pick = () => {
           drag.current = { card, col, target: col, mode: el.closest("[data-resize]") ? "resize" : "move", x0, y0,

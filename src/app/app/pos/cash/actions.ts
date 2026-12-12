@@ -38,13 +38,19 @@ export async function moveCash(sessionId: string, _: FormState, form: FormData):
   if (!input.success || !z.uuid().safeParse(sessionId).success) return { error: input.error ? firstIssue(input.error) : "Unknown drawer." };
   const m = input.data;
   if (Number(m.amount) === 0) return { error: "Enter an amount above zero." };
-  const n = await withUser(user.id, async (c) => (await c.query(
-    `insert into cash_movements (tenant_id, session_id, amount, reason)
-     select $1, id, $3, $4 from cash_sessions where tenant_id = $1 and id = $2 and closed_at is null`,
-    [tenant.id, sessionId, m.direction === "out" ? `-${m.amount}` : m.amount, m.reason])).rowCount);
-  if (!n) return { error: "This drawer has been closed." };
+  const res = await withUser(user.id, async (c) => {
+    const { rowCount } = await c.query(
+      `insert into cash_movements (tenant_id, session_id, amount, reason)
+       select $1, id, $3, $4 from cash_sessions where tenant_id = $1 and id = $2 and closed_at is null`,
+      [tenant.id, sessionId, m.direction === "out" ? `-${m.amount}` : m.amount, m.reason]);
+    if (!rowCount) return null;
+    const { rows: [exp] } = await c.query<{ expected: string }>("select cash_expected($1) expected", [sessionId]);
+    return Number(exp?.expected ?? 0);
+  });
+  if (res === null) return { error: "This drawer has been closed." };
   refresh();
-  return { ok: m.direction === "in" ? "Cash added." : "Cash taken out." };
+  const warn = res < 0 ? ` Note: expected drawer balance is now negative (${formatPrice(res, tenant.currency)}).` : "";
+  return { ok: (m.direction === "in" ? "Cash added." : "Cash taken out.") + warn };
 }
 
 /** Count the drawer and close it: the DB works out what should be there (cash_close trigger); the difference is the variance. */

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { countryOptions } from "@/lib/country";
 import { GENDERS, MARKETING_CHANNELS, SOURCE_LABEL, SOURCES } from "@/lib/customer-details";
+import { hasPublicFeature } from "../../../data";
 import { Narrow } from "../../../view";
 import { submitDetails } from "./actions";
 import { DetailsForm } from "./details-form";
@@ -32,7 +33,9 @@ export default async function DetailsPage({ params, searchParams }: PageProps<"/
         <div className="grid gap-4 text-center">
           <h1 className={H1}>Thank you!</h1>
           <p>{t.name} has your details now. If anything changes, just let them know.</p>
-          <p><Link href={`/${slug}/book`} className={buttonVariants({ size: "lg" })}>Book an appointment</Link></p>
+          {hasPublicFeature(t, "online_booking") && (
+            <p><Link href={`/${slug}/book`} className={buttonVariants({ size: "lg" })}>Book an appointment</Link></p>
+          )}
         </div>
       </Narrow>
     );

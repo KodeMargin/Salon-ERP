@@ -11,7 +11,7 @@ export function importKinds(features: Feature[], can: (p: Permission) => boolean
   const on = (f: Feature) => features.includes(f);
   if (!on("data_import")) return [];
   return ([
-    ["clients", on("customers") && can("customers:update") && can("bookings:create")],
+    ["clients", on("customers") && can("customers:update")],
     ["services", on("services") && can("services:manage") && can("prices:update")],
     ["products", on("inventory") && can("inventory:manage")],
     ["staff", on("staff") && can("staff:manage")],

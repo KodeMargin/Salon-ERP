@@ -21,7 +21,7 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
   const appointmentId = z.uuid().safeParse(sp.appointment).data ?? null;
   const desk = !sp.appointment && !sp.customer; // plain POS entry: offer today's visits waiting to pay
   const data = await withUser(user.id, async (c) => {
-    const [{ rows: [t] }, { rows: services }, { rows: levelPrices }, { rows: staff }, { rows: visit }, { rows: [sold] }, { rows: products }, waiting] = await Promise.all([
+    const [{ rows: [t] }, { rows: services }, { rows: levelPrices }, { rows: staff }, { rows: visit }, { rows: [sold] }, { rows: products }, waiting, { rows: [drawer] }] = await Promise.all([
       c.query("select prices_include_tax, discount_limit_pct::float8 limit_pct from tenants where id = $1", [tenant.id]),
       c.query(
         `select v.id, v.name, v.price, v.price_from, coalesce(r.rate, 0)::float8 rate,
@@ -41,15 +41,30 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
       c.query("select id from sales where tenant_id = $1 and appointment_id = $2 and status <> 'void'", [tenant.id, appointmentId]),
       // 1.43, 1.62: retail products only; professional stock isn't sold.
       c.query(
-        `select p.id, p.name, p.price, p.retail_stock, coalesce(r.rate, 0)::float8 rate from products p
+        `select p.id, p.name, p.brand, p.sku, p.barcode, p.price, p.retail_stock, coalesce(r.rate, 0)::float8 rate from products p
            left join tax_rates r on r.tenant_id = p.tenant_id and r.id = p.tax_rate_id
           where p.tenant_id = $1 and p.is_active and p.usage <> 'professional' order by p.name`, [tenant.id]),
       desk ? waitingToPay(c, tenant.id, tenant.timezone) : [],
+      hasFeature("cash_drawer")
+        ? c.query("select exists (select 1 from cash_sessions where tenant_id = $1 and closed_at is null) open", [tenant.id])
+        : Promise.resolve({ rows: [{ open: true }] }),
     ]);
     const customerId = visit[0]?.customer_id ?? z.uuid().safeParse(sp.customer).data ?? null;
-    const { rows: [customer] } = await c.query(
-      "select id, name, alerts from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId]);
-    return { t, services, levelPrices, staff, visit, sold, customer, products, waiting };
+    const [{ rows: [customer] }, { rows: customers }] = await Promise.all([
+      c.query(
+        `select c.id, c.name, c.alerts,
+                coalesce((select sum(sale_owed(s)) from sales s where s.tenant_id = c.tenant_id and s.customer_id = c.id and s.status in ('paid','part_paid')), 0)::float8 owed
+           from customers c where c.tenant_id = $1 and c.id = $2 and c.anonymised_at is null`, [tenant.id, customerId]),
+      !customerId
+        ? c.query<{ id: string; name: string; phone: string | null; email: string | null; alerts: string[]; owed: number }>(
+            `select c.id, c.name, c.phone, c.email, c.alerts,
+                    coalesce((select sum(sale_owed(s)) from sales s where s.tenant_id = c.tenant_id and s.customer_id = c.id and s.status in ('paid','part_paid')), 0)::float8 owed
+               from customers c where c.tenant_id = $1 and c.anonymised_at is null order by c.name limit 500`,
+            [tenant.id],
+          )
+        : Promise.resolve({ rows: [] }),
+    ]);
+    return { t, services, levelPrices, staff, visit, sold, customer, customers, products, waiting, drawerOpen: Boolean(drawer?.open) };
   });
   if (data.sold) redirect(`/app/pos/sales/${data.sold.id}`);
   if (appointmentId && !data.visit.length) {
@@ -65,6 +80,13 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
           : "Bookings are paid here after the treatment: pick the visit below. Someone without a booking? Add their services to the bill."}
       />
       {data.customer && <Alerts alerts={data.customer.alerts} />}
+      {data.customer && Number(data.customer.owed) > 0 && (
+        <p role="status" className="rounded-xl border border-amber-300/80 bg-amber-50 px-4 py-2.5 text-sm text-amber-950">
+          <strong className="font-semibold">Outstanding balance: {formatPrice(data.customer.owed, tenant.currency)}</strong> from previous visits or fees — collect it on{" "}
+          <Link href={`/app/customers/${data.customer.id}`} className="font-medium underline">their profile</Link> or{" "}
+          <Link href="/app/pos/sales?owed=1" className="font-medium underline">Sales → Owed</Link>.
+        </p>
+      )}
       {desk && <Visits waiting={data.waiting} timezone={tenant.timezone} currency={tenant.currency} />}
       <CartForm
         key={appointmentId ?? "new"} // its state starts from `visit`: a new visit needs a fresh bill
@@ -73,10 +95,12 @@ export default async function CheckoutPage({ searchParams }: PageProps<"/app/pos
         limitPct={data.t.limit_pct}
         can={{ discount: can("sales:discount") && hasFeature("discounts"), overLimit: can("sales:discount-over-limit") && hasFeature("discounts"), price: can("prices:update") }}
         giftCards={hasFeature("gift_cards")}
+        drawerOpen={!hasFeature("cash_drawer") || data.drawerOpen}
         services={data.services}
         products={hasFeature("inventory") ? data.products : []}
         levelPrices={data.levelPrices}
         staff={data.staff}
+        customers={data.customers}
         appointmentId={appointmentId}
         customerId={data.customer?.id ?? null}
         visit={data.visit.map((b) => ({ bookingId: b.id, serviceId: b.service_id, staffId: b.staff_id, price: b.price }))}

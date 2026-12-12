@@ -12,7 +12,7 @@ export async function Checklist({ ctx }: { ctx: TenantContext }) {
   const { user, tenant, hasFeature } = ctx;
   const [r, settings] = await Promise.all([
     withUser(user.id, async (c) => (await c.query(
-      `select t.checklist_dismissed_at is not null dismissed, t.phone is not null or t.address is not null details, t.logo_url is not null logo,
+      `select t.checklist_dismissed_at is not null dismissed, (t.email is not null and t.phone is not null and t.address is not null) details, t.logo_url is not null logo,
               exists (select 1 from business_hours where tenant_id = t.id) hours,
               exists (select 1 from services where tenant_id = t.id) services,
               exists (select 1 from staff_services where tenant_id = t.id) staff,
@@ -30,7 +30,7 @@ export async function Checklist({ ctx }: { ctx: TenantContext }) {
     [r.tax, "Add your tax rate, if you charge tax", "/app/setup?step=tax", hasFeature("pos")],
     [r.logo, "Upload your logo", "/app/settings", true],
     [r.team, "Invite your team to log in", "/app/team", true],
-    [r.online, "Share your booking link and take your first online booking", "/app/settings", hasFeature("online_booking")],
+    [r.online, "Share your booking link and take your first online booking", "/app/settings?tab=online", hasFeature("online_booking")],
   ] as const).filter(([, , , show]) => show);
   const left = items.filter(([done]) => !done).length;
   if (r.dismissed || left === 0) return null;

@@ -1,4 +1,5 @@
 import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel } from "@/components/page-header";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireFeaturePermission } from "@/lib/auth/server";
@@ -51,13 +52,15 @@ export default async function CashPage() {
             <h2 className="font-medium">Open since {formatDateTime(open.opened_at, tenant.timezone)}</h2>
             <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
               <dt>Opening float</dt><dd className="text-right">{money(open.opening_float)}</dd>
+              <dt className="text-muted-foreground">Cash sales / refunds</dt>
+              <dd className="text-right">{money(((open.takings as Takings) ?? []).find((x) => x.method === "cash")?.amount ?? 0)}</dd>
               {moves.map((m, i) => (
                 <div key={i} className="contents">
                   <dt className="text-muted-foreground">{Number(m.amount) > 0 ? "Cash in" : "Cash out"} · {m.reason}</dt>
                   <dd className="text-right">{money(m.amount)}</dd>
                 </div>
               ))}
-              <dt className="font-medium">Should be in the drawer</dt><dd className="text-right font-medium">{money(open.expected)}</dd>
+              <dt className="border-t pt-1 font-medium">Should be in the drawer</dt><dd className="border-t pt-1 text-right font-medium">{money(open.expected)}</dd>
             </dl>
             <p className="text-sm text-muted-foreground">Takings so far: {byMethod(open.takings)}</p>
           </section>
@@ -69,16 +72,20 @@ export default async function CashPage() {
               </div>
               <Field label="Reason" name="reason" required maxLength={200} placeholder="Change from the bank" />
             </ActionForm>
-            <ActionForm action={closeDrawer.bind(null, open.id)} submit="Close drawer">
+            <div className="grid gap-3">
               {waiting.length > 0 && (
                 <p role="status" className="rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950">
                   {waiting.length === 1 ? "1 visit today is" : `${waiting.length} visits today are`} still waiting to pay.{" "}
                   <Link href="/app/pos" className="font-medium underline">Check out</Link>
                 </p>
               )}
-              <Field label="Counted cash" name="counted" inputMode="decimal" required />
-              <p className="text-xs text-muted-foreground">Closing ends the day: sales made before it can be refunded but no longer voided.</p>
-            </ActionForm>
+              <FormDialog label="Close drawer" title="Close cash drawer?" description="Closing ends the day: sales made before it can be refunded but no longer voided.">
+                <ActionForm action={closeDrawer.bind(null, open.id)} submit="Confirm close drawer">
+                  <p className="text-sm text-muted-foreground">Expected in drawer: <strong className="text-foreground tabular-nums">{money(open.expected)}</strong></p>
+                  <Field label="Counted cash" name="counted" inputMode="decimal" required />
+                </ActionForm>
+              </FormDialog>
+            </div>
           </div>
         </div>
       )}

@@ -57,12 +57,14 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       q("select channel, source, given_at from customer_consents where tenant_id = $1 and customer_id = $2", [tenant.id, id]),
       q("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
     ]);
-    // 1.40: likely duplicates, same name or same email before the @.
+    // 1.40: likely duplicates, same name, same phone, or same email before the @.
     const dups = c && !c.anonymised_at && can("customers:delete") ? await q(
       `select id, name, email, phone from customers
         where tenant_id = $1 and id <> $2 and anonymised_at is null
-          and (lower(name) = lower($3) or (email is not null and lower(split_part(email, '@', 1)) = lower(split_part($4, '@', 1))))
-        order by name limit 20`, [tenant.id, id, c.name, c.email]) : [];
+          and (lower(name) = lower($3)
+               or ($4::text is not null and email is not null and lower(split_part(email, '@', 1)) = lower(split_part($4, '@', 1)))
+               or ($5::text is not null and phone = $5))
+        order by name limit 20`, [tenant.id, id, c.name, c.email, c.phone]) : [];
     return { c, salonPhone: salonRow?.phone as string | null | undefined, bookings, sales, products, formulas, consents, staff, dups };
   });
   const { c, salonPhone, bookings, sales, products, formulas, consents, staff, dups } = data;
@@ -146,7 +148,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <DetailsLink customerId={c.id} name={c.name} phone={c.phone} email={c.email} salon={tenant.name} status={detailsStatus || null} />
       )}
       {live && (
-        <fieldset disabled={!canEdit} className="contents">
+        <fieldset disabled={!canEdit} className={canEdit ? "contents" : "contents [&_button[type=submit]]:hidden"}>
         <details className="rounded-xl bg-muted/50 p-3" open={!c.phone || (!c.source && !c.tags.length && !c.birthday)}>
           <summary className="cursor-pointer font-medium">Profile and preferences</summary>
           <div className="pt-3">

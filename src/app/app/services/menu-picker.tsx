@@ -41,7 +41,21 @@ export function MenuPicker({ have, staff, pricing, currency }: {
 
   return (
     // Dispatched by hand, as in ActionForm, so an error doesn't clear what was typed.
-    <form action={action} onSubmit={(e) => { e.preventDefault(); const data = new FormData(e.currentTarget); startTransition(() => action(data)); }} className="grid gap-4">
+    // noValidate: hidden category tabs hold selected inputs; native HTML5 validation silently blocks submit on hidden fields.
+    <form noValidate action={action} onSubmit={(e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      for (const el of Array.from(form.elements)) {
+        if (el instanceof HTMLInputElement && !el.disabled && !el.checkValidity()) {
+          const panel = el.closest<HTMLElement>("[data-cat-idx]");
+          if (panel) setTab(Number(panel.dataset.catIdx));
+          requestAnimationFrame(() => { el.focus(); el.reportValidity(); });
+          return;
+        }
+      }
+      const data = new FormData(form);
+      startTransition(() => action(data));
+    }} className="grid gap-4">
       <div role="tablist" aria-label="Categories" className="flex flex-wrap gap-2">
         {SERVICE_MENU.map((c, ci) => (
           <button key={c.category} type="button" role="tab" aria-selected={tab === ci} onClick={() => setTab(ci)}
@@ -59,7 +73,7 @@ export function MenuPicker({ have, staff, pricing, currency }: {
 
       {/* Every category stays in the form (hidden, not removed) so picks in other tabs are sent too. */}
       {SERVICE_MENU.map((c, ci) => (
-        <div key={c.category} role="tabpanel" hidden={tab !== ci} className="grid gap-3">
+        <div key={c.category} data-cat-idx={ci} role="tabpanel" hidden={tab !== ci} className="grid gap-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">Tap what you offer, then set your price.</p>
             <Button type="button" variant="ghost" size="sm" onClick={() => selectAll(ci)}>Select all</Button>
@@ -136,7 +150,7 @@ export function MenuPicker({ have, staff, pricing, currency }: {
                 <div className="flex flex-wrap gap-2">
                   {staff.map((m) => (
                     <label key={m.value} className="flex cursor-pointer items-center gap-2 rounded-full border bg-card px-3 py-1 has-checked:border-primary has-checked:bg-primary/5">
-                      <input type="checkbox" name={`staff_${ci}`} value={m.value} className="size-4 accent-primary" /> {m.label}
+                      <input type="checkbox" name={`staff_${ci}`} value={m.value} defaultChecked className="size-4 accent-primary" /> {m.label}
                     </label>
                   ))}
                 </div>

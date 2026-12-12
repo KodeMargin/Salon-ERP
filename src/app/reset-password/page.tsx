@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { ActionForm, AuthCard, Field } from "@/components/action-form";
 import { requestPasswordReset, resetPassword } from "../login/actions";
@@ -10,6 +11,7 @@ async function ResetForm({ searchParams }: { searchParams: PageProps<"/reset-pas
       <ActionForm action={resetPassword} submit="Set new password">
         <input type="hidden" name="token" value={token} />
         <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={8} required />
+        <Field label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" minLength={8} required />
       </ActionForm>
     );
   return (
@@ -28,6 +30,7 @@ export default function ResetPasswordPage({ searchParams }: PageProps<"/reset-pa
       <Suspense>
         <ResetForm searchParams={searchParams} />
       </Suspense>
+      <Link href="/login" className="mt-4 block text-sm text-muted-foreground underline">Back to sign in</Link>
     </AuthCard>
   );
 }

@@ -16,7 +16,7 @@ const input = "h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(
  * (with a trend chart or share bars where they help). One filter bar; each report exports as CSV or prints (print/route.ts).
  */
 export default async function ReportsPage({ searchParams }: PageProps<"/app/reports">) {
-  const { tenant, can, tab, report, f, sections, kpis, staff, staffName } = await loadReport(await searchParams);
+  const { tenant, can, hasFeature, tab, report, f, sections, kpis, staff, staffName } = await loadReport(await searchParams);
   const currency = tenant.currency.trim();
   const { show, head, total, figure } = formatters(currency);
 
@@ -35,7 +35,7 @@ export default async function ReportsPage({ searchParams }: PageProps<"/app/repo
   ];
   const staffParam: Record<string, string> = f.staff ? { staff: f.staff } : {};
   const period = { from: f.from, to: f.to, ...staffParam };
-  const tabs = Object.keys(REPORTS).filter((k) => can(REPORTS[k].perm))
+  const tabs = Object.keys(REPORTS).filter((k) => can(REPORTS[k].perm) && (!REPORTS[k].feature || hasFeature(REPORTS[k].feature!)))
     .map((k) => ({ href: `/app/reports?${new URLSearchParams({ tab: k, ...period })}`, label: REPORTS[k].label, active: k === tab }));
 
   /** The trend column over every day of the period (days without sales are 0), or by month past two months. */

@@ -65,9 +65,16 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
   if (chosen && !visit) redirect(`${base}/book`); // something stopped being bookable: start again
   const mains = visit?.mains ?? [];
 
-  const { rows: staffRows } = await pool.query<{ service_id: string; id: string; name: string; bio: string | null; photo_url: string | null; experience_years: number | null }>(
-    `select ss.service_id, s.id, s.name, s.bio, s.photo_url, s.experience_years from staff s
+  const { rows: staffRows } = await pool.query<{
+    service_id: string; id: string; name: string; bio: string | null; photo_url: string | null; experience_years: number | null;
+    level_name: string | null; level_price: string | null; level_duration: number | null;
+  }>(
+    `select ss.service_id, s.id, s.name, s.bio, s.photo_url, s.experience_years,
+            lv.name level_name, lp.price level_price, lp.duration_min level_duration
+       from staff s
        join staff_services ss on ss.tenant_id = s.tenant_id and ss.staff_id = s.id
+       left join staff_levels lv on lv.tenant_id = s.tenant_id and lv.id = s.level_id
+       left join service_level_prices lp on lp.tenant_id = s.tenant_id and lp.service_id = ss.service_id and lp.level_id = s.level_id
       where s.tenant_id = $1 and ss.service_id = any($2) and s.is_active order by s.sort_order, s.name`,
     [t.id, mains.map((m) => m.service.id)],
   );
@@ -241,7 +248,13 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
 
           {step === "staff" && (
             <ul className="grid gap-3 sm:grid-cols-2">
-              {[{ id: "any", name: "No preference", bio: "Whoever is free first - shows the widest choice of times.", photo_url: null, experience_years: null }, ...staffFor(mains[picked].service.id)].map((s) => (
+              {[
+                { id: "any", name: "No preference", bio: "Whoever is free first - shows the widest choice of times.", photo_url: null, experience_years: null, level_name: null, level_price: null, level_duration: null },
+                ...staffFor(mains[picked].service.id),
+              ].map((s) => {
+                const curSvc = mains[picked].service;
+                const showRate = s.id !== "any" && !visit?.bundle && (s.level_price != null || s.level_duration != null);
+                return (
                 <li key={s.id} className={cn(s.id === "any" && "sm:col-span-2")}>
                   <Link href={href({ staff: [...staff, s.id], step: picked === mains.length - 1 ? "date" : "staff", slot: undefined })}
                     className={cn(
@@ -260,17 +273,26 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
                       <span className="grid size-12 shrink-0 place-items-center rounded-full bg-muted font-heading text-lg font-medium text-muted-foreground">{s.name[0]}</span>
                     )}
                     <span className="grid min-w-0 flex-1 gap-0.5">
-                      <span className="truncate font-semibold text-foreground transition-colors group-hover:text-primary">{s.name}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="truncate font-semibold text-foreground transition-colors group-hover:text-primary">{s.name}</span>
+                        {s.level_name && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{s.level_name}</span>}
+                      </span>
                       {(s.bio || s.experience_years != null) && (
                         <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                           {[formatExperience(s.experience_years), s.bio].filter(Boolean).join(" · ")}
+                        </span>
+                      )}
+                      {showRate && (
+                        <span className="text-xs font-medium text-foreground tabular-nums">
+                          {formatPrice(s.level_price ?? curSvc.price, t.currency, curSvc.price_from)} · {formatDuration(s.level_duration ?? curSvc.duration_min)}
                         </span>
                       )}
                     </span>
                     <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
                   </Link>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
 
@@ -303,10 +325,10 @@ export async function BookView({ slug, base, sp }: { slug: string; base: string;
             <ConfirmForm
               action={book.bind(null, t.slug, base, { services: state.service, addons: state.addon, bundle: state.bundle ?? null, staff, slot })}
               countries={countryOptions} defaultCountry={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""}
-              heading={H1} salon={t.name} terms={t.booking_terms} retime={href({ step: "time", slot: undefined })}
+              heading={H1} salon={t.name} policy={policyText(t)} terms={t.booking_terms} retime={href({ step: "time", slot: undefined })}
               summary={<div className={cn(card, "p-4 lg:hidden")}>{summary}</div>}
               footnote={<>
-                Pay at the salon. We email your confirmation with a link to cancel or reschedule. {policyText(t)}{" "}
+                Pay at the salon. We email your confirmation with a link to cancel or reschedule.{" "}
                 {t.booking_terms && <>By booking you agree to {t.name}&apos;s booking terms. </>}
                 See our <Link href="/privacy" target="_blank" className="underline">privacy policy</Link>.
               </>}
@@ -401,7 +423,9 @@ async function ServiceStep({ t, state, visit, href, summary, totalLabel, duratio
                     <div className="flex flex-wrap items-center gap-2 border-t border-border/50 bg-muted/30 px-4 py-3 sm:pl-14">
                       <span className="text-xs font-medium text-muted-foreground">Optional extras:</span>
                       {m.options.map((o) => {
-                        const added = state.addon.includes(o.id);
+                        const added = m.addons.some((a) => a.id === o.id);
+                        const takenElsewhere = !added && state.addon.includes(o.id);
+                        if (takenElsewhere) return null;
                         return (
                           <Link key={o.id} scroll={false} aria-pressed={added}
                             href={href({ ...reset, addon: added ? state.addon.filter((a) => a !== o.id) : [...state.addon, o.id] })}

@@ -12,7 +12,22 @@ function printFrame(href: string, loaded?: () => void) {
   frame.title = "Print preview";
   // Zero-sized rather than hidden: some browsers print a display:none or invisible frame blank.
   frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
-  frame.onload = () => { loaded?.(); frame.contentWindow?.print(); };
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    loaded?.();
+  };
+  const timer = window.setTimeout(finish, 15000);
+  frame.onload = () => {
+    // Let the iframe's own `load` listener (e.g. thermal roll height measurement) run before opening print.
+    window.setTimeout(() => {
+      finish();
+      frame.contentWindow?.print();
+    }, 0);
+  };
+  frame.onerror = finish;
   frame.src = href;
   document.body.append(frame);
 }

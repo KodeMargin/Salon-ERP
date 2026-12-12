@@ -4,7 +4,7 @@ import { withUser } from "@/lib/db";
 import { saveMyServices } from "./actions";
 
 /** The salon's services by category as tick-pills, the ones this staff member does ticked. */
-export async function MyServicesForm({ userId, tenantId, staffId, submit }: { userId: string; tenantId: string; staffId: string; submit: string }) {
+export async function MyServicesForm({ userId, tenantId, staffId, submit, allowUnchanged }: { userId: string; tenantId: string; staffId: string; submit: string; allowUnchanged?: boolean }) {
   const services = await withUser(userId, async (c) => (await c.query<{ id: string; name: string; category: string | null; mine: boolean }>(
     `select v.id, v.name, k.name category, exists (select 1 from staff_services ss where ss.service_id = v.id and ss.staff_id = $2) mine
        from services v left join service_categories k on k.tenant_id = v.tenant_id and k.id = v.category_id
@@ -12,7 +12,7 @@ export async function MyServicesForm({ userId, tenantId, staffId, submit }: { us
       order by k.sort_order nulls last, k.name, v.sort_order, v.name`, [tenantId, staffId])).rows);
   if (!services.length) return <p className="text-sm text-muted-foreground">The salon hasn’t added any services yet.</p>;
   return (
-    <ActionForm action={saveMyServices} submit={submit}>
+    <ActionForm action={saveMyServices} submit={submit} allowUnchanged={allowUnchanged}>
       {[...Map.groupBy(services, (s) => s.category ?? "Other")].map(([category, list]) => (
         <fieldset key={category} className="grid gap-2">
           <legend className="mb-2 text-sm font-medium">{category}</legend>
@@ -43,7 +43,7 @@ export async function StylistSetup({ userId, tenantId, staffId }: { userId: stri
           Which services do you do? Customers can only book you for the ones you tick. You can change them any time on your Profile.
         </p>
       </div>
-      <MyServicesForm userId={userId} tenantId={tenantId} staffId={staffId} submit="Save and continue" />
+      <MyServicesForm userId={userId} tenantId={tenantId} staffId={staffId} submit="Save and continue" allowUnchanged />
     </section>
   );
 }

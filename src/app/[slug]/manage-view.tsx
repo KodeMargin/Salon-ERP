@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { z } from "zod";
 import { ActionForm } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { addDays, getSlots, localDate } from "@/lib/availability";
@@ -40,6 +41,7 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
   const changeable = upcoming && +b.start_at > new Date().getTime() + changeCutoffMin(t) * 60_000;
   const self = `${base}/booking/${id}?t=${encodeURIComponent(token)}`;
   const rescheduling = changeable && sp.reschedule === "1";
+  const anyStaff = sp.any === "1";
   // Same calendar as booking: one availability load for the shown month, days without a free time greyed out.
   // getSlots drops past days and anything inside the minimum notice; this visit's own time counts as free.
   const today = localDate(new Date(), t.timezone), last = addDays(today, t.max_advance_days);
@@ -49,13 +51,14 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
   const month = [one(sp.month), date?.slice(0, 7), today.slice(0, 7)].find((m) => m && /^\d{4}-\d{2}$/.test(m) && m >= today.slice(0, 7) && m <= last.slice(0, 7))!;
   const from = `${month}-01` < today ? today : `${month}-01`, to = monthEnd(month) > last ? last : monthEnd(month);
   const mine = b.lines.map((l) => l.id);
-  const a = rescheduling ? await loadAvailability(pool, t, pinnedLines(b.lines), from, mine, to) : null;
+  const reqLines = anyStaff ? b.lines.map((l) => ({ serviceId: l.service_id, staffId: null })) : pinnedLines(b.lines);
+  const a = rescheduling ? await loadAvailability(pool, t, reqLines, from, mine, to) : null;
   const free = new Set<string>();
   if (a) for (let d = from; d <= to; d = addDays(d, 1)) if (getSlots({ ...a.input, date: d }).length) free.add(d);
-  const dayInput = a && date && (date >= from && date <= to ? { ...a.input, date } : (await loadAvailability(pool, t, pinnedLines(b.lines), date, mine))?.input);
+  const dayInput = a && date && (date >= from && date <= to ? { ...a.input, date } : (await loadAvailability(pool, t, reqLines, date, mine))?.input);
   const slots = dayInput ? getSlots(dayInput) : [];
   const slotOk = slot && date && localDate(new Date(slot), t.timezone) === date && slots.some((s) => s.start.toISOString() === slot);
-  const at = (p: Record<string, string>) => `${self}&${new URLSearchParams({ reschedule: "1", ...p })}`;
+  const at = (p: Record<string, string>) => `${self}&${new URLSearchParams({ reschedule: "1", ...(anyStaff ? { any: "1" } : {}), ...p })}`;
   const policy = policyText(t);
 
   return (
@@ -132,17 +135,23 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
         </p>
       )}
       {upcoming && policy && (
-        <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
-          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span>{policy}</span>
-        </p>
+        <div className="flex items-start gap-2.5 rounded-2xl border border-amber-300/80 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-100">
+          <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" />
+          <div className="grid gap-0.5">
+            <span className="font-semibold">Cancellation policy</span>
+            <span className="leading-relaxed opacity-90">{policy}</span>
+          </div>
+        </div>
       )}
 
       {changeable && !rescheduling && (
         <div className="grid gap-3 border-t border-border/70 pt-4">
           <div className="flex flex-wrap gap-2.5">
             <Link href={`${self}&reschedule=1`} className={buttonVariants()}>Reschedule</Link>
-            <ActionForm action={cancelBooking.bind(null, slug, base, id, token)} submit="Cancel booking"><></></ActionForm>
+            <FormDialog label="Cancel booking" title="Cancel this booking?" variant="outline"
+              description={`This cancels your ${b.service_name} appointment on ${formatDateTime(b.start_at, t.timezone)}.`}>
+              <ActionForm action={cancelBooking.bind(null, slug, base, id, token)} submit="Yes, cancel booking" allowUnchanged><></></ActionForm>
+            </FormDialog>
           </div>
           {b.customer_email && sp.new !== "1" && (
             <p className="text-xs leading-relaxed text-muted-foreground">
@@ -155,7 +164,17 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
 
       {rescheduling && (
         <section className="grid gap-4">
-          <h2 className="font-heading text-xl font-medium">Pick a new time with {b.staff_name}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-heading text-xl font-medium">
+              {anyStaff ? "Pick a new time (any available stylist)" : `Pick a new time with ${b.staff_name}`}
+            </h2>
+            <Link
+              href={anyStaff ? `${self}&reschedule=1` : `${self}&reschedule=1&any=1`}
+              className="text-xs font-medium text-primary underline underline-offset-4"
+            >
+              {anyStaff ? `Only with ${b.staff_name}` : "Show any available stylist"}
+            </Link>
+          </div>
           {!date ? <>
             <MonthCalendar month={month} today={today} last={last} free={free} selected={date}
               monthHref={(m) => at({ month: m })} dayHref={(d) => at({ date: d })} />
@@ -169,7 +188,7 @@ export async function ManageView({ slug, base, id, sp }: { slug: string; base: s
               dayHref={(d) => at({ date: d })} slotHref={(s) => at({ date, slot: s })} calendar={at({ month: date.slice(0, 7) })} />
           )}
           {slotOk && (
-            <ActionForm action={rescheduleBooking.bind(null, slug, base, id, token, slot)} submit={`Move to ${formatDateTime(new Date(slot), t.timezone)}`}><></></ActionForm>
+            <ActionForm action={rescheduleBooking.bind(null, slug, base, id, token, slot, anyStaff)} submit={`Move to ${formatDateTime(new Date(slot), t.timezone)}`} allowUnchanged><></></ActionForm>
           )}
           <Link href={self} className="w-fit text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">Keep my current time</Link>
         </section>

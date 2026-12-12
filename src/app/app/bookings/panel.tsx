@@ -27,7 +27,9 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
               (b.start_at at time zone $3)::date < (now() at time zone $3)::date expired,
               extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
               v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
-              t.address salon_address,
+              t.address salon_address, t.cancel_window_hours, t.late_cancel_fee, t.no_show_fee,
+              (t.cancel_window_hours is not null and b.start_at < now() + make_interval(hours => t.cancel_window_hours)) late_cancel,
+              coalesce((select sum(sale_owed(x)) from sales x where x.tenant_id = b.tenant_id and x.customer_id = b.customer_id and x.status in ('paid','part_paid')), 0) customer_owed,
               unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
               (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
                  select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
@@ -53,6 +55,10 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
   // Mirrors setStatus(): any booking with bookings:update, your own with my-bookings:update.
   const canStatus = can("bookings:update") || (can("my-bookings:update") && b?.staff_id === staffId);
   const next = b && NEXT_STATUS[b.status];
+  const policyOn = Boolean(b && hasFeature("cancellation_policy") && hasFeature("pos") && can("sales:create") && !b.sale_id);
+  const lateFee = policyOn && b?.late_cancel && Number(b?.late_cancel_fee) > 0 ? Number(b.late_cancel_fee) : 0;
+  const noShowFee = policyOn && Number(b?.no_show_fee) > 0 ? Number(b.no_show_fee) : 0;
+  const customerOwed = b && hasFeature("pos") ? Number(b.customer_owed ?? 0) : 0;
 
   const step = b ? (b.status === "booked" ? 0 : STEPS.indexOf(b.status)) : -1;
   const canCancel = can("bookings:cancel");
@@ -80,6 +86,12 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
       {!b ? <p className="text-muted-foreground">This booking doesn&apos;t exist or isn&apos;t yours.</p> : (
         <>
           <Alerts alerts={b.alerts} allergies={b.allergies} />
+          {customerOwed > 0 && (
+            <p role="status" className="rounded-xl border border-amber-300/80 bg-amber-50 px-3.5 py-2.5 text-sm text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-100">
+              <strong className="font-semibold">Outstanding balance: {formatPrice(customerOwed, tenant.currency)}</strong> — collect at this appointment.{" "}
+              {can("customers:view") && <Link href={`/app/customers/${b.customer_id}`} className="font-medium underline">View balance</Link>}
+            </p>
+          )}
 
           {/* Who and when */}
           <section className="grid gap-3 rounded-xl bg-muted/50 p-4">
@@ -199,15 +211,37 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                 )}
                 {canStatus && UPCOMING.includes(b.status) && (
                   <ActionRow title="No-show">
-                    <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="Mark no-show" variant="outline"><></></ActionForm>
+                    {noShowFee > 0 ? (
+                      <FormDialog label="Mark no-show" variant="outline" className="w-full" title="Mark as no-show?"
+                        description={`${b.service_name} on ${formatDateTime(b.start_at, tenant.timezone)}.`}>
+                        <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="Confirm no-show" allowUnchanged>
+                          <label className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50 p-3 text-sm text-amber-950">
+                            <input type="checkbox" name="chargeFee" defaultChecked className="mt-0.5 size-4 accent-primary" />
+                            <span>Add no-show fee (<strong>{formatPrice(noShowFee, tenant.currency)}</strong>) to customer&apos;s outstanding balance</span>
+                          </label>
+                        </ActionForm>
+                      </FormDialog>
+                    ) : (
+                      <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="Mark no-show" variant="outline"><></></ActionForm>
+                    )}
                   </ActionRow>
                 )}
                 {canCancel && (
                   <ActionRow title="Cancel booking">
                     <FormDialog label="Cancel booking" variant="outline" className="w-full text-destructive" title="Cancel this booking?"
                       description={`${b.service_name} on ${formatDateTime(b.start_at, tenant.timezone)}.`}>
-                      <div className="grid gap-2">
-                        <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Yes, cancel this booking" variant="destructive"><></></ActionForm>
+                      <div className="grid gap-3">
+                        <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Yes, cancel this booking" variant="destructive" allowUnchanged>
+                          {lateFee > 0 ? (
+                            <label className="flex items-start gap-2 rounded-xl border border-amber-300/80 bg-amber-50 p-3 text-sm text-amber-950">
+                              <input type="checkbox" name="chargeFee" defaultChecked className="mt-0.5 size-4 accent-primary" />
+                              <span>
+                                <strong>Late cancellation</strong> (inside {b.cancel_window_hours}h window). Add{" "}
+                                <strong>{formatPrice(lateFee, tenant.currency)}</strong> fee to customer&apos;s outstanding balance
+                              </span>
+                            </label>
+                          ) : <></>}
+                        </ActionForm>
                         {b.series_id && UPCOMING.includes(b.status) && (
                           <ActionForm action={cancelFollowing.bind(null, b.id)} submit="Cancel this and all later repeats" variant="outline"><></></ActionForm>
                         )}
@@ -261,14 +295,16 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
               </Fold>
             )}
             {/* 1.38: the latest formulas; the stylist on this line (or anyone who edits customers) records today's. */}
-            <Fold title="Colour formulas" hint={b.formulas.length ? `${b.formulas.length} saved` : undefined}>
-              <div className="grid gap-3">
-                <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
-                {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
-                  <FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} />
-                )}
-              </div>
-            </Fold>
+            {hasFeature("customer_formulas") && (
+              <Fold title="Colour formulas" hint={b.formulas.length ? `${b.formulas.length} saved` : undefined}>
+                <div className="grid gap-3">
+                  <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
+                  {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
+                    <FormulaForm customerId={b.customer_id} fixed={{ staffId: b.staff_id, appointmentId: b.appointment_id }} />
+                  )}
+                </div>
+              </Fold>
+            )}
           </div>
         </>
       )}

@@ -18,7 +18,9 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
   if (!z.uuid().safeParse(id).success) notFound();
   const [{ rows: [u] }, { rows: salons }, { rows: sessions }, { rows: history }] = await Promise.all([
     pool.query(`select id, name, email, role, coalesce(banned, false) banned, "banReason" ban_reason, "emailVerified" verified,
-                       "createdAt"::date::text joined from neon_auth."user" where id = $1`, [id]),
+                       "createdAt"::date::text joined,
+                       exists (select 1 from user_totp t where t.user_id = "user".id and t.enabled_at is not null) has_2fa
+                  from neon_auth."user" where id = $1`, [id]),
     pool.query(
       `select t.id, t.name, t.slug, r.name role, r.is_owner from tenant_members m join tenants t on t.id = m.tenant_id
          join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id where m.user_id = $1 order by t.name`, [id]),
@@ -43,12 +45,18 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
             {self && <span className="text-xs text-muted-foreground">You</span>}
           </span>}
         />
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{/* grid: ActionForm collapses as a flex item */}
-          <ActionForm action={sendPasswordReset.bind(null, u.id)} submit="Send password reset" variant="outline"><></></ActionForm>
-          <ActionForm action={revokeSessions.bind(null, u.id)} submit="Sign out everywhere" variant="outline"><></></ActionForm>
-          <ActionForm action={resetTwoFactor.bind(null, u.id)} submit="Reset two-factor" variant="outline"><></></ActionForm>
+        <div className="flex flex-wrap gap-2">
+          <ActionForm action={sendPasswordReset.bind(null, u.id)} submit="Send password reset" variant="outline" allowUnchanged><></></ActionForm>
+          <FormDialog label="Sign out everywhere" variant="outline" title={`Sign ${u.email} out everywhere?`} description="All active sessions on every device will end immediately.">
+            <ActionForm action={revokeSessions.bind(null, u.id)} submit="Confirm sign out" variant="destructive" allowUnchanged><></></ActionForm>
+          </FormDialog>
+          {u.has_2fa && (
+            <FormDialog label="Reset two-factor" variant="outline" title={`Reset two-factor for ${u.email}?`} description="Removes their authenticator and backup codes and signs them out everywhere.">
+              <ActionForm action={resetTwoFactor.bind(null, u.id)} submit="Confirm reset" variant="destructive" allowUnchanged><></></ActionForm>
+            </FormDialog>
+          )}
           {!self && (u.banned
-            ? <ActionForm action={unbanUser.bind(null, u.id)} submit="Unban" variant="outline"><></></ActionForm>
+            ? <ActionForm action={unbanUser.bind(null, u.id)} submit="Unban" variant="outline" allowUnchanged><></></ActionForm>
             : (
               <FormDialog label="Ban user" variant="destructive" title={`Ban ${u.email}?`} description="They're signed out at once and can't sign in until unbanned. Their salon data stays.">
                 <ActionForm action={banUser.bind(null, u.id)} submit="Ban user" variant="destructive">
@@ -57,8 +65,15 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
               </FormDialog>
             ))}
           {!self && (u.role === "admin"
-            ? <ActionForm action={setPlatformAdmin.bind(null, u.id, false)} submit="Remove platform admin" variant="outline"><></></ActionForm>
-            : <ActionForm action={setPlatformAdmin.bind(null, u.id, true)} submit="Make platform admin" variant="outline"><></></ActionForm>)}
+            ? (
+              <FormDialog label="Remove platform admin" variant="outline" title={`Remove platform admin from ${u.email}?`} description="They will immediately lose access to the platform admin console.">
+                <ActionForm action={setPlatformAdmin.bind(null, u.id, false)} submit="Confirm remove" variant="destructive" allowUnchanged><></></ActionForm>
+              </FormDialog>
+            ) : (
+              <FormDialog label="Make platform admin" variant="outline" title={`Make ${u.email} a platform admin?`} description="They will gain full access to manage all salons, billing, plans, and users.">
+                <ActionForm action={setPlatformAdmin.bind(null, u.id, true)} submit="Confirm grant" allowUnchanged><></></ActionForm>
+              </FormDialog>
+            ))}
         </div>
       </Panel>
 
@@ -68,6 +83,7 @@ export default async function UserPage({ params }: PageProps<"/admin/users/[id]"
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
             <dt className="text-muted-foreground">Joined</dt><dd>{formatDate(u.joined)}</dd>
             <dt className="text-muted-foreground">Email verified</dt><dd>{u.verified ? "Yes" : "No"}</dd>
+            <dt className="text-muted-foreground">Two-factor</dt><dd>{u.has_2fa ? "On" : "Off"}</dd>
           </dl>
         </Panel>
 

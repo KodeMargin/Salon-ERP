@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PageHeader, Panel, SPLIT } from "@/components/page-header";
 import { ActionForm, Field } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { requireFeaturePermission } from "@/lib/auth/server";
@@ -81,9 +82,14 @@ export default async function StaffPage() {
             {levels.map((l) => (
               <li key={l.id} className="flex items-center gap-2 text-sm">
                 <span className="font-medium">{l.name}</span>
-                <form action={deleteLevel.bind(null, l.id)} className="ml-auto">
-                  <Button type="submit" variant="ghost" size="sm" aria-label={`Remove level ${l.name}`}>Remove</Button>
-                </form>
+                <span className="ml-auto">
+                  <FormDialog label="Remove" title={`Remove level “${l.name}”?`} variant="ghost" size="sm"
+                    description="Removes this level and all service prices set for it. Staff on this level will fall back to default prices.">
+                    <form action={deleteLevel.bind(null, l.id)}>
+                      <Button type="submit" variant="destructive">Remove level</Button>
+                    </form>
+                  </FormDialog>
+                </span>
               </li>
             ))}
           </ul>

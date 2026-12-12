@@ -1,4 +1,5 @@
 import { ActionForm, Field } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { Button } from "@/components/ui/button";
 import { addFormula, deleteFormula } from "./actions";
 
@@ -25,9 +26,14 @@ export function FormulaList({ formulas, tz, canDelete }: { formulas: Formula[]; 
           </p>
           {f.notes && <p className="whitespace-pre-line text-muted-foreground">{f.notes}</p>}
           {canDelete && (
-            <form action={deleteFormula.bind(null, f.id)} className="justify-self-end">
-              <Button type="submit" variant="ghost" size="sm" aria-label={`Delete formula ${f.product}`}>Delete</Button>
-            </form>
+            <div className="justify-self-end">
+              <FormDialog label="Delete" title="Delete colour formula?" variant="ghost" size="sm"
+                description={`Remove the formula record for “${f.product}”? This can't be undone.`}>
+                <form action={deleteFormula.bind(null, f.id)}>
+                  <Button type="submit" variant="destructive">Delete formula</Button>
+                </form>
+              </FormDialog>
+            </div>
           )}
         </li>
       ))}

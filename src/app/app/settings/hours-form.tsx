@@ -5,7 +5,7 @@ import { saveHours } from "./actions";
 /** Opening hours per weekday; also the wizard's hours step (1.02). */
 export function HoursForm({ hours, timezone }: { hours: { weekday: number; open: string; close: string }[]; timezone: string }) {
   return (
-    <ActionForm action={saveHours} submit="Save hours">
+    <ActionForm action={saveHours} submit="Save hours" allowUnchanged={hours.length === 0}>
       <p className="text-muted-foreground">Times are in {timezone.replaceAll("_", " ")}. Untick a day to close it.</p>
       {WEEK.map(([d, name]) => {
         const h = hours.find((r) => r.weekday === d);

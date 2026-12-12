@@ -1,13 +1,17 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js";
+import { Plus } from "lucide-react";
 import Link from "next/link";
-import { SelectField } from "@/components/action-form";
+import { ActionForm, Field, SelectField } from "@/components/action-form";
+import { FormDialog } from "@/components/form-dialog";
 import { PageHeader, Panel, Tag, StickyHead } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { requireFeaturePermission } from "@/lib/auth/server";
-import { formatPhone } from "@/lib/country";
+import { countryOptions, formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatPrice } from "@/lib/format";
+import { createCustomer } from "./actions";
 
 /** Whitelisted ORDER BY per ?sort (never the raw value). */
 const SORTS: Record<string, { label: string; sql: string }> = {
@@ -32,9 +36,9 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
   const sort = SORTS[one("sort")] ? one("sort") : "name";
   const filtered = Object.values(f).some(Boolean);
 
-  const { rows, tags } = await withUser(user.id, async (c) => {
+  const { rows, tags, salonCountry } = await withUser(user.id, async (c) => {
     // ponytail: ilike scan and spend summed per request; add a pg_trgm index or a stats table if a salon passes ~50k customers.
-    const [{ rows }, { rows: tags }] = await Promise.all([
+    const [{ rows }, { rows: tags }, { rows: [salon] }] = await Promise.all([
       c.query(
         `select c.id, c.name, c.email, c.phone, c.tags,
                 count(*) filter (where b.status = 'completed') visits, count(*) filter (where b.status = 'no_show') no_shows,
@@ -54,15 +58,33 @@ export default async function CustomersPage({ searchParams }: PageProps<"/app/cu
           f.tag, f.from, f.to, f.min, f.max, tenant.timezone],
       ),
       c.query("select distinct unnest(tags) tag from customers where tenant_id = $1 and anonymised_at is null order by 1", [tenant.id]),
+      c.query("select phone from tenants where id = $1", [tenant.id]),
     ]);
-    return { rows, tags: tags.map((t) => t.tag as string) };
+    return {
+      rows,
+      tags: tags.map((t) => t.tag as string),
+      salonCountry: salon?.phone ? parsePhoneNumberFromString(salon.phone)?.country ?? "" : "",
+    };
   });
 
   return (
     <div className="grid gap-3">
       <StickyHead>
       <PageHeader title="Customers">
-        {hasFeature("data_import") && can("customers:update") && can("bookings:create") &&
+        {can("customers:update") && (
+          <FormDialog label={<><Plus className="size-4" /> Add customer</>} title="Add customer" description="Create a client profile directly without a booking.">
+            <ActionForm action={createCustomer} submit="Add customer">
+              <Field label="Full name" name="name" placeholder="e.g. Nethmi Perera" required maxLength={100} />
+              <Field label="Email" name="email" type="email" placeholder="name@example.com" maxLength={200} />
+              <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={salonCountry} />
+                <Field label="Phone" name="phone" type="tel" placeholder="77 123 4567" maxLength={30} />
+              </div>
+              <Field label="Notes (optional)" name="notes" placeholder="Preferences, referral, etc." maxLength={2000} />
+            </ActionForm>
+          </FormDialog>
+        )}
+        {hasFeature("data_import") && can("customers:update") &&
           <Link href="/app/settings/import?kind=clients" className={buttonVariants({ variant: "outline" })}>Import CSV</Link>}
         {hasFeature("customer_export") && can("customers:export") && <a href="/app/customers/export" download className={buttonVariants({ variant: "outline" })}>Export CSV</a>}
       </PageHeader>

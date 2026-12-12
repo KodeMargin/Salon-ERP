@@ -1,11 +1,12 @@
 "use server";
 
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requireFeaturePermission } from "@/lib/auth/server";
-import { toE164 } from "@/lib/country";
+import { toE164, type CountryCode } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { checkbox, firstIssue, optional, optionalEmail } from "@/lib/validation";
 
@@ -54,7 +55,11 @@ export async function addProduct(_: FormState, form: FormData): Promise<FormStat
       const { rows: [p] } = await c.query(
         `insert into products (tenant_id, name, brand, sku, barcode, supplier_id, tax_rate_id, cost, price, usage, reorder_level)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`, [tenant.id, ...fields(productData)]);
-      for (const [stock, qty] of [["retail", opening.data.retail], ["pro", opening.data.pro]] as const) {
+      const openings: [string, number | null][] = [
+        ...(productData.usage !== "professional" ? [["retail", opening.data.retail] as [string, number | null]] : []),
+        ...(productData.usage !== "retail" ? [["pro", opening.data.pro] as [string, number | null]] : []),
+      ];
+      for (const [stock, qty] of openings) {
         if (qty) await c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, 'in', $4, 'Opening stock')", [tenant.id, p.id, stock, qty]);
       }
       return p.id as string;
@@ -72,12 +77,13 @@ export async function saveProduct(id: string, _: FormState, form: FormData): Pro
   if (!input.success) return { error: firstIssue(input.error) };
   const suppliersOn = hasFeature("suppliers");
   try {
-    await withUser(user.id, (c) => c.query(
+    const { rowCount } = await withUser(user.id, (c) => c.query(
       `update products set name = $3, brand = $4, sku = $5, barcode = $6,
                            supplier_id = case when $14 then $7 else supplier_id end,
                            tax_rate_id = $8, cost = $9, price = $10,
                            usage = $11, reorder_level = $12, is_active = $13
         where tenant_id = $1 and id = $2`, [tenant.id, id, ...fields(input.data), input.data.isActive, suppliersOn]));
+    if (!rowCount) return { error: "Product not found." };
   } catch (e) {
     return productError(e);
   }
@@ -116,11 +122,50 @@ export async function recordStock(productId: string, _: FormState, form: FormDat
   const m = input.data;
   if (m.kind === "in" && m.quantity < 0) return { error: "Stock in adds items. Use an adjustment to take them away." };
   if (m.kind === "adjust" && !m.note) return { error: "Say why the stock changed." };
-  await withUser(user.id, (c) => c.query(
-    "insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, $4, $5, $6)",
-    [tenant.id, productId, m.stock, m.kind, m.quantity, m.note]));
+  const err = await withUser(user.id, async (c) => {
+    const { rows: [p] } = await c.query<{ usage: string }>("select usage from products where tenant_id = $1 and id = $2", [tenant.id, productId]);
+    if (!p) return { error: "Product not found." };
+    if (p.usage === "retail" && m.stock === "pro") return { error: "This product is retail-only." };
+    if (p.usage === "professional" && m.stock === "retail") return { error: "This product is professional-only." };
+    await c.query(
+      "insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, $4, $5, $6)",
+      [tenant.id, productId, m.stock, m.kind, m.quantity, m.note]);
+    return null;
+  });
+  if (err) return err;
   refresh();
   return { ok: "Stock updated." };
+}
+
+const transferSchema = z.object({
+  from: z.enum(["retail", "pro"]),
+  quantity: z.string().trim().regex(/^\d{1,6}$/, "Enter a positive whole number.").transform(Number).refine((n) => n > 0, "Enter at least 1."),
+  note: optional(200),
+});
+
+/** Moves stock between retail and professional pools for a `both` product in one transaction. */
+export async function transferStock(productId: string, _: FormState, form: FormData): Promise<FormState> {
+  const { user, tenant } = await requireFeaturePermission("inventory", "inventory:manage");
+  if (!isUuid(productId)) return { error: "Unknown product." };
+  const input = transferSchema.safeParse(Object.fromEntries(form));
+  if (!input.success) return { error: firstIssue(input.error) };
+  const { from, quantity, note } = input.data;
+  const to = from === "retail" ? "pro" : "retail";
+  const label = from === "retail" ? "Transfer to professional" : "Transfer to retail";
+  const reason = note ? `${label}: ${note}` : label;
+  const err = await withUser(user.id, async (c) => {
+    const { rows: [p] } = await c.query<{ usage: string }>("select usage from products where tenant_id = $1 and id = $2", [tenant.id, productId]);
+    if (!p) return { error: "Product not found." };
+    if (p.usage !== "both") return { error: "Transfers only apply to products used for both retail and professional stock." };
+    await c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, 'adjust', $4, $5)",
+      [tenant.id, productId, from, -quantity, reason]);
+    await c.query("insert into stock_movements (tenant_id, product_id, stock, kind, quantity, note) values ($1, $2, $3, 'adjust', $4, $5)",
+      [tenant.id, productId, to, quantity, reason]);
+    return null;
+  });
+  if (err) return err;
+  refresh();
+  return { ok: `Moved ${quantity} item${quantity === 1 ? "" : "s"} to ${to === "pro" ? "professional" : "retail"} stock.` };
 }
 
 // ============ 1.64 suppliers ============
@@ -133,21 +178,27 @@ const supplierSchema = z.object({
   notes: optional(1000),
 });
 
-function supplierInput(form: FormData) {
+function supplierInput(form: FormData, country?: CountryCode) {
   const input = supplierSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
-  const phone = input.data.phone ? toE164(input.data.phone) : null;
-  if (input.data.phone && !phone) return { error: "Enter the phone number with + and the country code." };
+  const phone = input.data.phone ? toE164(input.data.phone, country) : null;
+  if (input.data.phone && !phone) return { error: "Enter a valid phone number (include + and country code for international numbers)." };
   const s = input.data;
   return { values: [s.name, s.contact, s.email, phone, s.notes] };
 }
 
 export async function addSupplier(_: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requireFeaturePermission("suppliers", "inventory:manage");
-  const s = supplierInput(form);
-  if ("error" in s) return s;
-  await withUser(user.id, (c) => c.query(
-    "insert into suppliers (tenant_id, name, contact, email, phone, notes) values ($1, $2, $3, $4, $5, $6)", [tenant.id, ...s.values]));
+  const err = await withUser(user.id, async (c) => {
+    const { rows: [t] } = await c.query<{ phone: string | null }>("select phone from tenants where id = $1", [tenant.id]);
+    const country = t?.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined;
+    const s = supplierInput(form, country);
+    if ("error" in s) return s;
+    await c.query(
+      "insert into suppliers (tenant_id, name, contact, email, phone, notes) values ($1, $2, $3, $4, $5, $6)", [tenant.id, ...s.values]);
+    return null;
+  });
+  if (err) return err;
   refresh();
   return { ok: "Supplier added." };
 }
@@ -155,10 +206,16 @@ export async function addSupplier(_: FormState, form: FormData): Promise<FormSta
 export async function saveSupplier(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requireFeaturePermission("suppliers", "inventory:manage");
   if (!isUuid(id)) return { error: "Unknown supplier." };
-  const s = supplierInput(form);
-  if ("error" in s) return s;
-  await withUser(user.id, (c) => c.query(
-    "update suppliers set name = $3, contact = $4, email = $5, phone = $6, notes = $7 where tenant_id = $1 and id = $2", [tenant.id, id, ...s.values]));
+  const err = await withUser(user.id, async (c) => {
+    const { rows: [t] } = await c.query<{ phone: string | null }>("select phone from tenants where id = $1", [tenant.id]);
+    const country = t?.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined;
+    const s = supplierInput(form, country);
+    if ("error" in s) return s;
+    await c.query(
+      "update suppliers set name = $3, contact = $4, email = $5, phone = $6, notes = $7 where tenant_id = $1 and id = $2", [tenant.id, id, ...s.values]);
+    return null;
+  });
+  if (err) return err;
   refresh();
   return { ok: "Saved." };
 }

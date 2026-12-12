@@ -101,6 +101,58 @@ export async function removeMember(userId: string): Promise<FormState> {
   return { ok: "Removed." };
 }
 
+export async function setMemberStaff(userId: string, _: FormState, form: FormData): Promise<FormState> {
+  const ctx = await requirePermission("members:update");
+  const parsed = z.union([z.literal(""), z.uuid()]).safeParse(String(form.get("staffId") ?? ""));
+  if (!isUuid(userId) || !parsed.success) return unknownMember;
+  const staffId = parsed.data || null;
+  try {
+    const error = await withUser(ctx.user.id, async (c) => {
+      const { rows: [m] } = await c.query(
+        `select r.is_owner from tenant_members m join roles r on r.tenant_id = m.tenant_id and r.id = m.role_id
+          where m.tenant_id = $1 and m.user_id = $2`, [ctx.tenant.id, userId]);
+      if (!m) return unknownMember;
+      if (m.is_owner && !ctx.role.isOwner) return OWNERS_ONLY;
+      if (staffId) {
+        const { rows: [taken] } = await c.query(
+          "select 1 from tenant_members where tenant_id = $1 and staff_id = $2 and user_id <> $3",
+          [ctx.tenant.id, staffId, userId]);
+        if (taken) return { error: "That staff profile is already linked to another login." };
+      }
+      await c.query("update tenant_members set staff_id = $3 where tenant_id = $1 and user_id = $2", [ctx.tenant.id, userId, staffId]);
+      return null;
+    });
+    if (error) return error;
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") return { error: "That staff profile is already linked to another login." };
+    if ((e as { code?: string }).code === "23503") return { error: "Unknown staff profile." };
+    throw e;
+  }
+  refresh();
+  return { ok: staffId ? "Staff profile linked." : "Staff profile unlinked." };
+}
+
+export async function resendInvite(id: string): Promise<FormState> {
+  const { user, tenant, role: me } = await requirePermission("members:invite");
+  if (!isUuid(id)) return { error: "Unknown invite." };
+  const token = randomBytes(32).toString("base64url");
+  const result = await withUser(user.id, async (c) => {
+    const { rows: [inv] } = await c.query<{ email: string; role_name: string; is_owner: boolean }>(
+      `select i.email, r.name role_name, r.is_owner from invites i join roles r on r.tenant_id = i.tenant_id and r.id = i.role_id
+        where i.tenant_id = $1 and i.id = $2 and i.used_at is null`, [tenant.id, id]);
+    if (!inv) return { error: "Invite not found or already used." };
+    if (inv.is_owner && !me.isOwner) return OWNERS_ONLY;
+    await c.query("update invites set token_hash = $3, expires_at = now() + interval '7 days' where tenant_id = $1 and id = $2",
+      [tenant.id, id, sha256(token)]);
+    return inv;
+  });
+  if ("error" in result) return result;
+  refresh();
+  const link = `${appUrl()}/invite/${token}`;
+  after(() => send(pool, "email", { id: tenant.id, name: tenant.name, email: null }, invite(result.email, tenant.name, result.role_name, link)));
+  return { ok: `Fresh invite emailed to ${result.email}. Link: ${link}` };
+}
+
 export async function revokeInvite(id: string) {
   const { user, tenant } = await requirePermission("members:invite");
   if (!isUuid(id)) return;

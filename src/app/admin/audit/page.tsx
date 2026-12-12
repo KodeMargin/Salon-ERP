@@ -11,7 +11,7 @@ const ACTION: Record<string, string> = {
   "salon.created": "Created salon", "salon.owner_invited": "Invited owner", "salon.status_changed": "Changed status",
   "salon.impersonated": "Opened as owner", "billing.updated": "Changed billing", "billing.payment_recorded": "Recorded payment",
   "user.banned": "Banned user", "user.unbanned": "Unbanned user", "user.sessions_revoked": "Signed user out",
-  "user.password_reset_sent": "Sent password reset", "admin.granted": "Made admin", "admin.revoked": "Removed admin",
+  "user.password_reset_sent": "Sent password reset", "user.2fa_reset": "Reset two-factor", "admin.granted": "Made admin", "admin.revoked": "Removed admin",
   "admin.invited": "Added admin", "role_template.updated": "Changed role template", "settings.updated": "Changed settings",
   "platform.features_changed": "Changed global features", "salon.flags_changed": "Changed salon features",
   "salon.plan_changed": "Changed salon plan", "plan.created": "Created plan", "plan.updated": "Updated plan",

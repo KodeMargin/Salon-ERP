@@ -9,7 +9,7 @@ import { requirePermission } from "@/lib/auth/server";
 import { PERMISSIONS, type Permission } from "@/lib/auth/permissions";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime } from "@/lib/format";
-import { deleteRole, inviteMember, removeMember, revokeInvite, saveRole, setMemberRole } from "./actions";
+import { deleteRole, inviteMember, removeMember, resendInvite, revokeInvite, saveRole, setMemberRole, setMemberStaff } from "./actions";
 import { PeopleList } from "./people";
 
 type Role = { id: string; name: string; is_owner: boolean; is_system: boolean; permissions: Permission[]; members: number };
@@ -88,7 +88,7 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
   const inviteSheet = can("members:invite") && (
     <EditSheet stay className={add} label={<><UserPlus aria-hidden /> Invite someone</>} title="Invite someone"
       description="They get an email with a link to sign in. The role decides what they can see and do.">
-      <ActionForm key={invites.length} action={inviteMember} submit="Send invite">
+      <ActionForm action={inviteMember} submit="Send invite">
         <Field label="Email" name="email" type="email" required maxLength={200} />
         <SelectField label="Role" name="roleId" defaultValue={defaultRole} options={roleOptions} />
         <SelectField label="Their staff profile (whose bookings are “theirs”)" name="staffId" defaultValue=""
@@ -149,6 +149,20 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
                       : <span>None. Their own bookings are empty.</span>}
                   </div>
                 </div>
+                {can("members:update") && (me.isOwner || !m.is_owner) && (
+                  <ActionForm action={setMemberStaff.bind(null, m.user_id)} submit="Save staff link" variant="outline">
+                    <SelectField
+                      label="Linked staff profile"
+                      name="staffId"
+                      defaultValue={m.staff_id ?? ""}
+                      options={[
+                        { value: "", label: "None (e.g. front desk)" },
+                        ...(m.staff_id && m.staff_name ? [{ value: m.staff_id, label: m.staff_name }] : []),
+                        ...staff.map((s) => ({ value: s.id, label: s.name })),
+                      ]}
+                    />
+                  </ActionForm>
+                )}
                 {editable && can("members:update") ? (
                   <ActionForm action={setMemberRole.bind(null, m.user_id)} submit="Change role">
                     <SelectField label="Role" name="roleId" defaultValue={m.role_id} options={roleOptions} />
@@ -178,9 +192,12 @@ export default async function TeamPage({ searchParams }: PageProps<"/app/team">)
                 <span className="truncate font-medium">{i.email}</span>
                 <span className="text-sm text-muted-foreground">{i.role}{i.staff_name && ` · ${i.staff_name}`} · open until {formatDate(i.expires)}</span>
               </span>
-              <form action={revokeInvite.bind(null, i.id)} className="ml-auto">
-                <Button type="submit" variant="ghost" size="sm" aria-label={`Revoke invite for ${i.email}`}>Revoke</Button>
-              </form>
+              <div className="ml-auto flex items-center gap-1">
+                <ActionForm action={resendInvite.bind(null, i.id)} submit="Resend" variant="outline" allowUnchanged><></></ActionForm>
+                <form action={revokeInvite.bind(null, i.id)}>
+                  <Button type="submit" variant="ghost" size="sm" aria-label={`Revoke invite for ${i.email}`}>Revoke</Button>
+                </form>
+              </div>
             </li>
           ))}
         </ul>

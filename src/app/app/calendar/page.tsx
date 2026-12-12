@@ -13,7 +13,7 @@ import { formatPrice, tzCity, tzOffset } from "@/lib/format";
 import { addBlock, deleteBlock } from "../bookings/actions";
 import { BookingModal } from "../bookings/booking-modal";
 import { BookingDetail } from "../bookings/panel";
-import { OPEN, STATUS_CARD, StatusPill } from "../bookings/status";
+import { OPEN, STATUS_CARD, StatusPill, UPCOMING } from "../bookings/status";
 import { CalendarDnd } from "./dnd";
 import { MiniCalendar, UpNextToday } from "../rail";
 
@@ -25,7 +25,36 @@ type Row = {
   customer: string; service: string; price: string; price_from: boolean; alerts: boolean;
 };
 type Block = { id: string; staff_id: string | null; staff: string | null; reason: string; note: string | null; d: string; s: string; e: string; len: number };
+type TimeOff = { id: string; staff_id: string; staff: string; reason: string | null; d: string; s: string; e: string; len: number };
 const REASONS = { break: "Break", meeting: "Meeting", other: "Blocked" } as Record<string, string>;
+
+/** Assigns side-by-side lanes to overlapping bookings in one column so concurrent cards don't hide each other. */
+function layoutLanes(rows: Row[]): (Row & { lane: number; lanes: number })[] {
+  const sorted = [...rows].sort((a, b) => mins(a.s) - mins(b.s) || b.len - a.len);
+  const out: (Row & { lane: number; lanes: number })[] = [];
+  let cluster: { row: Row; lane: number }[] = [];
+  let laneEnds: number[] = [];
+  let clusterEnd = -1;
+  const flush = () => {
+    const lanes = Math.max(1, laneEnds.length);
+    for (const item of cluster) out.push({ ...item.row, lane: item.lane, lanes });
+    cluster = [];
+    laneEnds = [];
+    clusterEnd = -1;
+  };
+  for (const r of sorted) {
+    const start = mins(r.s);
+    const end = start + Math.max(r.len, 1);
+    if (cluster.length && start >= clusterEnd) flush();
+    let lane = laneEnds.findIndex((e) => e <= start);
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(end); }
+    else laneEnds[lane] = end;
+    clusterEnd = Math.max(clusterEnd, end);
+    cluster.push({ row: r, lane });
+  }
+  if (cluster.length) flush();
+  return out;
+}
 
 /** FR-37: week view (a column per day) and day view (a column per staff member), in the salon's time zone. Without bookings:view, only your own. */
 export default async function CalendarPage({ searchParams }: PageProps<"/app/calendar">) {
@@ -40,7 +69,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
   const from = view === "week" ? addDays(date, -((new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7)) : date; // weeks start Monday
   const days = view === "week" ? Array.from({ length: 7 }, (_, i) => addDays(from, i)) : [date];
 
-  const { bookings, staff, hours, blocks, snap } = await withUser(user.id, async (c) => {
+  const { bookings, staff, hours, blocks, timeOff, closures, snap } = await withUser(user.id, async (c) => {
     // RLS already limits staff to their own bookings.
     const { rows: bookings } = await c.query<Row>(
       `select b.id, b.staff_id, s.name staff, b.status, to_char(b.start_at at time zone $4, 'YYYY-MM-DD') d,
@@ -55,7 +84,8 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
         order by b.start_at`,
       [tenant.id, from, addDays(from, days.length), tenant.timezone],
     );
-    const [{ rows: staff }, { rows: [hours] }, { rows: blocks }, { rows: [rules] }] = await Promise.all([
+    const rangeEnd = addDays(from, days.length);
+    const [{ rows: staff }, { rows: [hours] }, { rows: blocks }, { rows: rawTimeOff }, { rows: closures }, { rows: [rules] }] = await Promise.all([
       c.query<{ id: string; name: string }>(
         "select id, name from staff where tenant_id = $1 and (is_active or id = any($2)) order by sort_order, name",
         [tenant.id, bookings.map((b) => b.staff_id)]),
@@ -72,11 +102,36 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
            from blocks k left join staff s on s.tenant_id = k.tenant_id and s.id = k.staff_id
           where k.tenant_id = $1 and k.start_at >= $2::timestamp at time zone $4 and k.start_at < $3::timestamp at time zone $4
           order by k.start_at`,
-        [tenant.id, from, addDays(from, days.length), tenant.timezone]),
+        [tenant.id, from, rangeEnd, tenant.timezone]),
+      c.query<{ id: string; staff_id: string; staff: string; reason: string | null; sd: string; st: string; ed: string; et: string }>(
+        `select t.id, t.staff_id, s.name staff, t.reason,
+                to_char(t.start_at at time zone $4, 'YYYY-MM-DD') sd, to_char(t.start_at at time zone $4, 'HH24:MI') st,
+                to_char(t.end_at at time zone $4, 'YYYY-MM-DD') ed, to_char(t.end_at at time zone $4, 'HH24:MI') et
+           from staff_time_off t join staff s on s.tenant_id = t.tenant_id and s.id = t.staff_id
+          where t.tenant_id = $1 and t.status = 'approved'
+            and t.start_at < $3::timestamp at time zone $4 and t.end_at > $2::timestamp at time zone $4
+          order by t.start_at`,
+        [tenant.id, from, rangeEnd, tenant.timezone]),
+      c.query<{ date: string; reason: string | null }>(
+        "select date::text date, reason from closures where tenant_id = $1 and date >= $2 and date < $3",
+        [tenant.id, from, rangeEnd]),
       c.query("select slot_interval_min from tenants where id = $1", [tenant.id]),
     ]);
     const mine = all ? staff : staff.filter((s) => s.id === staffId);
-    return { bookings, staff: mine, hours, blocks: blocks.filter((k) => all || !k.staff_id || k.staff_id === staffId), snap: rules.slot_interval_min as number };
+    const timeOff: TimeOff[] = [];
+    for (const t of rawTimeOff) {
+      if (!all && t.staff_id !== staffId) continue;
+      for (const d of days) {
+        if (d < t.sd || d > t.ed) continue;
+        const s = d === t.sd ? t.st : "00:00";
+        const e = d === t.ed ? (t.et === "00:00" && t.ed > t.sd ? "00:00" : t.et) : "24:00";
+        const startM = mins(s);
+        const endM = e === "24:00" ? 24 * 60 : mins(e);
+        if (endM <= startM) continue;
+        timeOff.push({ id: `${t.id}-${d}`, staff_id: t.staff_id, staff: t.staff, reason: t.reason, d, s, e, len: endM - startM });
+      }
+    }
+    return { bookings, staff: mine, hours, blocks: blocks.filter((k) => all || !k.staff_id || k.staff_id === staffId), timeOff, closures, snap: rules.slot_interval_min as number };
   });
 
   const href = (p: Record<string, string | undefined>) =>
@@ -90,9 +145,12 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
   const now = new Intl.DateTimeFormat("en-GB", { timeZone: tenant.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
   const nowTop = mins(now) >= top && mins(now) <= bottom ? (mins(now) - top) * PPM : null;
 
+  const closedByDate = new Map(closures.map((c) => [c.date, c.reason]));
+
   // Week: a column per day. Day: a column per staff member.
   const columns = view === "week"
-    ? days.map((d) => ({ key: d, date: d, staffId: undefined, today: d === today, rows: bookings.filter((b) => b.d === d), blocks: blocks.filter((k) => k.d === d), head: (
+    ? days.map((d) => ({ key: d, date: d, staffId: undefined, today: d === today, closed: closedByDate.has(d) ? (closedByDate.get(d) || "Closed") : null,
+        rows: layoutLanes(bookings.filter((b) => b.d === d)), blocks: blocks.filter((k) => k.d === d), timeOff: timeOff.filter((t) => t.d === d), head: (
         <Link href={href({ view: "day", date: d })} className="grid justify-items-center gap-0.5 py-3">
           <span className={cn("text-lg font-medium tabular-nums", d === today && "text-brand")}>{Number(d.slice(8))}</span>
           <span className={cn("text-xs text-muted-foreground", d === today && "text-brand")}>
@@ -100,8 +158,9 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
           </span>
         </Link>
       ) }))
-    : staff.map((s) => ({ key: s.id, date, staffId: s.id, today: date === today, rows: bookings.filter((b) => b.staff_id === s.id),
-        blocks: blocks.filter((k) => !k.staff_id || k.staff_id === s.id), head: (
+    : staff.map((s) => ({ key: s.id, date, staffId: s.id, today: date === today, closed: closedByDate.has(date) ? (closedByDate.get(date) || "Closed") : null,
+        rows: layoutLanes(bookings.filter((b) => b.staff_id === s.id)),
+        blocks: blocks.filter((k) => !k.staff_id || k.staff_id === s.id), timeOff: timeOff.filter((t) => t.staff_id === s.id), head: (
         <p className="truncate py-4 text-center text-sm font-medium">{s.name}</p>
       ) }));
   const monthLabel = new Date(`${date}T00:00:00Z`).toLocaleDateString("en", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -175,6 +234,25 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                       <span className="absolute -top-1 -left-1 size-2 rounded-full bg-brand" />
                     </div>
                   )}
+                  {c.closed && (
+                    <div data-block="" className="pointer-events-none absolute inset-0 bg-muted/45 p-2">
+                      <span className="inline-block rounded-md bg-background/90 px-2 py-0.5 text-xs font-medium text-muted-foreground shadow-xs">
+                        Closed{c.closed !== "Closed" ? ` · ${c.closed}` : ""}
+                      </span>
+                    </div>
+                  )}
+                  {c.timeOff.map((t) => {
+                    const startM = Math.max(mins(t.s), top);
+                    const endM = Math.min(mins(t.s) + t.len, bottom);
+                    if (endM <= startM) return null;
+                    return (
+                      <div key={t.id} data-block="" className="pointer-events-none absolute inset-x-1 grid content-start gap-0.5 overflow-hidden rounded-xl border border-amber-300/70 bg-amber-50/70 p-2 text-xs text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-200"
+                        style={{ top: (startM - top) * PPM + 1, height: Math.max((endM - startM) * PPM - 2, 22) }}>
+                        <span className="font-medium">Time off{view === "week" && all ? ` · ${t.staff}` : ""}</span>
+                        {t.reason && <span className="truncate opacity-80">{t.reason}</span>}
+                      </div>
+                    );
+                  })}
                   {c.blocks.map((k) => (
                     <div key={k.id} data-block="" className="absolute inset-x-1 grid content-start gap-0.5 overflow-hidden rounded-xl border border-dashed bg-[repeating-linear-gradient(135deg,var(--muted)_0_6px,transparent_6px_12px)] p-2 text-xs text-muted-foreground"
                       style={{ top: (mins(k.s) - top) * PPM + 1, height: Math.max(k.len * PPM - 2, 22) }}>
@@ -187,24 +265,32 @@ export default async function CalendarPage({ searchParams }: PageProps<"/app/cal
                       )}
                     </div>
                   ))}
-                  {c.rows.map((b) => (
-                    <Link key={b.id} href={`/app/bookings/${b.id}`} scroll={false}
-                      data-booking={b.id} data-start={mins(b.s)} data-len={b.len} data-editable={can("bookings:update") && OPEN.includes(b.status) ? "" : undefined}
-                      className={cn("absolute inset-x-1 grid content-start gap-1 overflow-hidden rounded-xl border p-2 text-xs leading-tight transition-colors",
-                        STATUS_CARD[b.status], b.id === bookingId && "ring-2 ring-foreground", can("bookings:update") && OPEN.includes(b.status) && "cursor-grab")}
-                      style={{ top: (mins(b.s) - top) * PPM + 1, height: Math.max(b.len * PPM - 2, 22) }}>
-                      <span className="font-medium">{b.alerts && <span className="text-destructive" title="Has alerts">● </span>}{b.customer}</span>
-                      <span className="text-muted-foreground tabular-nums">{b.s}-{b.e} · {b.service}</span>
-                      <StatusPill status={b.status} />
-                      <span className="mt-auto flex items-center justify-between gap-1 text-muted-foreground">
-                        <span className="truncate">{view === "week" && all ? b.staff : ""}</span>
-                        <span className="text-foreground tabular-nums">{formatPrice(b.price, tenant.currency, b.price_from)}</span>
-                      </span>
-                      {can("bookings:update") && OPEN.includes(b.status) && (
-                        <span data-resize="" aria-hidden className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize" />
-                      )}
-                    </Link>
-                  ))}
+                  {c.rows.map((b) => {
+                    const editable = can("bookings:update") && OPEN.includes(b.status) && !(b.d < today && UPCOMING.includes(b.status));
+                    return (
+                      <Link key={b.id} href={`/app/bookings/${b.id}`} scroll={false}
+                        data-booking={b.id} data-start={mins(b.s)} data-len={b.len} data-editable={editable ? "1" : undefined}
+                        className={cn("absolute grid content-start gap-1 overflow-hidden rounded-xl border p-2 text-xs leading-tight transition-colors",
+                          STATUS_CARD[b.status], b.id === bookingId && "ring-2 ring-foreground", editable && "cursor-grab")}
+                        style={{
+                          top: (mins(b.s) - top) * PPM + 1,
+                          height: Math.max(b.len * PPM - 2, 22),
+                          left: `calc(${(b.lane / b.lanes) * 100}% + 3px)`,
+                          width: `calc(${(1 / b.lanes) * 100}% - 6px)`,
+                        }}>
+                        <span className="font-medium">{b.alerts && <span className="text-destructive" title="Has alerts">● </span>}{b.customer}</span>
+                        <span className="text-muted-foreground tabular-nums">{b.s}-{b.e} · {b.service}</span>
+                        <StatusPill status={b.status} />
+                        <span className="mt-auto flex items-center justify-between gap-1 text-muted-foreground">
+                          <span className="truncate">{view === "week" && all ? b.staff : ""}</span>
+                          <span className="text-foreground tabular-nums">{formatPrice(b.price, tenant.currency, b.price_from)}</span>
+                        </span>
+                        {editable && (
+                          <span data-resize="" aria-hidden className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize" />
+                        )}
+                      </Link>
+                    );
+                  })}
                 </div>
               ))}
             </div>

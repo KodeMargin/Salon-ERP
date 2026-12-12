@@ -74,6 +74,14 @@ export async function setActing(userId: string | null) {
   else jar.set(ACTING_COOKIE, sign(`${id}:${userId}`), { ...cookieOpts, maxAge: 12 * 3600 });
 }
 
+/** True while a PIN-switched user is acting on the signed-in device. */
+export async function isPinSwitched() {
+  const [id, jar] = await Promise.all([sessionId(), cookies()]);
+  if (!id) return false;
+  const raw = unsign(jar.get(ACTING_COOKIE)?.value);
+  return !!raw && raw.startsWith(`${id}:`);
+}
+
 export type TenantContext = {
   user: { id: string; email: string; name: string; photo: string | null };
   /** Set while someone else is acting on this login's device with their PIN (1.80): the login's own user. */

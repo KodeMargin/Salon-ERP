@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { requireFeaturePermission } from "@/lib/auth/server";
 import { withUser } from "@/lib/db";
 import { formatDateTime } from "@/lib/format";
-import { deleteProduct, recordStock, saveProduct } from "../actions";
+import { deleteProduct, recordStock, saveProduct, transferStock } from "../actions";
 import { ProductFields, USAGE } from "../fields";
 
 /** Must match stock_movements_kind_check (011_staff_inventory.sql). */
@@ -73,6 +73,19 @@ export default async function ProductPage({ params }: PageProps<"/app/inventory/
               <Field label="Note (needed for adjustments)" name="note" maxLength={200} />
             </ActionForm>
           </section>
+          {p.usage === "both" && (
+            <section className="grid gap-2">
+              <h2 className="font-heading text-xl">Transfer stock</h2>
+              <ActionForm key={`tr-${moves.length}`} action={transferStock.bind(null, p.id)} submit="Transfer" variant="outline">
+                <SelectField label="Direction" name="from" options={[
+                  { value: "retail", label: "Retail → Professional (back-bar)" },
+                  { value: "pro", label: "Professional → Retail" },
+                ]} />
+                <Field label="Items" name="quantity" inputMode="numeric" placeholder="e.g. 2" required />
+                <Field label="Note (optional)" name="note" maxLength={200} />
+              </ActionForm>
+            </section>
+          )}
           <section className="grid gap-2">
             <h2 className="font-heading text-xl">Delete</h2>
             <ActionForm action={deleteProduct.bind(null, p.id)} submit="Delete product" variant="outline">
