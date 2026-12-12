@@ -1,6 +1,6 @@
 "use client";
 
-import { Gift, Search, X } from "lucide-react";
+import { Banknote, CreditCard, Gift, Heart, Landmark, Minus, Percent, Plus, Search, User, Wallet, X } from "lucide-react";
 import { startTransition, useActionState, useState } from "react";
 import { SPLIT } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,13 @@ type Staff = { id: string; name: string; level_id: string | null };
 type Line = Cart["lines"][number] & { key: number };
 type Payment = Cart["payments"][number];
 
-const METHODS = [["cash", "Cash"], ["card", "Card"], ["bank", "Bank transfer"], ["gift_card", "Gift card"], ["other", "Other"]] as const;
+const METHODS = [
+  ["cash", "Cash", Banknote],
+  ["card", "Card", CreditCard],
+  ["bank", "Bank", Landmark],
+  ["gift_card", "Gift card", Gift],
+  ["other", "Other", Wallet],
+] as const;
 const field = "h-8 rounded-lg bg-card";
 
 /** A themed dropdown whose value the cart holds. */
@@ -103,6 +109,62 @@ function Catalogue({ services, products, currency, counts, onService, onProduct,
   );
 }
 
+/** Discount field with an explicit % / fixed-currency switcher above the input, emitting "10%" or "500" for parseDiscount(). */
+function DiscountInput({ label, value, onChange, currency, invalid, compact }: {
+  label: string;
+  value: string;
+  onChange: (next: string) => void;
+  currency: string;
+  invalid: boolean;
+  compact?: boolean;
+}) {
+  const [mode, setMode] = useState<"pct" | "fixed">(() => (value && !value.trim().endsWith("%") ? "fixed" : "pct"));
+  const activeMode: "pct" | "fixed" = value ? (value.trim().endsWith("%") ? "pct" : "fixed") : mode;
+  const raw = value.replace(/%/g, "").trim();
+  const cur = currency.trim() || "Fixed";
+
+  const setType = (next: "pct" | "fixed") => {
+    setMode(next);
+    if (!raw) return;
+    onChange(next === "pct" ? `${raw}%` : raw);
+  };
+
+  const handleInput = (text: string) => {
+    const hasPct = text.includes("%");
+    const cleaned = text.replace(/%/g, "").trim();
+    const nextMode = hasPct ? "pct" : activeMode;
+    if (hasPct && mode !== "pct") setMode("pct");
+    if (!cleaned) return onChange("");
+    onChange(nextMode === "pct" ? `${cleaned}%` : cleaned);
+  };
+
+  const tab = (active: boolean) =>
+    `cursor-pointer rounded px-1.5 py-0.5 text-[11px] font-medium leading-none transition-colors ${
+      active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+    }`;
+
+  return (
+    <div className="grid gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className={compact ? "text-xs text-muted-foreground" : "text-sm"}>{label}</span>
+        <div role="group" aria-label={`${label} type`} className="inline-flex shrink-0 items-center rounded-md border border-input bg-card p-0.5">
+          <button type="button" onClick={() => setType("pct")} aria-pressed={activeMode === "pct"} className={tab(activeMode === "pct")}>%</button>
+          <button type="button" onClick={() => setType("fixed")} aria-pressed={activeMode === "fixed"} className={tab(activeMode === "fixed")}>{cur}</button>
+        </div>
+      </div>
+      <Input
+        aria-label={label}
+        inputMode="decimal"
+        placeholder={activeMode === "pct" ? "e.g. 10 (%)" : `e.g. 500 (${cur})`}
+        value={raw}
+        aria-invalid={invalid}
+        onChange={(e) => handleInput(e.target.value)}
+        className={field}
+      />
+    </div>
+  );
+}
+
 /**
  * The cart: lines, discounts, tip and payments, priced live with the same maths as the server (src/lib/money.ts).
  * The server prices it again on submit; this is the preview.
@@ -135,10 +197,12 @@ export function CartForm({ currency, inclusive, limitPct, can, giftCards = true,
     key, kind: "service", serviceId: v.serviceId, productId: null, bookingId: v.bookingId, staffId: v.staffId, quantity: 1, unit: Number(v.price).toFixed(2), discount: "",
   })));
   const [billDiscount, setBillDiscount] = useState("");
+  const [showBillDiscount, setShowBillDiscount] = useState(false);
   const [tip, setTip] = useState("");
+  const [showTip, setShowTip] = useState(false);
   const [tipStaff, setTipStaff] = useState<string[]>(() => [...new Set(visit.map((v) => v.staffId))]);
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [walkIn, setWalkIn] = useState({ name: "", phone: "" });
+  const [walkIn, setWalkIn] = useState({ name: "", phone: "", email: "" });
 
   const update = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const nextKey = () => Math.max(-1, ...lines.map((l) => l.key)) + 1;
@@ -178,7 +242,8 @@ export function CartForm({ currency, inclusive, limitPct, can, giftCards = true,
     lines, // zod drops `key`
     billDiscount, tip, tipStaff: tipCents ? tipStaff : [], payments, walkIn,
   };
-  const submit = remaining === 0 ? "Complete sale" : customerId ? `Save, ${money(remaining)} on their balance` : `${money(remaining)} still to pay`;
+  const missingCustomer = !customerId && !walkIn.name.trim();
+  const submit = missingCustomer ? "Enter customer name" : remaining === 0 ? "Complete sale" : customerId ? `Save, ${money(remaining)} on their balance` : `${money(remaining)} still to pay`;
 
   return (
     // Dispatched by hand, as in ActionForm, so an error doesn't reset the form.
@@ -188,139 +253,292 @@ export function CartForm({ currency, inclusive, limitPct, can, giftCards = true,
       <Catalogue services={services} products={products} currency={currency} counts={counts} onService={addService} onProduct={addProduct} onGiftCard={addGiftCard} giftCards={giftCards} />
 
       {/* The bill: its own column on a wide screen (SPLIT), so it stays in view while tiles are tapped. */}
-      <section className="grid gap-4 rounded-xl bg-muted/50 p-4">
-        <h2 className="font-medium">Bill</h2>
+      <section className="grid gap-3.5 rounded-2xl border border-border/70 bg-muted/40 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="font-heading text-lg font-medium">Bill</h2>
+            {lines.length > 0 && (
+              <span className="rounded-full bg-card px-2 py-0.5 text-xs font-medium text-muted-foreground ring-1 ring-border/70 tabular-nums">
+                {lines.reduce((n, l) => n + l.quantity, 0)} {lines.reduce((n, l) => n + l.quantity, 0) === 1 ? "item" : "items"}
+              </span>
+            )}
+          </div>
+          {lines.some((l) => !l.bookingId) && (
+            <button
+              type="button"
+              onClick={() => setLines((ls) => ls.filter((l) => l.bookingId))}
+              className="text-xs font-medium text-muted-foreground transition-colors hover:text-destructive"
+            >
+              Clear items
+            </button>
+          )}
+        </div>
+
         {!customerId && (
-          // A walk-in's name goes on the bill; name and phone show in Sales, and the phone finds them next time.
-          <fieldset className="grid grid-cols-2 gap-2">
-            <legend className="mb-1 text-sm text-muted-foreground">Customer (optional)</legend>
-            <Input aria-label="Customer name" placeholder="Name" autoComplete="off" maxLength={100} value={walkIn.name} className={field}
+          <fieldset className="grid grid-cols-2 gap-2 rounded-xl border border-border/70 bg-card p-3">
+            <legend className="sr-only">Customer</legend>
+            <div className="col-span-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <User aria-hidden className="size-3.5" />
+              <span>Customer</span>
+            </div>
+            <Input aria-label="Customer name" placeholder="Customer name *" required autoComplete="off" maxLength={100} value={walkIn.name} className={`${field} col-span-2`}
               onChange={(e) => setWalkIn((w) => ({ ...w, name: e.target.value }))} />
             <Input aria-label="Customer phone" placeholder="Phone" type="tel" autoComplete="off" maxLength={30} value={walkIn.phone} className={field}
               onChange={(e) => setWalkIn((w) => ({ ...w, phone: e.target.value }))} />
+            <Input aria-label="Customer email" placeholder="Email" type="email" autoComplete="off" maxLength={200} value={walkIn.email} className={field}
+              onChange={(e) => setWalkIn((w) => ({ ...w, email: e.target.value }))} />
           </fieldset>
         )}
-        {lines.length === 0 && <p className="rounded-xl bg-card p-4 text-sm text-muted-foreground">Tap a service, a product or a gift card to add it.</p>}
-        <ul className="grid gap-2">
-          {lines.map((l, i) => {
-            const s = l.serviceId ? svc.get(l.serviceId) : undefined;
-            const p = l.productId ? prod.get(l.productId) : undefined;
-            const editPrice = l.kind === "gift_card" || can.price || s?.price_from;
-            const badDiscount = parseDiscount(l.discount) === undefined;
-            return (
-              <li key={l.key} className="grid gap-2 rounded-xl bg-muted/50 p-3">
-                <div className="flex items-center gap-2">
-                  <span className="mr-auto font-medium">{l.kind === "gift_card" ? "Gift card" : (s ?? p)?.name ?? "Item"}</span>
-                  <span className="text-sm tabular-nums">{money(priced.lines[i].total)}</span>
-                  {!l.bookingId && (
-                    <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><X /></Button>
-                  )}
-                </div>
-                <div className="grid grid-cols-4 gap-2">
-                  {l.kind !== "gift_card" ? (
-                    <>
-                      <Choice label="Staff" className="col-span-3" value={l.staffId ?? ""} options={[{ value: "", label: l.kind === "product" ? "Sold by nobody" : "No stylist" }, ...staff.map((x) => ({ value: x.id, label: x.name }))]}
-                        onChange={(v) => update(l.key, { staffId: v || null, ...(l.kind === "service" && !l.bookingId && !can.price && { unit: Number(listed(l.serviceId!, v || null)).toFixed(2) }) })} />
-                      <Input aria-label="Quantity" type="number" min={1} max={99} value={l.quantity} className={field}
-                        onChange={(e) => update(l.key, { quantity: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })} />
-                    </>
-                  ) : <p className="col-span-4 text-xs text-muted-foreground">A code is printed on the receipt.</p>}
-                  <label className="col-span-2 grid text-xs text-muted-foreground">
-                    {l.kind === "gift_card" ? "Value" : s?.price_from ? "Price (from)" : "Price"}
-                    <Input inputMode="decimal" value={l.unit} readOnly={!editPrice} className={field} onChange={(e) => update(l.key, { unit: e.target.value })} />
-                  </label>
-                  {l.kind !== "gift_card" && mayDiscount && (
-                    <label className="col-span-2 grid text-xs text-muted-foreground">
-                      Discount
-                      <Input placeholder="e.g. 10%" value={l.discount} aria-invalid={badDiscount} className={field} onChange={(e) => update(l.key, { discount: e.target.value })} />
-                    </label>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-        {mayDiscount && (
-          <label className="grid gap-1 text-sm">
-            Discount on the bill
-            <Input placeholder="e.g. 10% or 500" value={billDiscount} aria-invalid={parseDiscount(billDiscount) === undefined} className={field} onChange={(e) => setBillDiscount(e.target.value)} />
-          </label>
-        )}
-        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm tabular-nums">
-          <dt>Subtotal</dt><dd className="text-right">{money(priced.subtotal)}</dd>
-          {priced.discount > 0 && <><dt>Discount</dt><dd className="text-right">−{money(priced.discount)}</dd></>}
-          {priced.tax > 0 && <><dt>Tax{inclusive ? " (included)" : ""}</dt><dd className="text-right">{money(priced.tax)}</dd></>}
-          <dt className="font-medium">Total</dt><dd className="text-right font-medium">{money(priced.total)}</dd>
-        </dl>
-        {tooMuch && <p className="text-sm text-destructive">That&apos;s more than the {limitPct}% discount limit. Someone who can approve large discounts has to check this out.</p>}
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Tip</legend>
-          <Input inputMode="decimal" placeholder="No tip" value={tip} aria-label="Tip" className={field} onChange={(e) => setTip(e.target.value)} />
+        {lines.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-card/60 px-4 py-6 text-center text-sm text-muted-foreground">
+            Tap a service, product, or gift card to add to the bill.
+          </div>
+        ) : (
+          <ul className="grid gap-2.5">
+            {lines.map((l, i) => {
+              const s = l.serviceId ? svc.get(l.serviceId) : undefined;
+              const p = l.productId ? prod.get(l.productId) : undefined;
+              const editPrice = l.kind === "gift_card" || can.price || s?.price_from;
+              const badDiscount = parseDiscount(l.discount) === undefined;
+              const linePriced = priced.lines[i];
+              return (
+                <li key={l.key} className="grid gap-2.5 rounded-xl border border-border/70 bg-card p-3 shadow-[0_1px_2px_rgb(60_20_30/0.03)]">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-medium leading-snug">{l.kind === "gift_card" ? "Gift card" : (s ?? p)?.name ?? "Item"}</span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="text-right tabular-nums">
+                        {linePriced.discount > 0 && (
+                          <span className="mr-1.5 text-xs text-muted-foreground line-through">{money(linePriced.gross)}</span>
+                        )}
+                        <span className="text-sm font-semibold">{money(linePriced.total)}</span>
+                      </div>
+                      {!l.bookingId && (
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove"
+                          className="size-6 text-muted-foreground hover:text-destructive"
+                          onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                          <X className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+
+                  {l.kind !== "gift_card" ? (
+                    <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <Choice label="Staff" value={l.staffId ?? ""} options={[{ value: "", label: l.kind === "product" ? "Sold by nobody" : "No stylist" }, ...staff.map((x) => ({ value: x.id, label: x.name }))]}
+                          onChange={(v) => update(l.key, { staffId: v || null, ...(l.kind === "service" && !l.bookingId && !can.price && { unit: Number(listed(l.serviceId!, v || null)).toFixed(2) }) })} />
+                      </div>
+                      <div className="inline-flex h-8 shrink-0 items-center overflow-hidden rounded-lg border border-input bg-background">
+                        <button
+                          type="button"
+                          aria-label="Decrease quantity"
+                          disabled={l.quantity <= 1}
+                          onClick={() => update(l.key, { quantity: Math.max(1, l.quantity - 1) })}
+                          className="grid size-8 place-items-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        >
+                          <Minus className="size-3.5" />
+                        </button>
+                        <span aria-label="Quantity" className="min-w-7 text-center text-sm font-medium tabular-nums">{l.quantity}</span>
+                        <button
+                          type="button"
+                          aria-label="Increase quantity"
+                          disabled={l.quantity >= 99}
+                          onClick={() => update(l.key, { quantity: Math.min(99, l.quantity + 1) })}
+                          className="grid size-8 place-items-center text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-40"
+                        >
+                          <Plus className="size-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">A code is printed on the receipt.</p>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="grid content-end gap-1 text-xs text-muted-foreground">
+                      {l.kind === "gift_card" ? "Value" : s?.price_from ? "Price (from)" : "Price"}
+                      <Input inputMode="decimal" value={l.unit} readOnly={!editPrice} className={field} onChange={(e) => update(l.key, { unit: e.target.value })} />
+                    </label>
+                    {l.kind !== "gift_card" && mayDiscount && (
+                      <DiscountInput
+                        label="Discount"
+                        compact
+                        value={l.discount}
+                        currency={currency}
+                        invalid={badDiscount}
+                        onChange={(v) => update(l.key, { discount: v })}
+                      />
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        {/* Quick toggles for optional bill-level adjustments */}
+        {((mayDiscount && !showBillDiscount && !billDiscount) || (!showTip && !tip)) && (
+          <div className="flex flex-wrap gap-2">
+            {mayDiscount && !showBillDiscount && !billDiscount && (
+              <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-card" onClick={() => setShowBillDiscount(true)}>
+                <Percent className="size-3.5 text-muted-foreground" /> Add bill discount
+              </Button>
+            )}
+            {!showTip && !tip && (
+              <Button type="button" variant="outline" size="sm" className="gap-1.5 bg-card" onClick={() => setShowTip(true)}>
+                <Heart className="size-3.5 text-muted-foreground" /> Add tip
+              </Button>
+            )}
+          </div>
+        )}
+
+        {mayDiscount && (showBillDiscount || billDiscount) && (
+          <div className="relative rounded-xl border border-border/70 bg-card p-3">
+            <DiscountInput
+              label="Bill discount"
+              value={billDiscount}
+              currency={currency}
+              invalid={parseDiscount(billDiscount) === undefined}
+              onChange={setBillDiscount}
+            />
+            <button
+              type="button"
+              onClick={() => { setBillDiscount(""); setShowBillDiscount(false); }}
+              className="mt-1.5 text-xs text-muted-foreground hover:text-destructive"
+            >
+              Remove bill discount
+            </button>
+          </div>
+        )}
+
+        {(showTip || tip) && (
+          <fieldset className="grid gap-2 rounded-xl border border-border/70 bg-card p-3">
+            <div className="flex items-center justify-between gap-2">
+              <legend className="text-sm font-medium">Tip</legend>
+              <button
+                type="button"
+                onClick={() => { setTip(""); setShowTip(false); }}
+                className="text-xs text-muted-foreground hover:text-destructive"
+              >
+                Remove
+              </button>
+            </div>
+            <Input inputMode="decimal" placeholder={`0.00 (${currency.trim()})`} value={tip} aria-label="Tip" className={field} onChange={(e) => setTip(e.target.value)} />
+            {tipCents > 0 && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5 pt-1 text-sm">
+                {(lineStaff.length ? lineStaff : staff).map((s) => (
+                  <label key={s.id} className="flex items-center gap-2">
+                    <input type="checkbox" className="size-4 accent-primary" checked={tipStaff.includes(s.id)}
+                      onChange={(e) => setTipStaff((t) => (e.target.checked ? [...t, s.id] : t.filter((x) => x !== s.id)))} />
+                    {s.name}
+                  </label>
+                ))}
+                {tipStaff.length > 1 && <p className="w-full text-xs text-muted-foreground">Split equally.</p>}
+              </div>
+            )}
+          </fieldset>
+        )}
+
+        {/* Receipt-style totals card */}
+        <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 rounded-xl border border-border/70 bg-card p-3.5 text-sm tabular-nums">
+          <dt className="text-muted-foreground">Subtotal</dt>
+          <dd className="text-right">{money(priced.subtotal)}</dd>
+          {priced.discount > 0 && (
+            <>
+              <dt className="text-emerald-700 dark:text-emerald-400">Discount</dt>
+              <dd className="text-right text-emerald-700 dark:text-emerald-400">−{money(priced.discount)}</dd>
+            </>
+          )}
+          {priced.tax > 0 && (
+            <>
+              <dt className="text-muted-foreground">Tax{inclusive ? " (included)" : ""}</dt>
+              <dd className="text-right">{money(priced.tax)}</dd>
+            </>
+          )}
           {tipCents > 0 && (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {(lineStaff.length ? lineStaff : staff).map((s) => (
-                <label key={s.id} className="flex items-center gap-2">
-                  <input type="checkbox" className="size-4 accent-primary" checked={tipStaff.includes(s.id)}
-                    onChange={(e) => setTipStaff((t) => (e.target.checked ? [...t, s.id] : t.filter((x) => x !== s.id)))} />
-                  {s.name}
-                </label>
-              ))}
-              {tipStaff.length > 1 && <p className="w-full text-xs text-muted-foreground">Split equally.</p>}
+            <>
+              <dt className="text-muted-foreground">Tip</dt>
+              <dd className="text-right">{money(tipCents)}</dd>
+            </>
+          )}
+          <div className="col-span-2 my-1 border-t border-dashed border-border" />
+          <dt className="text-base font-semibold">Total</dt>
+          <dd className="text-right text-base font-semibold">{money(due)}</dd>
+        </dl>
+
+        {tooMuch && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">Exceeds the {limitPct}% discount limit. Approval required to check out.</p>}
+
+        {/* Payment card */}
+        <fieldset className="grid gap-3 rounded-xl border border-border/70 bg-card p-3">
+          <div className="flex items-center justify-between gap-2">
+            <legend className="text-sm font-medium">Payment</legend>
+            {lines.length > 0 && (
+              <span className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
+                remaining === 0 ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300" : "bg-muted text-muted-foreground"
+              }`}>
+                {remaining === 0 ? "Covered" : `${money(remaining)} due`}
+              </span>
+            )}
+          </div>
+
+          {payments.length > 0 && (
+            <div className="grid gap-2">
+              {payments.map((p, i) => {
+                const label = p.method === "cash" ? "Cash received" : METHODS.find(([m]) => m === p.method)?.[1];
+                const setAmount = (amount: string) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, amount } : x)));
+                const rowDue = Math.max(0, due - (paid - toCents(p.amount || 0)));
+                return (
+                  <div key={i} className="grid gap-2 rounded-lg bg-muted/50 p-2.5">
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                      <span className="text-sm font-medium">{label}</span>
+                      <Input inputMode="decimal" aria-label={label} value={p.amount} className={field} onChange={(e) => setAmount(e.target.value)} />
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove payment"
+                        className="size-7 text-muted-foreground hover:text-destructive"
+                        onClick={() => setPayments((ps) => ps.filter((_, j) => j !== i))}>
+                        <X className="size-3.5" />
+                      </Button>
+                    </div>
+                    {p.method === "cash" && rowDue > 0 && (
+                      <div role="group" aria-label="Quick cash amounts" className="flex flex-wrap gap-1">
+                        {[rowDue, ...tenderOptions(rowDue)].map((c, k) => (
+                          <Button key={c} type="button" variant="outline" size="xs" aria-pressed={toCents(p.amount || 0) === c} onClick={() => setAmount(fromCents(c))}
+                            className="bg-card aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+                            {k === 0 ? "Exact" : money(c)}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
+                    {p.method === "gift_card" && (
+                      <Input aria-label="Gift card code" placeholder="Gift card code" value={p.code} className={`${field} font-mono uppercase`}
+                        onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} />
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
-        </fieldset>
 
-        <fieldset className="grid gap-2">
-          <legend className="mb-1 text-sm font-medium">Payment · {money(due)} due</legend>
-          {payments.map((p, i) => {
-            const label = p.method === "cash" ? "Cash received" : METHODS.find(([m]) => m === p.method)?.[1];
-            const setAmount = (amount: string) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, amount } : x)));
-            // Cash: what the customer hands over, so the change can be worked out. What this row still has to cover:
-            const rowDue = Math.max(0, due - (paid - toCents(p.amount || 0)));
-            return (
-            <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2">
-              <span className="self-center text-sm">{label}</span>
-              <Input inputMode="decimal" aria-label={label} value={p.amount} className={field} onChange={(e) => setAmount(e.target.value)} />
-              <Button type="button" variant="ghost" size="icon-sm" aria-label="Remove payment" onClick={() => setPayments((ps) => ps.filter((_, j) => j !== i))}><X /></Button>
-              {p.method === "cash" && rowDue > 0 && (
-                <div role="group" aria-label="Quick cash amounts" className="col-span-3 flex flex-wrap gap-1">
-                  {[rowDue, ...tenderOptions(rowDue)].map((c, k) => (
-                    <Button key={c} type="button" variant="outline" size="xs" aria-pressed={toCents(p.amount || 0) === c} onClick={() => setAmount(fromCents(c))}
-                      className="aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground">
-                      {k === 0 ? "Exact" : money(c)}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {p.method === "gift_card" && (
-                <Input aria-label="Gift card code" placeholder="Gift card code" value={p.code} className={`${field} col-span-2 font-mono uppercase`}
-                  onChange={(e) => setPayments((ps) => ps.map((x, j) => (j === i ? { ...x, code: e.target.value } : x)))} />
-              )}
-            </div>
-            );
-          })}
-          <div className="flex flex-wrap gap-1">
-            {METHODS.filter(([m]) => giftCards || m !== "gift_card").map(([m, label]) => (
-              <Button key={m} type="button" variant="outline" size="sm"
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+            {METHODS.filter(([m]) => giftCards || m !== "gift_card").map(([m, label, Icon]) => (
+              <Button key={m} type="button" variant="outline" size="sm" className="justify-start gap-1.5 bg-background"
                 onClick={() => setPayments((ps) => [...ps, { method: m, amount: fromCents(remaining), code: "" }])}>
-                + {label}
+                <Icon aria-hidden className="size-3.5 text-muted-foreground" />
+                <span>{label}</span>
               </Button>
             ))}
           </div>
-          <dl className="grid grid-cols-[1fr_auto] gap-x-4 text-sm tabular-nums">
-            {remaining > 0 && <><dt>Still to pay</dt><dd className="text-right">{money(remaining)}</dd></>}
-          </dl>
+
           {change > 0 && (
             <p role="status" className="flex items-baseline justify-between rounded-lg bg-amber-100 px-3 py-2 text-amber-950">
-              <span className="font-medium">Give change</span>
-              <span className="text-xl font-semibold tabular-nums">{money(change)}</span>
+              <span className="text-sm font-medium">Give change</span>
+              <span className="text-lg font-semibold tabular-nums">{money(change)}</span>
             </p>
           )}
         </fieldset>
 
         {state?.error && <p role="alert" className="text-sm text-destructive">{state.error}</p>}
-        <Button type="submit" size="lg" disabled={pending || !lines.length || (remaining > 0 && !customerId)}>
+        <Button type="submit" size="lg" className="h-11 text-base font-medium" disabled={pending || !lines.length || missingCustomer || (remaining > 0 && !customerId)}>
           {pending ? "Please wait…" : submit}
         </Button>
       </section>

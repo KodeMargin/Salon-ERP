@@ -14,7 +14,7 @@ import { toE164 } from "@/lib/country";
 import { receipt, send } from "@/lib/email";
 import { formatPrice } from "@/lib/format";
 import { fromCents, overLimit, parseDiscount, priceSale, settle, spread, toCents } from "@/lib/money";
-import { firstIssue } from "@/lib/validation";
+import { firstIssue, optionalEmail } from "@/lib/validation";
 import { loadSale, toReceipt } from "./data";
 
 /** A checkout rule said no: rolls the transaction back and becomes the form's error. */
@@ -58,7 +58,11 @@ const cartSchema = z.object({
   tipStaff: z.array(z.uuid()).max(20),
   payments: z.array(payment).max(10),
   // A walk-in's details (a sale started from a visit or a client already has its customer).
-  walkIn: z.object({ name: z.string().trim().max(100), phone: z.string().trim().max(30) }).default({ name: "", phone: "" }),
+  walkIn: z.object({
+    name: z.string().trim().max(100),
+    phone: z.string().trim().max(30),
+    email: optionalEmail.default(null),
+  }).default({ name: "", phone: "", email: null }),
 });
 export type Cart = z.input<typeof cartSchema>;
 
@@ -134,14 +138,13 @@ export async function checkout(_: FormState, form: FormData): Promise<FormState>
       } else if (customerId) {
         const { rowCount } = await c.query("select 1 from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId]);
         if (!rowCount) refuse("Unknown customer.");
-      } else if (cart.walkIn.name || cart.walkIn.phone) {
-        // A walk-in who gave their details: the same customer again when the phone matches, else a new one.
-        // A local number is read in the salon's own country.
-        if (!cart.walkIn.name) refuse("Enter the customer’s name, or clear the phone number.");
+      } else {
+        // Walk-in sale: require the customer's name, and save phone/email if given.
+        if (!cart.walkIn.name) refuse("Enter the customer’s name.");
         const country = t.phone ? parsePhoneNumberFromString(t.phone)?.country : undefined;
         const phone = cart.walkIn.phone ? toE164(cart.walkIn.phone, country) : null;
         if (cart.walkIn.phone && !phone) refuse("Enter a valid phone number, or start it with + and the country code.");
-        customerId = await findOrCreateCustomer(c, tenant.id, { name: cart.walkIn.name, email: null, phone });
+        customerId = await findOrCreateCustomer(c, tenant.id, { name: cart.walkIn.name, email: cart.walkIn.email, phone });
       }
 
       const ids = (f: (l: Cart["lines"][number]) => string | null | undefined) => [...new Set(cart.lines.map(f).filter(Boolean))];
