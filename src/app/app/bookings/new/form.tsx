@@ -23,17 +23,51 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
   const { user, tenant } = await requireFeaturePermission("bookings", "bookings:create");
   const customerId = z.uuid().safeParse(one(sp.customer)).data;
   const { services, bundles, staff, country, customer } = await withUser(user.id, async (c) => {
-    const [{ rows: services }, { rows: bundles }, { rows: staff }, { rows: [t] }, { rows: [customer] }] = await Promise.all([
-      c.query(
-        `select v.id, v.name, v.duration_min, v.is_active, v.is_addon from services v
-           left join service_categories c on c.tenant_id = v.tenant_id and c.id = v.category_id
-          where v.tenant_id = $1 order by v.is_addon, c.sort_order nulls last, v.sort_order, v.name`, [tenant.id]),
-      c.query("select id, name, price from bundles where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
-      c.query("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
-      c.query("select phone from tenants where id = $1", [tenant.id]),
-      c.query("select id, name, email, phone, alerts, unseal(allergies) allergies, preferred_staff_id from customers where tenant_id = $1 and id = $2 and anonymised_at is null", [tenant.id, customerId ?? null]),
-    ]);
-    return { services, bundles, staff, customer, country: t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : "" };
+    const { rows: [row] } = await c.query<{
+      services: { id: string; name: string; duration_min: number; is_active: boolean; is_addon: boolean }[];
+      bundles: { id: string; name: string; price: string }[];
+      staff: { id: string; name: string }[];
+      tenant_phone: string | null;
+      customer: { id: string; name: string; email: string | null; phone: string | null; alerts: string[]; allergies: string | null; preferred_staff_id: string | null } | null;
+    }>(
+      `select
+         coalesce((
+           select json_agg(row_to_json(x)) from (
+             select v.id, v.name, v.duration_min, v.is_active, v.is_addon
+               from services v
+               left join service_categories c on c.tenant_id = v.tenant_id and c.id = v.category_id
+              where v.tenant_id = $1
+              order by v.is_addon, c.sort_order nulls last, v.sort_order, v.name
+           ) x
+         ), '[]'::json) services,
+         coalesce((
+           select json_agg(row_to_json(x)) from (
+             select id, name, price from bundles
+              where tenant_id = $1 and is_active order by sort_order, name
+           ) x
+         ), '[]'::json) bundles,
+         coalesce((
+           select json_agg(row_to_json(x)) from (
+             select id, name from staff
+              where tenant_id = $1 and is_active order by sort_order, name
+           ) x
+         ), '[]'::json) staff,
+         (select phone from tenants where id = $1) tenant_phone,
+         case when $2::uuid is null then null else (
+           select row_to_json(x) from (
+             select id, name, email, phone, alerts, unseal(allergies) allergies, preferred_staff_id
+               from customers where tenant_id = $1 and id = $2 and anonymised_at is null
+           ) x
+         ) end customer`,
+      [tenant.id, customerId ?? null],
+    );
+    return {
+      services: row.services,
+      bundles: row.bundles,
+      staff: row.staff,
+      customer: row.customer,
+      country: row.tenant_phone ? parsePhoneNumberFromString(row.tenant_phone)?.country ?? "" : "",
+    };
   });
   if (!services.length || !staff.length) return <p className="text-muted-foreground">Add services and staff first.</p>;
 
@@ -52,21 +86,52 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
   ];
   const staffOptions = (row: number) => [
     { value: "any", label: row === 0 && walkIn ? "Next free stylist" : "Any available" },
-    ...(row ? [{ value: "same", label: "Same as the line above" }] : []),
+    ...(row ? [{ value: "same", label: "Same as above" }] : []),
     ...staff.map((s) => ({ value: s.id, label: s.name })),
   ];
 
   return (
     <ActionForm action={createManualBooking} submit="Add booking">
       {customer && <Alerts alerts={customer.alerts} allergies={customer.allergies} />}
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
-          <SelectField label={i ? `Then (optional)` : "Service"} name={`item_${i}`} options={i ? [{ value: "", label: "-" }, ...items] : items} />
-          <SelectField label="Staff" name={`staff_${i}`} options={staffOptions(i)} defaultValue={i ? "same" : staffId} />
+      <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+        <SelectField
+          label="Service"
+          name="item_0"
+          options={items}
+          defaultValue=""
+          placeholder="Select a service"
+          required
+        />
+        <SelectField
+          label="Staff"
+          name="staff_0"
+          options={staffOptions(0)}
+          defaultValue={staffId}
+        />
+      </div>
+      <details className="rounded-xl bg-muted/50 p-3">
+        <summary className="cursor-pointer text-sm font-medium">Add more services</summary>
+        <div className="grid gap-3 pt-3">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
+              <SelectField
+                label={`Service ${i + 1}`}
+                name={`item_${i}`}
+                options={[{ value: "", label: "None" }, ...items]}
+                defaultValue=""
+                placeholder="Add another service"
+              />
+              <SelectField
+                label="Staff"
+                name={`staff_${i}`}
+                options={staffOptions(i)}
+                defaultValue="same"
+              />
+            </div>
+          ))}
         </div>
-      ))}
-      <p className="text-xs text-muted-foreground">Services run back to back. Add-ons usually go with “Same as the line above”.</p>
-      <div className="grid grid-cols-2 gap-2">
+      </details>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
         <Field label="Date" name="date" type="date" defaultValue={date} required />
         <Field label="Time" name="time" type="time" defaultValue={time} required />
       </div>
@@ -78,32 +143,30 @@ export async function NewBookingForm({ sp }: { sp: SP }) {
         </p>
       ) : (
         <>
-          <Field label="Customer name" name="name" required maxLength={100} />
-          <Field label="Email (optional, sends a confirmation)" name="email" type="email" maxLength={200} />
+          <Field label="Customer name" name="name" placeholder="e.g. Nethmi Perera" required maxLength={100} />
+          <Field label="Email" name="email" type="email" placeholder="name@example.com" maxLength={200} />
           <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
             <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={country} />
-            <Field label="Phone (optional)" name="phone" type="tel" maxLength={30} />
+            <Field label="Phone" name="phone" type="tel" placeholder="77 123 4567" maxLength={30} />
           </div>
         </>
       )}
       {/* The schema expects every contact field; with a known customer they're blank and unused. */}
       {customer && ["name", "email", "phone", "phoneCountry"].map((n) => <input key={n} type="hidden" name={n} value="" />)}
-      <Field label="Note (optional)" name="note" maxLength={500} />
+      <Field label="Note" name="note" placeholder="Allergies, preferred style, or special requests" maxLength={500} />
       <details className="rounded-xl bg-muted/50 p-3">
         <summary className="cursor-pointer text-sm font-medium">Repeat</summary>
         <div className="grid gap-2 pt-3">
           <SelectField label="Repeats" name="repeatWeeks" options={REPEAT} />
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Number of visits" name="repeatCount" type="number" min={2} max={52} />
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-2">
+            <Field label="Number of visits" name="repeatCount" type="number" placeholder="e.g. 4" min={2} max={52} />
             <Field label="Or until" name="repeatUntil" type="date" />
           </div>
-          <p className="text-xs text-muted-foreground">Every visit is booked now (at most 52). Dates that aren’t free are listed and skipped.</p>
         </div>
       </details>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if the staff member isn&apos;t free
+        <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if staff isn&apos;t free
       </label>
-      <p className="text-xs text-muted-foreground">Times are in {tenant.timezone.replaceAll("_", " ")}. Existing customers are matched by email, then phone.</p>
     </ActionForm>
   );
 }

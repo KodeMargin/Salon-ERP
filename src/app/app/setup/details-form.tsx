@@ -12,7 +12,7 @@ export type Basics = { name: string; email: string | null; phone: string | null;
 /** The salon details every salon needs (first-login setup and the wizard's first step). */
 export function DetailsForm({ t, submit = "Save" }: { t: Basics; submit?: string }) {
   return (
-    <ActionForm action={saveBasics} submit={submit}>
+    <ActionForm action={saveBasics} submit={submit} allowUnchanged>
       <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
       <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} required />
       <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">

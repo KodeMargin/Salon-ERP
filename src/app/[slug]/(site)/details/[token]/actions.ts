@@ -77,8 +77,6 @@ export async function submitDetails(slug: string, token: string, _: FormState, f
     const err = e as { code?: string; constraint?: string };
     if (err.code === "23505" && err.constraint === "customers_tenant_email")
       return { error: `That email address is already on another profile at ${t.name}. Use a different one, or contact the salon.` };
-    if (err.code === "23505" && err.constraint === "customers_tenant_phone")
-      return { error: `That phone number is already on another profile at ${t.name}. Use a different one, or contact the salon.` };
     throw e;
   }
   redirect(`/${slug}/details/${token}?done=1`);

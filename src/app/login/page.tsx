@@ -31,7 +31,7 @@ export default function LoginPage({ searchParams }: PageProps<"/login">) {
       <Suspense>
         <Notice searchParams={searchParams} />
       </Suspense>
-      <ActionForm action={signIn} submit="Sign in">
+      <ActionForm action={signIn} submit="Sign in" allowUnchanged>
         <Field label="Email" name="email" type="email" autoComplete="email" required />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
       </ActionForm>

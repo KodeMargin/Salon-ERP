@@ -98,9 +98,9 @@ const IMPORTERS: Record<ImportKind, Importer> = {
   clients: {
     async prepare(c, tenantId) {
       const { rows } = await c.query(
-        "select lower(email) email, phone from customers where tenant_id = $1 and anonymised_at is null", [tenantId]);
+        "select lower(trim(name)) name, lower(email) email, phone from customers where tenant_id = $1 and anonymised_at is null", [tenantId]);
       return {
-        existing: new Set(rows.flatMap((r) => [r.email && `email:${r.email}`, r.phone && `phone:${r.phone}`].filter(Boolean))),
+        existing: new Set(rows.flatMap((r) => [r.email && `email:${r.email}`, r.phone && `name_phone:${r.name}|${r.phone}`].filter(Boolean))),
         country: await salonCountry(c, tenantId),
       };
     },
@@ -118,7 +118,7 @@ const IMPORTERS: Record<ImportKind, Importer> = {
       const tags = [...new Set(v.tags.split(/[,;|]/).map((t) => t.trim()).filter(Boolean))].slice(0, 20);
       return {
         values: [name, v.email || null, phone, v.notes, v.birthday || null, v.gender, v.source, tags],
-        dupKeys: [v.email && `email:${v.email}`, phone && `phone:${phone}`].filter((k): k is string => !!k),
+        dupKeys: [v.email && `email:${v.email}`, phone && `name_phone:${name.toLowerCase()}|${phone}`].filter((k): k is string => !!k),
       };
     },
     insert: (c, t, v) => c.query(

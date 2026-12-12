@@ -7,11 +7,12 @@ import { z } from "zod";
 import type { FormState } from "@/components/action-form";
 import { requireFeature, requireFeaturePermission } from "@/lib/auth/server";
 import { newManageToken, tokenMatches } from "@/lib/booking";
+import { toE164, type CountryCode } from "@/lib/country";
 import { DETAILS_TOKEN, linkExpired } from "@/lib/customer-details";
 import { pool, withUser } from "@/lib/db";
 import { appUrl, detailsRequest, send } from "@/lib/email";
 import { Bucket, s3 } from "@/lib/storage";
-import { firstIssue, optional } from "@/lib/validation";
+import { firstIssue, optional, optionalEmail } from "@/lib/validation";
 import { ALERTS } from "../bookings/status";
 
 const unknown = { error: "Unknown customer." };
@@ -78,6 +79,10 @@ export async function anonymiseCustomer(id: string, _: FormState, form: FormData
 
 const date = z.union([z.literal(""), z.iso.date("Enter the birthday as a date.")]).transform((v) => v || null);
 const profileSchema = z.object({
+  name: z.string().trim().min(1, "Enter the customer's name.").max(100),
+  email: optionalEmail,
+  phone: z.string().trim().max(30).default(""),
+  phoneCountry: z.string().max(2).default(""),
   birthday: date,
   gender: optional(30),
   source: optional(60),
@@ -90,8 +95,8 @@ const profileSchema = z.object({
 });
 
 /**
- * 1.35, 1.37: profile fields and preferences. Allergies feed the "Allergy" alert (1.27): set it when there are any, clear it
- * when they're removed.
+ * 1.35, 1.37: contact details, profile fields and preferences. Allergies feed the "Allergy" alert (1.27): set it when
+ * there are any, clear it when they're removed.
  */
 export async function saveProfile(id: string, _: FormState, form: FormData): Promise<FormState> {
   const { user, tenant } = await requireFeaturePermission("customers", "customers:update");
@@ -99,14 +104,25 @@ export async function saveProfile(id: string, _: FormState, form: FormData): Pro
   const input = profileSchema.safeParse(Object.fromEntries(form));
   if (!input.success) return { error: firstIssue(input.error) };
   const p = input.data;
-  await withUser(user.id, (c) => c.query(
-    `update customers set birthday = $3, gender = $4, source = $5, tags = $6, preferred_staff_id = $7, drink = $8,
-            sensitivities = seal($9), allergies = seal($10),
-            alerts = case when $10::text is null then array_remove(alerts, 'Allergy')
-                          when 'Allergy' = any(alerts) or cardinality(alerts) >= 10 then alerts
-                          else 'Allergy'::text || alerts end
-      where tenant_id = $1 and id = $2`,
-    [tenant.id, id, p.birthday, p.gender, p.source, p.tags, p.preferredStaff, p.drink, p.sensitivities, p.allergies]));
+  const phone = p.phone ? toE164(p.phone, (p.phoneCountry || undefined) as CountryCode | undefined) : null;
+  if (p.phone && !phone) return { error: "Enter a valid phone number: pick its country, or start it with + and the country code." };
+  try {
+    await withUser(user.id, (c) => c.query(
+      `update customers set name = $3, email = $4, phone = $5,
+              birthday = $6, gender = $7, source = $8, tags = $9, preferred_staff_id = $10, drink = $11,
+              sensitivities = seal($12), allergies = seal($13),
+              alerts = case when $13::text is null then array_remove(alerts, 'Allergy')
+                            when 'Allergy' = any(alerts) or cardinality(alerts) >= 10 then alerts
+                            else 'Allergy'::text || alerts end
+        where tenant_id = $1 and id = $2`,
+      [tenant.id, id, p.name, p.email, phone, p.birthday, p.gender, p.source, p.tags, p.preferredStaff, p.drink, p.sensitivities, p.allergies]));
+  } catch (e) {
+    const err = e as { code?: string; constraint?: string };
+    if (err.code === "23505" && err.constraint === "customers_tenant_email") {
+      return { error: "Another customer already has that email address." };
+    }
+    throw e;
+  }
   refresh();
   return { ok: "Profile saved." };
 }

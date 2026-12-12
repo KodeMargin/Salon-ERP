@@ -58,7 +58,7 @@ export default async function SettingsPage() {
   return (
     <Tabs defaultValue={defaultTab} className="gap-3">
         <StickyHead>
-        <PageHeader title="Settings" description="Salon profile, opening hours, booking rules, closures, tax, discounts and receipts, customer emails and text messages, features, and your booking link." />
+        <PageHeader title="Settings" />
         <TabsList>
           {canViewSettings && <>
             <TabsTrigger value="profile">Profile</TabsTrigger>
@@ -89,7 +89,7 @@ export default async function SettingsPage() {
             )}
             <div className="grid min-w-0 flex-1 gap-1">
               <h2 id="logo-heading" className="text-sm font-medium">Logo</h2>
-              <p className="text-sm text-muted-foreground">A square PNG, JPEG or WebP, up to 2 MB. It shows next to your salon name in the sidebar and on your booking page.</p>
+              <p className="text-xs text-muted-foreground">Square PNG, JPEG or WebP, up to 2 MB.</p>
               {/* ActionForm is a size container, so each one gets a block of its own width (not a flex item, which would collapse it) */}
               <div className="grid max-w-sm gap-2 pt-2">
                 <ActionForm action={saveLogo} submit={t.logo_url ? "Replace logo" : "Upload logo"}>
@@ -102,7 +102,7 @@ export default async function SettingsPage() {
           </section>
           <ActionForm action={saveProfile} submit="Save profile">
             <Field label="Salon name" name="name" defaultValue={t.name} required maxLength={100} />
-            <Field label="Email (customers reply to this)" name="email" type="email" defaultValue={t.email ?? ""} required />
+            <Field label="Email" name="email" type="email" defaultValue={t.email ?? ""} required />
             {/* data-field: the pair takes one column of the form's two */}
             <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
               <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={t.phone ? parsePhoneNumberFromString(t.phone)?.country ?? "" : ""} />
@@ -138,18 +138,14 @@ export default async function SettingsPage() {
             <Field label="Bookable up to (days ahead)" name="maxAdvance" type="number" min={1} max={365} defaultValue={t.max_advance_days} required />
             <Field label="Buffer between bookings (minutes)" name="buffer" type="number" min={0} max={240} step={5} defaultValue={t.buffer_min} required />
             <h2 className="pt-2 font-medium">Cancellation policy</h2>
-            <Field label="Online changes stop (hours before, blank = at the minimum notice)" name="cancelWindow" type="number" min={0} max={336}
+            <Field label="Online changes stop (hours before)" name="cancelWindow" type="number" min={0} max={336}
               defaultValue={t.cancel_window_hours ?? ""} />
-            <Field label="Late cancellation fee (optional)" name="lateCancelFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.late_cancel_fee ?? ""} />
-            <Field label="No-show fee (optional)" name="noShowFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.no_show_fee ?? ""} />
-            <p className="text-xs text-muted-foreground">
-              Customers see the policy when they book and on their booking link. Fees are shown as policy; charge them at the desk until checkout records balances.
-            </p>
+            <Field label="Late cancellation fee" name="lateCancelFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.late_cancel_fee ?? ""} />
+            <Field label="No-show fee" name="noShowFee" type="number" inputMode="decimal" min={0} step={0.01} defaultValue={t.no_show_fee ?? ""} />
             <div className="grid gap-2">
-              <Label htmlFor="bookingTerms">Booking terms (optional)</Label>
+              <Label htmlFor="bookingTerms">Booking terms</Label>
               <Textarea id="bookingTerms" name="bookingTerms" rows={5} maxLength={3000} defaultValue={t.booking_terms ?? ""}
                 placeholder="e.g. Please arrive 10 minutes early. Patch tests are needed 48 hours before colour services." />
-              <p className="text-xs text-muted-foreground">Shown with the policy on the booking form; booking means agreeing to them.</p>
             </div>
           </ActionForm>
           </fieldset>
@@ -288,7 +284,7 @@ export default async function SettingsPage() {
                 : "Platform support can't open your salon. Let them in for a few days when you ask for help; each visit is in your audit log."}
             </p>
             {role.isOwner ? (
-              <ActionForm action={setSupportAccess} submit="Save">
+              <ActionForm action={setSupportAccess} submit="Save" allowUnchanged>
                 <SelectField label="Let support in" name="days" defaultValue="0" options={[
                   { value: "0", label: "Not now (ends any access)" }, { value: "1", label: "For 1 day" },
                   { value: "3", label: "For 3 days" }, { value: "7", label: "For 7 days" }, { value: "14", label: "For 14 days" },
@@ -407,14 +403,10 @@ function Emails({ t, own }: {
   return (
     <>
       <ActionForm action={saveReminders} submit="Save reminder times">
-        <Field label="Reminder emails (hours before; up to 3, e.g. 24, 2; blank = none)" name="hours" defaultValue={t.reminder_hours.join(", ")} />
-        <p className="text-xs text-muted-foreground">
-          New bookings start as Booked. The reminder asks the customer to confirm, and their booking then shows as Confirmed.
-        </p>
+        <Field label="Reminder emails (hours before, e.g. 24, 2)" name="hours" defaultValue={t.reminder_hours.join(", ")} />
       </ActionForm>
-      <p className="text-sm text-muted-foreground">
-        Placeholders: {"{name} {service} {time} {stylist} {salon} {link}"}. The first paragraph is the heading; leave a blank line
-        between paragraphs. The booking details and a button with the link are added under your text.
+      <p className="text-xs text-muted-foreground">
+        Placeholders: {"{name} {service} {time} {stylist} {salon} {link}"}
       </p>
       {(Object.keys(TEMPLATES) as TemplateEvent[]).map((event) => {
         const d = TEMPLATES[event], mine = own.find((x) => x.event === event), mail = build[event](mine);

@@ -165,7 +165,7 @@ export async function resolveVisit(db: Db, tenantId: string, v: VisitRequest) {
 }
 
 /**
- * FR-44: email first, then E.164 phone; otherwise a new customer.
+ * FR-44: email first, then E.164 phone + same name (family members can share a phone); otherwise a new customer.
  * matchPhone false (public booking): email only. Anyone can type someone else's phone, and a phone match would show
  * that customer's email on the confirmation page and send them the emails.
  */
@@ -174,20 +174,41 @@ export async function findOrCreateCustomer(
 ) {
   const find = () =>
     db.query(
-      `select id from customers where tenant_id = $1 and anonymised_at is null and (lower(email) = lower($2) or ($4 and phone = $3))
+      `select id from customers
+        where tenant_id = $1 and anonymised_at is null
+          and (lower(email) = lower($2) or ($4 and phone = $3 and lower(trim(name)) = lower(trim($5))))
         order by (lower(email) = lower($2)) is true desc limit 1`,
-      [tenantId, c.email, c.phone, matchPhone],
+      [tenantId, c.email, c.phone, matchPhone, c.name],
     ).then((r) => r.rows[0]?.id as string | undefined);
-  const insert = (phone: string | null) =>
+  const insert = () =>
     db.query("insert into customers (tenant_id, name, email, phone) values ($1, $2, $3, $4) on conflict do nothing returning id",
-      [tenantId, c.name, c.email, phone]).then((r) => r.rows[0]?.id as string | undefined);
+      [tenantId, c.name, c.email, c.phone]).then((r) => r.rows[0]?.id as string | undefined);
   if (c.email || (matchPhone && c.phone)) {
     const id = await find();
-    if (id) return id;
+    if (id) {
+      // Backfill missing contact details on an existing customer; ignore unique conflicts (another customer owns the email) or RLS restrictions.
+      const backfill = async (column: "phone" | "email", value: string) => {
+        const sp = `backfill_${column}`;
+        await db.query(`savepoint ${sp}`);
+        try {
+          await db.query(
+            `update customers set ${column} = $3 where tenant_id = $1 and id = $2 and ${column} is null`,
+            [tenantId, id, value],
+          );
+          await db.query(`release savepoint ${sp}`);
+        } catch (e) {
+          await db.query(`rollback to savepoint ${sp}`);
+          const code = (e as { code?: string }).code;
+          if (code !== "23505" && code !== "42501") throw e;
+        }
+      };
+      if (c.phone) await backfill("phone", c.phone);
+      if (c.email && matchPhone) await backfill("email", c.email);
+      return id;
+    }
   }
-  // Conflict = a parallel booking just created them (find), or the phone belongs to another customer.
-  // ponytail: then the new customer is saved without a phone; the owner still has their email.
-  return (await insert(c.phone)) ?? (await find()) ?? (await insert(null)) ?? (await find())!;
+  // Conflict = a parallel booking just created the same email (find). Phone is non-unique (shared by family members).
+  return (await insert()) ?? (await find())!;
 }
 
 export const newManageToken = () => {

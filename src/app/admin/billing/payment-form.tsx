@@ -13,7 +13,7 @@ export function PaymentForm({ salons, tenantId, currency, monthlyFee }: {
   monthlyFee?: string;
 }) {
   return (
-    <ActionForm action={recordPayment} submit="Record payment">
+    <ActionForm action={recordPayment} submit="Record payment" allowUnchanged>
       {tenantId ? <input type="hidden" name="tenantId" value={tenantId} />
         : <SelectField label="Salon" name="tenantId" options={(salons ?? []).map((s) => ({ value: s.id, label: s.name }))} />}
       <div className="grid gap-4 sm:grid-cols-2">

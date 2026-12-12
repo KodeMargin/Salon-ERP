@@ -1,3 +1,4 @@
+import { parsePhoneNumberFromString } from "libphonenumber-js";
 import Link from "next/link";
 import { PageHeader, Panel, Tag } from "@/components/page-header";
 import { notFound } from "next/navigation";
@@ -7,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { requireFeaturePermission } from "@/lib/auth/server";
-import { formatPhone } from "@/lib/country";
+import { countryOptions, formatPhone } from "@/lib/country";
 import { DETAILS_LINK_DAYS, GENDERS, linkExpired, SOURCES } from "@/lib/customer-details";
 import { withUser } from "@/lib/db";
 import { formatDate, formatDateTime, formatPrice } from "@/lib/format";
@@ -35,9 +36,10 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   if (!z.uuid().safeParse(id).success) notFound();
   const data = await withUser(user.id, async (db) => {
     const q = (sql: string, args: unknown[]) => db.query(sql, args).then((r) => r.rows);
-    const [[c], bookings, sales, products, formulas, consents, staff] = await Promise.all([
+    const [[c], [salonRow], bookings, sales, products, formulas, consents, staff] = await Promise.all([
       q(`select c.*, unseal(c.notes) notes, unseal(c.allergies) allergies, unseal(c.sensitivities) sensitivities, c.birthday::text bday, ps.name preferred_staff from customers c left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
           where c.tenant_id = $1 and c.id = $2`, [tenant.id, id]),
+      q("select phone from tenants where id = $1", [tenant.id]),
       q(`select b.id, b.appointment_id, b.start_at, to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, b.status, b.price, v.name service, s.name staff
            from bookings b join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
            join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
@@ -61,9 +63,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         where tenant_id = $1 and id <> $2 and anonymised_at is null
           and (lower(name) = lower($3) or (email is not null and lower(split_part(email, '@', 1)) = lower(split_part($4, '@', 1))))
         order by name limit 20`, [tenant.id, id, c.name, c.email]) : [];
-    return { c, bookings, sales, products, formulas, consents, staff, dups };
+    return { c, salonPhone: salonRow?.phone as string | null | undefined, bookings, sales, products, formulas, consents, staff, dups };
   });
-  const { c, bookings, sales, products, formulas, consents, staff, dups } = data;
+  const { c, salonPhone, bookings, sales, products, formulas, consents, staff, dups } = data;
   if (!c) notFound();
   const completed = bookings.filter((b) => b.status === "completed");
   const spent = completed.reduce((sum, b) => sum + Number(b.price), 0);
@@ -71,6 +73,9 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
   const balance = sales.reduce((sum, s) => sum + Number(s.owed), 0);
   const live = !c.anonymised_at;
   const canEdit = live && can("customers:update");
+  const phoneCountry = (c.phone && parsePhoneNumberFromString(c.phone)?.country)
+    || (salonPhone && parsePhoneNumberFromString(salonPhone)?.country)
+    || "";
   const visits = [...new Map(bookings.filter((b) => b.status !== "cancelled").map((b) => [b.appointment_id, b])).values()].slice(0, 20);
   // 023: where the customer's own details form stands.
   const filledIn = c.details_submitted_at && `Filled in by the customer on ${formatDateTime(c.details_submitted_at, tenant.timezone)}${c.details_consent_at ? " (data storage consent given)" : ""}.`;
@@ -142,26 +147,32 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
       )}
       {live && (
         <fieldset disabled={!canEdit} className="contents">
-        <details className="rounded-xl bg-muted/50 p-3" open={!c.source && !c.tags.length && !c.birthday}>
+        <details className="rounded-xl bg-muted/50 p-3" open={!c.phone || (!c.source && !c.tags.length && !c.birthday)}>
           <summary className="cursor-pointer font-medium">Profile and preferences</summary>
           <div className="pt-3">
             <ActionForm action={saveProfile.bind(null, c.id)} submit="Save profile">
+              <Field label="Full name" name="name" defaultValue={c.name} required maxLength={100} />
+              <Field label="Email" name="email" type="email" defaultValue={c.email ?? ""} maxLength={200} />
+              <div data-field className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2">
+                <SelectField label="Country code" name="phoneCountry" options={countryOptions} defaultValue={phoneCountry} />
+                <Field label="Phone" name="phone" type="tel" autoComplete="tel" defaultValue={c.phone ? formatPhone(c.phone) : ""} maxLength={30} />
+              </div>
               <Field label="Birthday" name="birthday" type="date" defaultValue={c.bday ?? ""} />
               <SelectField label="Gender" name="gender" options={opts(GENDERS, c.gender)} defaultValue={c.gender ?? ""} />
               <SelectField label="How they found you" name="source" options={opts(SOURCES, c.source)} defaultValue={c.source ?? ""} />
               <SelectField label="Preferred stylist" name="preferredStaff" defaultValue={c.preferred_staff_id ?? ""}
                 options={[{ value: "", label: "No preference" }, ...staff.map((s) => ({ value: s.id, label: s.name })),
                   ...(c.preferred_staff_id && !staff.some((s) => s.id === c.preferred_staff_id) ? [{ value: c.preferred_staff_id, label: `${c.preferred_staff} (inactive)` }] : [])]} />
-              <Field label="Tags, separated by commas" name="tags" maxLength={700} defaultValue={c.tags.join(", ")} placeholder="bridal, colour client" />
+              <Field label="Tags" name="tags" maxLength={700} defaultValue={c.tags.join(", ")} placeholder="bridal, colour client" />
               <Field label="Drink" name="drink" maxLength={100} defaultValue={c.drink ?? ""} placeholder="Oat flat white" />
-              <Field label="Allergies (sets the Allergy alert)" name="allergies" maxLength={300} defaultValue={c.allergies ?? ""} placeholder="PPD hair dye" />
+              <Field label="Allergies" name="allergies" maxLength={300} defaultValue={c.allergies ?? ""} placeholder="PPD hair dye" />
               <Field label="Sensitivities" name="sensitivities" maxLength={500} defaultValue={c.sensitivities ?? ""} placeholder="Sensitive scalp, no hot water" />
             </ActionForm>
           </div>
         </details>
         <ActionForm action={saveAlerts.bind(null, c.id)} submit="Save alerts">
           <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
-            <legend className="mb-2 font-medium">Alerts (shown whenever they&apos;re booked)</legend>
+            <legend className="mb-2 font-medium">Alerts</legend>
             {ALERTS.map((a) => (
               <label key={a} className="flex items-center gap-2">
                 <input type="checkbox" name="alert" value={a} defaultChecked={c.alerts.includes(a)} className={check} /> {a}
@@ -169,7 +180,7 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
             ))}
           </fieldset>
           <label className="grid gap-2 text-sm font-medium">
-            Other alerts, separated by commas
+            Other alerts
             <input name="custom" maxLength={400} defaultValue={c.alerts.filter((a: string) => !ALERTS.includes(a)).join(", ")}
               placeholder="Nut allergy, needs a ramp" className="h-9 rounded-lg border border-input bg-card shadow-[0_1px_2px_rgb(60_20_30/0.04)] px-3 font-normal" />
           </label>
@@ -177,13 +188,13 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <ActionForm action={saveCustomerNotes.bind(null, c.id)} submit="Save notes">
           <label className="grid gap-2 text-sm font-medium">
             Notes
-            <Textarea name="notes" rows={3} maxLength={2000} defaultValue={c.notes ?? ""} className="font-normal" />
+            <Textarea name="notes" rows={3} maxLength={2000} defaultValue={c.notes ?? ""} placeholder="Notes about this customer" className="font-normal" />
           </label>
         </ActionForm>
         {/* 1.41: marketing only. Booking confirmations and reminders are sent either way. */}
         <ActionForm action={saveConsents.bind(null, c.id)} submit="Save consent">
           <fieldset className="grid gap-2 text-sm">
-            <legend className="mb-2 font-medium">Marketing messages (offers and news)</legend>
+            <legend className="mb-2 font-medium">Marketing consent</legend>
             {CHANNELS.map(([ch, label]) => {
               const given = consents.find((x) => x.channel === ch);
               return (
@@ -194,7 +205,6 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
               );
             })}
           </fieldset>
-          <p className="text-xs text-muted-foreground">Tick only what the client agreed to. Booking confirmations and reminders don&apos;t need this.</p>
         </ActionForm>
         </fieldset>
       )}
@@ -210,9 +220,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
               )}
               <Field label={dups.length ? "Or paste the other profile's link" : "Paste the other profile's link"} name="link" placeholder="…/app/customers/…" />
               <SelectField label="Keep" name="keep" options={[{ value: "this", label: `This profile (${c.name})` }, { value: "other", label: "The other profile" }]} />
-              <p className="text-sm text-muted-foreground">
-                Bookings, sales, formulas and consent move to the profile you keep. Its empty fields are filled from the other one, notes,
-                alerts and tags are combined, and the other profile is deleted. This can&apos;t be undone.
+              <p className="text-xs text-muted-foreground">
+                Moves all bookings, sales, and formulas to the kept profile and deletes the other. This can&apos;t be undone.
               </p>
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-destructive" /> I understand, merge them
@@ -225,9 +234,8 @@ export default async function CustomerPage({ params, searchParams }: PageProps<"
         <section className="grid gap-2 rounded-xl bg-destructive/5 p-4 ring-1 ring-destructive/15">
           <h2 className="font-heading text-xl">Delete personal data</h2>
           <ActionForm action={anonymiseCustomer.bind(null, c.id)} submit="Delete personal data">
-            <p className="text-sm text-muted-foreground">
-              For a GDPR erasure request. Removes the name, contact details, photo, profile, notes, formulas, consent and booking notes.
-              Bookings stay in your history as “Deleted customer”. This can&apos;t be undone.
+            <p className="text-xs text-muted-foreground">
+              Permanently erases personal data (GDPR). Visit history remains as “Deleted customer”. This can&apos;t be undone.
             </p>
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" name="confirm" value="yes" required className="size-4 accent-destructive" /> I understand, delete {c.name}&apos;s data

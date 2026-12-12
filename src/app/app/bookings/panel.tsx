@@ -1,3 +1,4 @@
+import { MessageCircle } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ActionForm, Field, SelectField } from "@/components/action-form";
@@ -8,6 +9,7 @@ import type { TenantContext } from "@/lib/auth/server";
 import { formatPhone } from "@/lib/country";
 import { withUser } from "@/lib/db";
 import { formatDateTime, formatDuration, formatPrice, formatTime } from "@/lib/format";
+import { bookingWhatsAppUrl } from "@/lib/whatsapp";
 import { FORMULA_COLUMNS, FormulaForm, FormulaList, type Formula } from "../customers/formulas";
 import { cancelFollowing, moveBooking, saveNote, setStatus } from "./actions";
 
@@ -19,32 +21,33 @@ export { STATUS_LABEL } from "./status";
 export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContext }) {
   const { user, tenant, can, hasFeature, staffId } = ctx;
   const data = await withUser(user.id, async (c) => {
-    const [{ rows: [b] }, { rows: staff }] = await Promise.all([
-      c.query(
-        `select b.*, a.source, a.customer_note, a.internal_note, a.arrived_at, a.series_id,
-                to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
-                (b.start_at at time zone $3)::date < (now() at time zone $3)::date expired,
-                extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
-                v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
-                unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
-                (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
-                   select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
-                    where f.tenant_id = b.tenant_id and f.customer_id = b.customer_id order by f.created_at desc limit 3) f) formulas,
-                (select x.id from sales x where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.status <> 'void') sale_id,
-                (select json_agg(json_build_object('id', x.id, 'start_at', x.start_at, 'service', xv.name, 'staff', xs.name, 'status', x.status) order by x.start_at)
-                   from bookings x join services xv on xv.id = x.service_id join staff xs on xs.id = x.staff_id
-                  where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.id <> b.id) others
-           from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
-           join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
-           join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
-           join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
-           left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
-          where b.tenant_id = $1 and b.id = $2`,
-        [tenant.id, id, tenant.timezone],
-      ),
-      c.query("select id, name from staff where tenant_id = $1 and is_active order by sort_order, name", [tenant.id]),
-    ]);
-    return { b, staff };
+    const { rows: [b] } = await c.query(
+      `select b.*, a.source, a.customer_note, a.internal_note, a.arrived_at, a.series_id,
+              to_char(b.start_at at time zone $3, 'YYYY-MM-DD') local_date, to_char(b.start_at at time zone $3, 'HH24:MI') local_time,
+              (b.start_at at time zone $3)::date < (now() at time zone $3)::date expired,
+              extract(epoch from b.end_at - b.start_at)::int / 60 duration_min,
+              v.name service_name, v.price_from, s.name staff_name, c.id customer_id, c.name customer_name, c.email, c.phone, c.alerts,
+              t.address salon_address,
+              unseal(c.allergies) allergies, c.drink, unseal(c.sensitivities) sensitivities, ps.name preferred_staff,
+              (select coalesce(json_agg(f order by f.created_at desc), '[]') from (
+                 select ${FORMULA_COLUMNS} from client_formulas f left join staff fs on fs.id = f.staff_id
+                  where f.tenant_id = b.tenant_id and f.customer_id = b.customer_id order by f.created_at desc limit 3) f) formulas,
+              (select x.id from sales x where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.status <> 'void') sale_id,
+              (select json_agg(json_build_object('id', x.id, 'start_at', x.start_at, 'service', xv.name, 'staff', xs.name, 'status', x.status) order by x.start_at)
+                 from bookings x join services xv on xv.id = x.service_id join staff xs on xs.id = x.staff_id
+                where x.tenant_id = b.tenant_id and x.appointment_id = b.appointment_id and x.id <> b.id) others,
+              coalesce((select json_agg(json_build_object('id', st.id, 'name', st.name) order by st.sort_order, st.name)
+                          from staff st where st.tenant_id = b.tenant_id and st.is_active), '[]') active_staff
+         from bookings b join appointments a on a.tenant_id = b.tenant_id and a.id = b.appointment_id
+         join tenants t on t.id = b.tenant_id
+         join services v on v.tenant_id = b.tenant_id and v.id = b.service_id
+         join staff s on s.tenant_id = b.tenant_id and s.id = b.staff_id
+         join customers c on c.tenant_id = b.tenant_id and c.id = b.customer_id
+         left join staff ps on ps.tenant_id = c.tenant_id and ps.id = c.preferred_staff_id
+        where b.tenant_id = $1 and b.id = $2`,
+      [tenant.id, id, tenant.timezone],
+    );
+    return { b, staff: (b?.active_staff ?? []) as { id: string; name: string }[] };
   });
   const { b, staff } = data;
   // Mirrors setStatus(): any booking with bookings:update, your own with my-bookings:update.
@@ -55,6 +58,22 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
   const canCancel = can("bookings:cancel");
   const expired = Boolean(b?.expired);
   const expiredUpcoming = Boolean(b && expired && UPCOMING.includes(b.status));
+  const waDetails = b ? {
+    customerName: b.customer_name,
+    salonName: tenant.name,
+    salonAddress: b.salon_address,
+    serviceName: b.service_name,
+    staffName: b.staff_name,
+    when: formatDateTime(b.start_at, tenant.timezone),
+    duration: formatDuration(b.duration_min),
+    price: formatPrice(b.price, tenant.currency, b.price_from),
+  } : null;
+  const waConfirmUrl = b && waDetails && UPCOMING.includes(b.status) && !expired
+    ? bookingWhatsAppUrl(b.phone, "confirmation", waDetails) : null;
+  const waReminderUrl = b && waDetails && UPCOMING.includes(b.status) && !expired
+    ? bookingWhatsAppUrl(b.phone, "reminder", waDetails) : null;
+  const waCancelledUrl = b && waDetails && b.status === "cancelled" && !expired
+    ? bookingWhatsAppUrl(b.phone, "cancelled", waDetails) : null;
 
   return (
     <>
@@ -91,6 +110,40 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                 {[b.preferred_staff && `Prefers ${b.preferred_staff}`, b.drink && `Drink: ${b.drink}`, b.sensitivities && `Sensitivities: ${b.sensitivities}`].filter(Boolean).join(" · ")}
               </p>
             )}
+            {(waConfirmUrl || waReminderUrl || waCancelledUrl) ? (
+              <div className="flex flex-wrap gap-2 border-t border-border/60 pt-3">
+                {waConfirmUrl && (
+                  <a href={waConfirmUrl} target="_blank" rel="noopener noreferrer"
+                    className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5" })}>
+                    <MessageCircle aria-hidden className="size-3.5 text-emerald-600" />
+                    <span>WhatsApp confirmation</span>
+                  </a>
+                )}
+                {waReminderUrl && (
+                  <a href={waReminderUrl} target="_blank" rel="noopener noreferrer"
+                    className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5" })}>
+                    <MessageCircle aria-hidden className="size-3.5 text-emerald-600" />
+                    <span>WhatsApp reminder</span>
+                  </a>
+                )}
+                {waCancelledUrl && (
+                  <a href={waCancelledUrl} target="_blank" rel="noopener noreferrer"
+                    className={buttonVariants({ variant: "outline", size: "sm", className: "gap-1.5" })}>
+                    <MessageCircle aria-hidden className="size-3.5 text-emerald-600" />
+                    <span>WhatsApp cancellation</span>
+                  </a>
+                )}
+              </div>
+            ) : !expired && (UPCOMING.includes(b.status) || b.status === "cancelled") && (
+              <p className="flex items-center gap-1.5 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+                <MessageCircle aria-hidden className="size-3.5 shrink-0" />
+                <span>
+                  {can("customers:view") ? (
+                    <><Link href={`/app/customers/${b.customer_id}`} className="underline hover:text-foreground">Add a phone number</Link> to send WhatsApp messages.</>
+                  ) : "Add a phone number on this customer's profile to send WhatsApp messages."}
+                </span>
+              </p>
+            )}
           </section>
 
           {/* 1.26: where the visit is, and the one next step */}
@@ -106,7 +159,7 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                 ))}
               </ol>
               {canStatus && next && STEP_COPY[b.status] && !expiredUpcoming && (
-                <ActionRow title={STEP_COPY[b.status].title} description={STEP_COPY[b.status].description}>
+                <ActionRow title={STEP_COPY[b.status].title}>
                   <ActionForm action={setStatus.bind(null, b.id, next.status)} submit={STEP_COPY[b.status].button}><></></ActionForm>
                 </ActionRow>
               )}
@@ -125,11 +178,11 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
 
           {/* 1.42: checking out completes the whole visit. Without sales:view or POS feature, hide the link. */}
           {hasFeature("pos") && b.sale_id && can("sales:view") ? (
-            <ActionRow title="Paid" description="This visit has been checked out.">
+            <ActionRow title="Paid">
               <Link href={`/app/pos/sales/${b.sale_id}`} className={buttonVariants({ variant: "outline", className: "w-full" })}>View sale</Link>
             </ActionRow>
           ) : hasFeature("pos") && !b.sale_id && can("sales:create") && b.status !== "cancelled" && b.status !== "no_show" && !expiredUpcoming && (
-            <ActionRow title="Take payment" description="Opens the till with this visit's services. Paying marks the visit completed.">
+            <ActionRow title="Payment">
               <Link href={`/app/pos?appointment=${b.appointment_id}`} className={buttonVariants({ className: "w-full" })}>Check out</Link>
             </ActionRow>
           )}
@@ -140,19 +193,19 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
               <h3 className="text-sm font-medium">Other actions</h3>
               {OPEN.includes(b.status) ? <>
                 {canStatus && b.status === "booked" && !expired && (
-                  <ActionRow title="Customer confirmed?" description="They said they're coming, for example by phone.">
+                  <ActionRow title="Confirmation">
                     <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Mark confirmed" variant="outline"><></></ActionForm>
                   </ActionRow>
                 )}
                 {canStatus && UPCOMING.includes(b.status) && (
-                  <ActionRow title="Didn't come?" description="Frees the time and counts a no-show on their record.">
+                  <ActionRow title="No-show">
                     <ActionForm action={setStatus.bind(null, b.id, "no_show")} submit="Mark no-show" variant="outline"><></></ActionForm>
                   </ActionRow>
                 )}
                 {canCancel && (
-                  <ActionRow title="Cancel the booking" description={UPCOMING.includes(b.status) ? "Frees the time. The customer gets an email." : "Frees the time."}>
+                  <ActionRow title="Cancel booking">
                     <FormDialog label="Cancel booking" variant="outline" className="w-full text-destructive" title="Cancel this booking?"
-                      description={`${b.service_name} on ${formatDateTime(b.start_at, tenant.timezone)}. The time becomes free for others${UPCOMING.includes(b.status) ? ", and the customer is emailed" : ""}.`}>
+                      description={`${b.service_name} on ${formatDateTime(b.start_at, tenant.timezone)}.`}>
                       <div className="grid gap-2">
                         <ActionForm action={setStatus.bind(null, b.id, "cancelled")} submit="Yes, cancel this booking" variant="destructive"><></></ActionForm>
                         {b.series_id && UPCOMING.includes(b.status) && (
@@ -163,7 +216,7 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                   </ActionRow>
                 )}
               </> : (
-                <ActionRow title="Changed by mistake?" description="Puts the booking back to confirmed.">
+                <ActionRow title="Reopen booking">
                   <ActionForm action={setStatus.bind(null, b.id, "confirmed")} submit="Back to confirmed" variant="outline"><></></ActionForm>
                 </ActionRow>
               )}
@@ -184,7 +237,7 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
           {/* Less frequent tools, folded away with a line on what each is for. */}
           <div className="grid gap-2">
             {can("bookings:update") && UPCOMING.includes(b.status) && !expired && (
-              <Fold title="Reschedule" hint="Change the date, time or staff member.">
+              <Fold title="Reschedule">
                 <ActionForm key={`${b.local_date}${b.local_time}${b.staff_id}`} action={moveBooking.bind(null, b.id)} submit="Move booking">
                   <div className="grid grid-cols-2 gap-2">
                     <Field label="Date" name="date" type="date" defaultValue={b.local_date} required />
@@ -195,20 +248,20 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
                     <SelectField label="Apply to" name="scope" options={[{ value: "this", label: "This visit" }, { value: "following", label: "This and following visits" }]} />
                   )}
                   <label className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if they aren&apos;t free
+                    <input type="checkbox" name="override" className="size-4 accent-primary" /> Book anyway if staff isn&apos;t free
                   </label>
                 </ActionForm>
               </Fold>
             )}
             {can("bookings:update") && (
-              <Fold title="Internal note" hint={b.internal_note ? b.internal_note : "For the team only. Customers never see it."} open={!!b.internal_note}>
+              <Fold title="Internal note" hint={b.internal_note ?? undefined} open={!!b.internal_note}>
                 <ActionForm action={saveNote.bind(null, b.id)} submit="Save note">
-                  <Textarea name="note" rows={2} maxLength={1000} defaultValue={b.internal_note ?? ""} aria-label="Internal note" />
+                  <Textarea name="note" rows={2} maxLength={1000} defaultValue={b.internal_note ?? ""} placeholder="Team note (hidden from customer)" aria-label="Internal note" />
                 </ActionForm>
               </Fold>
             )}
             {/* 1.38: the latest formulas; the stylist on this line (or anyone who edits customers) records today's. */}
-            <Fold title="Colour formulas" hint={b.formulas.length ? `${b.formulas.length} saved for this customer.` : "Record the colour mix used today."}>
+            <Fold title="Colour formulas" hint={b.formulas.length ? `${b.formulas.length} saved` : undefined}>
               <div className="grid gap-3">
                 <FormulaList formulas={b.formulas as Formula[]} tz={tenant.timezone} />
                 {(can("customers:update") || b.staff_id === staffId) && b.status !== "cancelled" && (
@@ -227,33 +280,33 @@ export async function BookingDetail({ id, ctx }: { id: string; ctx: TenantContex
 const STEPS = ["confirmed", "arrived", "in_service", "completed"];
 
 /** The next-step row per status: what's being asked, what the button records. */
-const STEP_COPY: Record<string, { title: string; description: string; button: string }> = {
-  booked: { title: "Customer here?", description: "Records their arrival time and shows them as waiting.", button: "Mark arrived" },
-  confirmed: { title: "Customer here?", description: "Records their arrival time and shows them as waiting.", button: "Mark arrived" },
-  arrived: { title: "Starting now?", description: "Shows the service as in progress on the calendar.", button: "Start service" },
-  in_service: { title: "All done?", description: "Marks the service finished. Check out to take payment.", button: "Mark completed" },
+const STEP_COPY: Record<string, { title: string; button: string }> = {
+  booked: { title: "Check in", button: "Mark arrived" },
+  confirmed: { title: "Check in", button: "Mark arrived" },
+  arrived: { title: "Service", button: "Start service" },
+  in_service: { title: "Finish", button: "Mark completed" },
 };
 
-/** Title and one line on the left, the button on the right (a fixed column: ActionForm has no width of its own). */
-function ActionRow({ title, description, children }: { title: string; description: string; children: ReactNode }) {
+/** Title and optional line on the left, the button on the right (a fixed column: ActionForm has no width of its own). */
+function ActionRow({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
   return (
     <div className="grid gap-2 rounded-xl border p-3 sm:grid-cols-[1fr_10.5rem] sm:items-center sm:gap-4">
       <div className="grid gap-0.5">
         <p className="text-sm font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">{description}</p>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
       </div>
       {children}
     </div>
   );
 }
 
-function Fold({ title, hint, open, children }: { title: string; hint: string; open?: boolean; children: ReactNode }) {
+function Fold({ title, hint, open, children }: { title: string; hint?: string; open?: boolean; children: ReactNode }) {
   return (
     <details open={open} className="group rounded-xl bg-muted/50 p-3">
       <summary className="grid cursor-pointer list-none grid-cols-[1fr_auto] items-center gap-x-3">
         <span className="text-sm font-medium">{title}</span>
         <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">›</span>
-        <span className="col-span-full truncate text-xs text-muted-foreground">{hint}</span>
+        {hint && <span className="col-span-full truncate text-xs text-muted-foreground">{hint}</span>}
       </summary>
       <div className="pt-3">{children}</div>
     </details>

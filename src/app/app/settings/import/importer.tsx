@@ -11,7 +11,7 @@ import { guessMapping, IMPORT_FIELDS, MAX_IMPORT_ROWS, templateHeader, type Impo
 
 const ONE: Record<ImportKind, string> = { clients: "client", services: "service", products: "product", staff: "staff member" };
 const DUPES: Record<ImportKind, string> = {
-  clients: "Clients with an email or phone you already have",
+  clients: "Clients with an email you already have (or the same name and phone)",
   services: "Services with a name you already have",
   products: "Products with a name, SKU or barcode you already have",
   staff: "Staff with a name, email or phone you already have",
